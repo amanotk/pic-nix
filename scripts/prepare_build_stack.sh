@@ -1297,7 +1297,9 @@ EOF
 
   if [[ "$WITH_ASCENT" == true && "$IS_CROSS" != true ]]; then
     local ascent_python_path="" d
-    if [[ -d "$REPO_ROOT/python/src" ]]; then
+    # Embedded Python sees these dirs only via PYTHONPATH, which skips the
+    # editable-install .pth; add the checkout only when picnix is installed.
+    if [[ "$WITH_PICNIX" == true && -d "$REPO_ROOT/python/src" ]]; then
       ascent_python_path="$REPO_ROOT/python/src"
     fi
     for d in \

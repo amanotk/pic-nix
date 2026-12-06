@@ -61,7 +61,7 @@ The Ascent package must provide `ascent::ascent_mpi`. Python extract tests are
 enabled when Ascent and Conduit have Python support; rendering tests are enabled
 when Ascent has VTK-h support. A stack created with `--with-ascent` does not
 provide VTK-h; use `--with-ascent-rendering` for rendering tests and examples.
-Without `-DPICNIX_ENABLE_ASCENT=ON`, PIC-NIX does not search for or link Ascent.
+Without `-DPICNIX_ENABLE_ASCENT=ON`, PIC-NIX does not search for or link Ascent.  
 
 Run the Ascent-focused C++ and MPI tests with:  
 
