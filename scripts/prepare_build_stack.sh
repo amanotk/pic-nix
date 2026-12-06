@@ -1100,7 +1100,8 @@ install_ascent_component() {
     local host_venv="$STACK_ASCENT/build-python-venv"
     mkdir -p "$STACK_ASCENT"
     uv venv "$host_venv" --python "$host_python/bin/python3.11" --seed --clear
-    uv pip install --python "$host_venv/bin/python" pip 'numpy==1.26.4'
+    # pip<26.3: Conduit/Ascent 0.9.5 use the removed `pip install -V`.
+    uv pip install --python "$host_venv/bin/python" 'pip<26.3' 'numpy==1.26.4'
     ascent_args+=(--python "$host_venv/bin/python" --python-is-venv --slim
       --cross-python-extracts --cache "$CACHE_FILE"
       --target-python "$target_python" --target-numpy "$target_numpy")
@@ -1113,6 +1114,11 @@ install_ascent_component() {
   else
     ascent_args+=(--python "$STACK_VENV_BIN" --python-is-venv)
     ascent_args+=(--slim)
+  fi
+  if [[ "$ASCENT_EXTRACTS_ONLY" != true ]]; then
+    # `uv venv --seed` installs the latest pip; Conduit/Ascent 0.9.5 run
+    # `pip install . -V` from this venv, which pip 26.3 no longer accepts.
+    uv pip install --python "$STACK_VENV_BIN" 'pip<26.3'
   fi
   MPICC="$MPICC_EXECUTABLE" MPICXX="$MPICXX_EXECUTABLE" \
     "$REPO_ROOT/scripts/install_ascent.sh" "${ascent_args[@]}"
