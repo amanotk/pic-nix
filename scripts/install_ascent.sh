@@ -2,6 +2,8 @@
 set -euo pipefail
 
 ASCENT_VERSION="0.9.5"
+# pip 26.3 removed `pip install -V`, which Conduit/Ascent 0.9.5 still pass.
+PIP_MAX_EXCLUSIVE="26.3"
 CMAKE_MIN_VERSION="3.23"
 CMAKE_BOOTSTRAP_VERSION="3.31.10"
 
@@ -200,6 +202,23 @@ if [[ "$PYTHON_IS_VENV" == true ]]; then
   fi
   if [[ ! -d "$VENV_ROOT" ]]; then
     echo "Virtual environment root not found: $VENV_ROOT" >&2
+    exit 2
+  fi
+  # Conduit/Ascent $ASCENT_VERSION run `pip install . -V`; pip 26.3 dropped
+  # that option. The existing venv's pip runs those steps, so check it here.
+  if ! "$PYTHON_EXECUTABLE" - "$PIP_MAX_EXCLUSIVE" <<'PY'; then
+import re
+import sys
+
+import pip
+
+version = tuple(int(x) for x in re.findall(r"\d+", pip.__version__)[:2])
+limit = tuple(int(x) for x in sys.argv[1].split("."))
+sys.exit(0 if version < limit else 1)
+PY
+    echo "pip in $VENV_ROOT must be older than $PIP_MAX_EXCLUSIVE" \
+      "(Conduit/Ascent $ASCENT_VERSION pass the removed 'pip install -V' option)." >&2
+    echo "Run: $PYTHON_EXECUTABLE -m pip install 'pip<$PIP_MAX_EXCLUSIVE'" >&2
     exit 2
   fi
 fi
@@ -514,6 +533,17 @@ if ! grep -Eq "VTKm_ENABLE_RENDERING=$native_vtkm_rendering" "$ASCENT_BUILD_SH";
   echo "failed to configure native VTK-m rendering: $native_vtkm_rendering" >&2
   exit 1
 fi
+
+# The superbuild venv upgrades pip unpinned; keep it below the release that
+# dropped `pip install -V` (used by Conduit/Ascent Python module installs).
+echo "--- Pinning superbuild venv pip<$PIP_MAX_EXCLUSIVE ---"
+if ! grep -q -- '-m pip install --upgrade pip$' "$ASCENT_BUILD_SH"; then
+  echo "Unexpected build_ascent.sh layout: pip upgrade line not found" >&2
+  exit 1
+fi
+sed -i \
+  -e "s/-m pip install --upgrade pip\$/-m pip install --upgrade 'pip<$PIP_MAX_EXCLUSIVE'/" \
+  "$ASCENT_BUILD_SH"
 
 bash -n "$ASCENT_BUILD_SH" || {
   echo "patch produced invalid build_ascent.sh" >&2
