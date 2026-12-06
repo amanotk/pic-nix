@@ -18,6 +18,7 @@ _LAZY_MODULES = {
     "ohm": ".ohm",
     "particle": ".particle",
     "run": ".run",
+    "restart": ".restart",
 }
 
 __all__ = [
@@ -59,6 +60,8 @@ __all__ = [
     "async_read_single_dataset",
     "async_read_datafile",
     "find_record_from_msgpack",
+    "read_history",
+    "resolve_restarts",
     "convert_array_format",
     "convert_to_mp4",
     "plot_chunk_dist1d",

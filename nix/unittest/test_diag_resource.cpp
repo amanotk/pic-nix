@@ -50,6 +50,16 @@ public:
     return Diag::is_initial_step_impl(curstep, config);
   }
 
+  static bool is_restart_run()
+  {
+    return false;
+  }
+
+  static int get_restart_step()
+  {
+    return -1;
+  }
+
   bool make_sure_directory_exists(std::string path)
   {
     return true;

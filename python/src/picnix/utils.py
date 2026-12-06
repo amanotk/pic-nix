@@ -10,6 +10,7 @@ import msgpack
 import aiofiles
 
 from picnix import DEFAULT_LOG_PREFIX
+from picnix.restart import resolve_restarts
 
 
 def get_json_meta(obj):
@@ -130,14 +131,16 @@ async def async_read_datafile(dataset, meta, pattern):
 
 
 def find_record_from_msgpack(filename, rank=None, step=None, name=None):
+    """Return matching records of a msgpack stream, with restarts applied."""
     data = []
     with open(filename, "rb") as fp:
         stream = fp.read()
         unpacker = msgpack.Unpacker(None, max_buffer_size=len(stream))
         unpacker.feed(stream)
-        for record in unpacker:
-            if record is None:
-                continue
+        records = resolve_restarts(
+            record for record in unpacker if isinstance(record, dict)
+        )
+        for record in records:
             flag = True
             flag = flag & (rank is None or rank == record.get("rank", -1))
             flag = flag & (step is None or step == record.get("step", -1))

@@ -170,6 +170,18 @@ public:
     }
   }
 
+  // true when this run was loaded from a checkpoint
+  static bool is_restart_run()
+  {
+    return info != nullptr && info->is_restart;
+  }
+
+  // checkpoint step this run restarted from, or -1 for a fresh run
+  static int get_restart_step()
+  {
+    return info != nullptr ? info->restart_step : -1;
+  }
+
   // finalize static info
   static void finalize()
   {

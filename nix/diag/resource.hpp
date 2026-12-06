@@ -11,6 +11,9 @@ NIX_NAMESPACE_BEGIN
 template <typename BaseDiag>
 class ResourceDiag : public BaseDiag
 {
+protected:
+  bool restart_marked = false; ///< restart marker written in this run
+
 public:
   using data_type    = typename BaseDiag::data_type;
   using PtrInterface = typename BaseDiag::PtrInterface;
@@ -222,14 +225,24 @@ public:
       record["rank"] = {{"chunk", chunk}, {"memory", memory}, {"rss", rss}, {"load", load}};
     }
 
-    // initial call
-    if (this->is_initial_step(result["step"], config) == true) {
+    // only a fresh run starts a new file; a restarted run keeps appending
+    if (this->is_restart_run() == false && this->is_initial_step(result["step"], config) == true) {
       std::filesystem::remove(filename);
     }
 
     // append to file
     if (this->make_sure_directory_exists(filename) == true) {
-      std::ofstream             ofs(filename, nix::binary_append);
+      std::ofstream ofs(filename, nix::binary_append);
+
+      // a restarted run marks where it restarted from before its first record
+      if (this->is_restart_run() == true && restart_marked == false) {
+        const int restart_step = this->get_restart_step();
+        json      marker = {{"step", restart_step}, {"restart", {{"restart_step", restart_step}}}};
+        std::vector<std::uint8_t> buffer = json::to_msgpack(marker);
+        ofs.write(reinterpret_cast<const char*>(buffer.data()), buffer.size());
+        restart_marked = true;
+      }
+
       std::vector<std::uint8_t> buffer = json::to_msgpack(record);
       ofs.write(reinterpret_cast<const char*>(buffer.data()), buffer.size());
       ofs.flush();

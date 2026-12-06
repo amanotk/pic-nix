@@ -44,7 +44,9 @@ diagnostic-specific parameters.
   interval = 100
 ```
 
-Use this diagnostic for conservation checks and quick progress inspection.  
+Use this diagnostic for conservation checks and quick progress inspection.
+Read the file with `picnix.read_history`, which returns a two-dimensional array
+with one row per output step and applies [restart markers](#restarts).  
 
 ## Fields and moments
 
@@ -113,7 +115,8 @@ The `node` and `rank` parameters independently control the amount of data:
 ```
 
 Results are appended to `resource.msgpack`. Prefer `"stats"` for large jobs;
-rank-level `"full"` output grows with the MPI process count.  
+rank-level `"full"` output grows with the MPI process count. A restarted run
+keeps appending to the same file (see [Restarts](#restarts)).  
 
 ## Particle tracking
 
@@ -176,9 +179,8 @@ tracker data is stored:
 | `adios` | Numbered BP5 datasets at `<basedir>/<prefix>/0000.bp`; restarts add `0001.bp`, `0002.bp`, and so on. |
 
 Each `<prefix>` directory contains BP5 dataset directories managed by ADIOS2.  
-The PIC-NIX reader combines the numbered datasets into one logical time series;  
-when a simulation step appears in more than one segment, the segment with the  
-highest index wins (see [ADIOS2 output](#adios2-output)).  
+The PIC-NIX reader combines the numbered datasets into one logical time series  
+and hides steps abandoned by a restart (see [Restarts](#restarts)).  
 
 Every new run writes `<basedir>/profile.msgpack`. It contains the configuration,
 process count, chunk mapping, and metadata used by `picnix.Run` to discover the
@@ -223,13 +225,41 @@ A restart never modifies existing segments. A `.bp.tmp` left by an interrupted
 run is kept as it is, because it may still hold recoverable data, and its index  
 is treated as used: the restarted run continues from the highest existing  
 `.bp` or `.bp.tmp` index plus one. Segment indices may therefore contain gaps.  
-Readers ignore `.bp.tmp` directories and use the record from the highest  
-segment index when simulation steps overlap.  
+Readers ignore `.bp.tmp` directories.  
 
-Each segment carries three attributes: `segment_index`; `restart_step`, the  
-checkpoint step the run restarted from, or `-1` for a fresh run, shared by all  
-segments of that run; and `segment_start_step`, the first simulation step  
-written to the segment.  
+Each segment carries four attributes: `segment_index`; `restart_step`, the  
+checkpoint step the run restarted from, or `-1` for a fresh run;  
+`run_first_segment`, the index of the first segment written by the run; and  
+`segment_start_step`, the first simulation step written to the segment. All  
+segments of one run share `restart_step` and `run_first_segment`.  
 
 Raw MPI-I/O and POSIX field or particle diagnostics can instead be converted to
 HDF5; see [HDF5 Converter](picnix/hdf5-converter.md).  
+
+## Restarts
+
+A run restarted from the checkpoint at step `R` starts its diagnostics at step  
+`R` again, so earlier output from step `R` onward belongs to an abandoned run.  
+PIC-NIX never deletes or rewrites earlier output on a restart; instead it marks  
+where each restarted run begins, and the readers hide the abandoned records:  
+
+| Output | Restart marker |
+| --- | --- |
+| `history.txt` | Comment line `# restart_step = R` before the first new line. |
+| `resource.msgpack`, `log.msgpack` | Record `{"step": R, "restart": {"restart_step": R, ...}}` before the first new record. |
+| ADIOS2 segments | First segment of the run: `restart_step` is `R` and `run_first_segment` changes. |
+
+The rule is the same for every output: a marker hides every earlier record  
+whose step is at or after `R`. If a restarted run stops before the abandoned  
+run's last step, the remaining abandoned steps stay hidden. Restarting twice  
+from the same checkpoint keeps only the latest attempt.  
+
+`picnix.Run` (for ADIOS2 output), `picnix.read_history`,  
+`picnix.utils.find_record_from_msgpack`, and `picnix-log-analyze` apply this  
+rule. Other tools see every record: `numpy.loadtxt` skips the marker line as a  
+comment but keeps duplicate steps.  
+
+Only a fresh run removes `history.txt` and `resource.msgpack`, at the  
+diagnostic's `begin` step, and `log.msgpack` at startup. Raw MPI-I/O and POSIX  
+per-step files are written again for the steps a restarted run repeats; steps  
+after the restarted run's last output step are not hidden.  

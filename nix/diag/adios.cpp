@@ -160,6 +160,7 @@ struct AdiosWriter::Impl {
   std::int64_t steps_per_segment  = 100;
   std::int64_t segment_step_count = 0;
   int          next_segment       = 0;
+  int          run_first_segment  = 0;
   bool         writer_open        = false;
   bool         step_open          = false;
 
@@ -338,8 +339,9 @@ void AdiosWriter::open()
   MPI_Bcast(&segment, 1, MPI_INT, 0, MPI_COMM_WORLD);
 
   // Segments open lazily at their first step so that segment_start_step is known.
-  impl->next_segment = segment;
-  impl->writer_open  = true;
+  impl->next_segment      = segment;
+  impl->run_first_segment = segment;
+  impl->writer_open       = true;
 }
 
 void AdiosWriter::open_segment(int segment, std::int64_t segment_start_step)
@@ -348,16 +350,19 @@ void AdiosWriter::open_segment(int segment, std::int64_t segment_start_step)
     throw std::logic_error("invalid ADIOS2 segment open state");
   }
 
-  // restart_step is the checkpoint step of this run (-1 for a fresh run) and is
-  // shared by every segment of the run; segment_start_step is per segment.
+  // restart_step (checkpoint step, -1 for a fresh run) and run_first_segment (index
+  // of the run's first segment) are shared by every segment of a run and identify
+  // it; segment_start_step is per segment.
   impl->filename           = segment_path(impl->base_path, segment);
   impl->temporary_filename = temporary_path(impl->filename);
   impl->io->RemoveAttribute("segment_index");
   impl->io->RemoveAttribute("restart_step");
   impl->io->RemoveAttribute("segment_start_step");
+  impl->io->RemoveAttribute("run_first_segment");
   impl->io->DefineAttribute<std::int32_t>("segment_index", segment);
   impl->io->DefineAttribute<std::int64_t>("restart_step", impl->info->restart_step);
   impl->io->DefineAttribute<std::int64_t>("segment_start_step", segment_start_step);
+  impl->io->DefineAttribute<std::int32_t>("run_first_segment", impl->run_first_segment);
 
   impl->engine = std::make_unique<adios2::Engine>(
       impl->io->Open(impl->temporary_filename.string(), adios2::Mode::Write));

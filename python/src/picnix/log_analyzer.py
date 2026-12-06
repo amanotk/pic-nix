@@ -10,6 +10,7 @@ import numpy as np
 import tqdm
 
 from picnix import DEFAULT_LOG_PREFIX
+from picnix.restart import drop_restarted_records, get_restart_step
 
 PHASES = ("diagnostic", "push", "rebalance")
 PERFORMANCE_PUSH_KINDS = ("local", "barrier")
@@ -141,8 +142,13 @@ def resolve_resource_filename(filename, log_filename):
 
 
 def extract_timing_rows(records):
+    """Extract timing rows; restart markers drop rows of the abandoned run."""
     rows = []
     for index, record in enumerate(records):
+        restart_step = get_restart_step(record)
+        if restart_step is not None:
+            rows = drop_restarted_records(rows, restart_step)
+            continue
         row = {
             "index": index,
             "step": record.get("step"),
@@ -207,10 +213,15 @@ def extract_resource_rows(records):
 
     Each record of the resource diagnostic contributes one row with the
     temporal step/time and the statistics (min/mean/max/quartiles) of the
-    per-node and per-rank metrics, when present.
+    per-node and per-rank metrics, when present. Restart markers drop the
+    rows of the abandoned run.
     """
     rows = []
     for index, record in enumerate(records):
+        restart_step = get_restart_step(record)
+        if restart_step is not None:
+            rows = drop_restarted_records(rows, restart_step)
+            continue
         if not isinstance(record, dict) or "step" not in record:
             continue
         row = {"index": index, "step": record["step"], "time": record.get("time")}

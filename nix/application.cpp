@@ -406,6 +406,12 @@ void Application::setup_chunks()
     assert_mpi(status == true, "invalid checkpoint status");
     Diag::set_restart_step(curstep);
 
+    // mark the restart in the log before any record of this run
+    {
+      json log = {{"restart_step", curstep}, {"unixtime", nix::wall_clock()}};
+      logger->mark_restart(curstep, log);
+    }
+
     for (int slot = 0; slot < checkpoint_slot_count; slot++) {
       if (prefix == get_checkpoint_prefix(slot)) {
         checkpoint_slot = (slot + 1) % checkpoint_slot_count;
