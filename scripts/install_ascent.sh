@@ -221,6 +221,12 @@ PY
     echo "Run: $PYTHON_EXECUTABLE -m pip install 'pip<$PIP_MAX_EXCLUSIVE'" >&2
     exit 2
   fi
+  # The module installs use --no-build-isolation with the setuptools backend.
+  if ! "$PYTHON_EXECUTABLE" -c 'import setuptools.build_meta' >/dev/null 2>&1; then
+    echo "setuptools is missing in $VENV_ROOT (needed to install Conduit/Ascent Python modules)." >&2
+    echo "Run: $PYTHON_EXECUTABLE -m pip install setuptools" >&2
+    exit 2
+  fi
 fi
 
 # Default 4: VTK-m/icpx at nproc=64 often OOMs on shared nodes.
@@ -543,6 +549,17 @@ if ! grep -q -- '-m pip install --upgrade pip$' "$ASCENT_BUILD_SH"; then
 fi
 sed -i \
   -e "s/-m pip install --upgrade pip\$/-m pip install --upgrade 'pip<$PIP_MAX_EXCLUSIVE'/" \
+  "$ASCENT_BUILD_SH"
+
+# Conduit/Ascent install their Python modules with --no-build-isolation via the
+# setuptools backend, but upstream installs setuptools only when ZFP is built
+# and Python >= 3.12 venvs no longer ship it. Install it for every profile.
+if ! grep -q -- '-m pip install numpy sphinx sphinx_rtd_theme wheel$' "$ASCENT_BUILD_SH"; then
+  echo "Unexpected build_ascent.sh layout: venv package line not found" >&2
+  exit 1
+fi
+sed -i \
+  -e 's/-m pip install numpy sphinx sphinx_rtd_theme wheel$/& setuptools/' \
   "$ASCENT_BUILD_SH"
 
 bash -n "$ASCENT_BUILD_SH" || {
