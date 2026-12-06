@@ -49,7 +49,7 @@ private:
   struct Impl;
   std::unique_ptr<Impl> impl;
 
-  void open_segment(int segment, std::int64_t restart_step);
+  void open_segment(int segment, std::int64_t segment_start_step);
   void close_segment();
 };
 } // namespace nix

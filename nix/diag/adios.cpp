@@ -85,23 +85,8 @@ std::optional<int> temporary_dataset_index(const std::filesystem::path& base,
   return dataset_index(base, name.substr(0, name.size() - suffix.size()));
 }
 
-bool recoverable_temporary_segment(const std::filesystem::path& path)
-{
-  try {
-    adios2::ADIOS adios;
-    auto          io = adios.DeclareIO("PICNIXRecovery");
-    io.SetEngine("BP5");
-    auto       engine = io.Open(path.string(), adios2::Mode::ReadRandomAccess);
-    auto       step   = io.InquireVariable<std::int64_t>("step");
-    auto       time   = io.InquireVariable<double>("time");
-    const bool valid  = step && time && step.Steps() > 0 && step.Steps() == time.Steps();
-    engine.Close();
-    return valid;
-  } catch (...) {
-    return false;
-  }
-}
-
+// Restart never modifies existing segments: an interrupted `.bp.tmp` may hold
+// recoverable data, so its index is treated as used and left for offline tools.
 int next_segment_index(const std::filesystem::path& base)
 {
   int max_index = -1;
@@ -128,30 +113,6 @@ int next_segment_index(const std::filesystem::path& base)
 void remove_segments(const std::filesystem::path& base)
 {
   std::filesystem::remove_all(base);
-}
-
-void recover_temporary_segments(const std::filesystem::path& base)
-{
-  if (std::filesystem::exists(base) == false) {
-    return;
-  }
-
-  std::vector<std::pair<int, std::filesystem::path>> segments;
-  for (const auto& entry : std::filesystem::directory_iterator(base)) {
-    const auto index = temporary_dataset_index(base, entry.path());
-    if (index.has_value()) {
-      segments.emplace_back(*index, entry.path());
-    }
-  }
-  std::sort(segments.begin(), segments.end());
-  for (const auto& [index, temporary] : segments) {
-    const auto finalized = segment_path(base, index);
-    if (std::filesystem::exists(finalized) || recoverable_temporary_segment(temporary) == false) {
-      continue;
-    }
-    std::filesystem::rename(temporary, finalized);
-    nix::sync_directory(base.string());
-  }
 }
 
 void broadcast_rank0_error(std::string& error)
@@ -198,7 +159,7 @@ struct AdiosWriter::Impl {
 
   std::int64_t steps_per_segment  = 100;
   std::int64_t segment_step_count = 0;
-  int          segment            = -1;
+  int          next_segment       = 0;
   bool         writer_open        = false;
   bool         step_open          = false;
 
@@ -364,7 +325,6 @@ void AdiosWriter::open()
         if (impl->info->restart_step < 0) {
           throw std::logic_error("ADIOS2 restart step was not initialized");
         }
-        recover_temporary_segments(base);
         segment = next_segment_index(base);
       } else {
         remove_segments(base);
@@ -377,26 +337,31 @@ void AdiosWriter::open()
   broadcast_rank0_error(error);
   MPI_Bcast(&segment, 1, MPI_INT, 0, MPI_COMM_WORLD);
 
-  open_segment(segment, impl->info->restart_step);
-  impl->writer_open = true;
+  // Segments open lazily at their first step so that segment_start_step is known.
+  impl->next_segment = segment;
+  impl->writer_open  = true;
 }
 
-void AdiosWriter::open_segment(int segment, std::int64_t restart_step)
+void AdiosWriter::open_segment(int segment, std::int64_t segment_start_step)
 {
   if (impl->io == nullptr || impl->engine != nullptr) {
     throw std::logic_error("invalid ADIOS2 segment open state");
   }
 
+  // restart_step is the checkpoint step of this run (-1 for a fresh run) and is
+  // shared by every segment of the run; segment_start_step is per segment.
   impl->filename           = segment_path(impl->base_path, segment);
   impl->temporary_filename = temporary_path(impl->filename);
   impl->io->RemoveAttribute("segment_index");
   impl->io->RemoveAttribute("restart_step");
+  impl->io->RemoveAttribute("segment_start_step");
   impl->io->DefineAttribute<std::int32_t>("segment_index", segment);
-  impl->io->DefineAttribute<std::int64_t>("restart_step", restart_step);
+  impl->io->DefineAttribute<std::int64_t>("restart_step", impl->info->restart_step);
+  impl->io->DefineAttribute<std::int64_t>("segment_start_step", segment_start_step);
 
   impl->engine = std::make_unique<adios2::Engine>(
       impl->io->Open(impl->temporary_filename.string(), adios2::Mode::Write));
-  impl->segment            = segment;
+  impl->next_segment       = segment + 1;
   impl->segment_step_count = 0;
 }
 
@@ -407,7 +372,7 @@ void AdiosWriter::begin_step(std::int64_t step, double time)
   }
 
   if (impl->engine == nullptr) {
-    open_segment(impl->segment + 1, step);
+    open_segment(impl->next_segment, step);
   }
 
   impl->engine->BeginStep();
