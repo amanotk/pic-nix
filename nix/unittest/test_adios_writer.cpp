@@ -7,6 +7,7 @@
 #include <adios2.h>
 #include <mpi.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <stdexcept>
@@ -39,7 +40,7 @@ void write_segment(const std::filesystem::path& basedir, bool is_restart, std::i
     TestDiag         diag;
     nix::AdiosWriter writer(diag.get_info());
     const nix::json  config = {
-        {"application", {{"adios", nix::json::object()}}},
+        {"application", {{"adios", {{"AsyncWrite", false}}}}},
     };
 
     writer.initialize("field", "segments", config);
@@ -80,6 +81,77 @@ std::pair<std::int64_t, double> read_segment(const std::filesystem::path& path)
   engine.Close();
   return {actual_step, actual_value[0]};
 }
+
+std::int64_t read_int64_attribute(const std::filesystem::path& path, const std::string& name)
+{
+  adios2::ADIOS adios(MPI_COMM_WORLD);
+  auto          io        = adios.DeclareIO("segment-metadata-reader");
+  auto          engine    = io.Open(path.string(), adios2::Mode::ReadRandomAccess);
+  auto          attribute = io.InquireAttribute<std::int64_t>(name);
+  REQUIRE(attribute);
+  const auto values = attribute.Data();
+  REQUIRE(values.size() == 1);
+  engine.Close();
+  return values[0];
+}
+
+std::int64_t read_restart_step(const std::filesystem::path& path)
+{
+  return read_int64_attribute(path, "restart_step");
+}
+
+std::int64_t read_segment_start_step(const std::filesystem::path& path)
+{
+  return read_int64_attribute(path, "segment_start_step");
+}
+
+// One run of the writer: a fresh run when restart_step < 0, otherwise a restart
+// from checkpoint restart_step that writes steps [first, last].
+void write_run(const std::filesystem::path& basedir, std::int64_t restart_step, std::int64_t first,
+               std::int64_t last, std::int64_t steps_per_segment)
+{
+  const bool is_restart = restart_step >= 0;
+  nix::Diag::initialize(basedir.string(), "adios", "", is_restart);
+  if (is_restart) {
+    nix::Diag::set_restart_step(static_cast<int>(restart_step));
+  }
+  {
+    TestDiag         diag;
+    nix::AdiosWriter writer(diag.get_info());
+    const nix::json  config = {
+        {"application",
+          {{"adios", {{"AsyncWrite", false}, {"steps_per_segment", steps_per_segment}}}}},
+    };
+
+    writer.initialize("field", "runs", config);
+    writer.define_global_double("field", {1}, {0}, {1});
+    writer.open();
+    for (std::int64_t step = first; step <= last; step++) {
+      writer.begin_step(step, 0.5 * step);
+      const double value = 100.0 * (is_restart ? restart_step + 1 : 0) + step;
+      writer.put_global_double("field", {0}, {1}, &value, 1);
+      writer.end_step();
+    }
+    writer.close();
+  }
+  nix::Diag::finalize();
+}
+
+// Names, sizes and modification times of everything below path.
+std::vector<std::string> directory_listing(const std::filesystem::path& path)
+{
+  std::vector<std::string> entries;
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(path)) {
+    std::string item = std::filesystem::relative(entry.path(), path).string();
+    if (entry.is_regular_file()) {
+      item += fmt::format(" {} {}", entry.file_size(),
+                          entry.last_write_time().time_since_epoch().count());
+    }
+    entries.push_back(item);
+  }
+  std::sort(entries.begin(), entries.end());
+  return entries;
+}
 } // namespace
 
 TEST_CASE("ADIOS writer round trip")
@@ -98,7 +170,7 @@ TEST_CASE("ADIOS writer round trip")
     TestDiag         diag;
     nix::AdiosWriter writer(diag.get_info());
     const nix::json  config = {
-        {"application", {{"adios", nix::json::object()}}},
+        {"application", {{"adios", {{"AsyncWrite", false}}}}},
     };
 
     writer.initialize("field", "roundtrip", config);
@@ -125,8 +197,9 @@ TEST_CASE("ADIOS writer round trip")
 
     adios2::ADIOS adios(MPI_COMM_WORLD);
     auto          io = adios.DeclareIO("reader");
-    auto engine = io.Open((basedir / "roundtrip.0000.bp").string(), adios2::Mode::ReadRandomAccess);
-    auto field  = io.InquireVariable<double>("field");
+    auto          engine =
+        io.Open((basedir / "roundtrip" / "0000.bp").string(), adios2::Mode::ReadRandomAccess);
+    auto field        = io.InquireVariable<double>("field");
     auto particles    = io.InquireVariable<double>("particles");
     auto particle_ids = io.InquireVariable<std::uint64_t>("particles_id");
     auto rank         = io.InquireVariable<std::int32_t>("rank");
@@ -211,7 +284,7 @@ TEST_CASE("ADIOS writer completes asynchronous BP5 output on close")
 
     adios2::ADIOS adios(MPI_COMM_WORLD);
     auto          io = adios.DeclareIO("async-reader");
-    auto engine = io.Open((basedir / "async.0000.bp").string(), adios2::Mode::ReadRandomAccess);
+    auto engine = io.Open((basedir / "async" / "0000.bp").string(), adios2::Mode::ReadRandomAccess);
     auto field  = io.InquireVariable<double>("field");
     REQUIRE(field);
 
@@ -221,6 +294,103 @@ TEST_CASE("ADIOS writer completes asynchronous BP5 output on close")
     engine.Get(field, actual, adios2::Mode::Sync);
     REQUIRE(actual[0] == value);
     engine.Close();
+  }
+  nix::Diag::finalize();
+  std::filesystem::remove_all(basedir);
+}
+
+TEST_CASE("ADIOS writer rotates at the default segment interval")
+{
+  int rank = 0;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  REQUIRE(rank == 0);
+
+  const auto basedir =
+      std::filesystem::temp_directory_path() / "picnix-adios-default-rotation-test";
+  std::filesystem::remove_all(basedir);
+  std::filesystem::create_directories(basedir);
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  nix::Diag::initialize(basedir.string(), "adios", "");
+  {
+    TestDiag         diag;
+    nix::AdiosWriter writer(diag.get_info());
+    const nix::json  config = {
+        {"application", {{"adios", nix::json::object()}}},
+    };
+
+    writer.initialize("field", "default-rotation", config);
+    writer.define_global_double("field", {1}, {0}, {1});
+    writer.open();
+    for (std::int64_t step = 0; step <= 100; step++) {
+      writer.begin_step(step, 0.5 * step);
+      const double value = static_cast<double>(step);
+      writer.put_global_double("field", {0}, {1}, &value, 1);
+      writer.end_step();
+    }
+    writer.close();
+
+    REQUIRE(std::filesystem::exists(basedir / "default-rotation" / "0000.bp"));
+    REQUIRE(std::filesystem::exists(basedir / "default-rotation" / "0001.bp"));
+  }
+  nix::Diag::finalize();
+  std::filesystem::remove_all(basedir);
+}
+
+TEST_CASE("ADIOS writer rotates asynchronous BP5 output")
+{
+  int rank = 0;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  REQUIRE(rank == 0);
+
+  const auto basedir = std::filesystem::temp_directory_path() / "picnix-adios-rotation-test";
+  std::filesystem::remove_all(basedir);
+  std::filesystem::create_directories(basedir);
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  nix::Diag::initialize(basedir.string(), "adios", "");
+  {
+    TestDiag         diag;
+    nix::AdiosWriter writer(diag.get_info());
+    const nix::json  config = {
+        {"application", {{"adios", {{"AsyncWrite", true}, {"steps_per_segment", 2}}}}},
+    };
+
+    writer.initialize("field", "rotation", config);
+    writer.define_global_double("field", {1}, {0}, {1});
+    writer.open();
+
+    for (std::int64_t step = 0; step < 5; step++) {
+      writer.begin_step(step, 0.5 * step);
+      const double value = 10.0 + step;
+      writer.put_global_double("field", {0}, {1}, &value, 1);
+      writer.end_step();
+
+      if (step == 1) {
+        REQUIRE(std::filesystem::exists(basedir / "rotation" / "0000.bp"));
+      }
+      if (step == 3) {
+        REQUIRE(std::filesystem::exists(basedir / "rotation" / "0001.bp"));
+      }
+    }
+
+    REQUIRE(std::filesystem::exists(basedir / "rotation" / "0002.bp.tmp"));
+    writer.close();
+
+    REQUIRE(read_segment(basedir / "rotation" / "0000.bp") ==
+            std::pair<std::int64_t, double>{0, 10.0});
+    REQUIRE(read_segment(basedir / "rotation" / "0001.bp") ==
+            std::pair<std::int64_t, double>{2, 12.0});
+    REQUIRE(read_segment(basedir / "rotation" / "0002.bp") ==
+            std::pair<std::int64_t, double>{4, 14.0});
+    // restart_step is the checkpoint step of the run, not the segment start.
+    REQUIRE(read_restart_step(basedir / "rotation" / "0000.bp") == -1);
+    REQUIRE(read_restart_step(basedir / "rotation" / "0001.bp") == -1);
+    REQUIRE(read_restart_step(basedir / "rotation" / "0002.bp") == -1);
+    REQUIRE(read_segment_start_step(basedir / "rotation" / "0000.bp") == 0);
+    REQUIRE(read_segment_start_step(basedir / "rotation" / "0001.bp") == 2);
+    REQUIRE(read_segment_start_step(basedir / "rotation" / "0002.bp") == 4);
+    REQUIRE_FALSE(std::filesystem::exists(basedir / "rotation" / "0002.bp.tmp"));
   }
   nix::Diag::finalize();
   std::filesystem::remove_all(basedir);
@@ -237,10 +407,11 @@ TEST_CASE("ADIOS writer segments restart output and replaces fresh output")
   std::filesystem::create_directories(basedir);
   MPI_Barrier(MPI_COMM_WORLD);
 
-  const auto base  = basedir / "segments.0000.bp";
-  const auto part1 = basedir / "segments.0001.bp";
-  const auto part2 = basedir / "segments.0002.bp";
-  const auto temp2 = basedir / "segments.0002.bp.tmp";
+  const auto base  = basedir / "segments" / "0000.bp";
+  const auto part1 = basedir / "segments" / "0001.bp";
+  const auto part2 = basedir / "segments" / "0002.bp";
+  const auto part3 = basedir / "segments" / "0003.bp";
+  const auto temp2 = basedir / "segments" / "0002.bp.tmp";
   write_segment(basedir, false, 0, 10.0);
   write_segment(basedir, true, 1, 20.0);
   std::filesystem::create_directories(temp2);
@@ -248,16 +419,18 @@ TEST_CASE("ADIOS writer segments restart output and replaces fresh output")
 
   REQUIRE(std::filesystem::exists(base));
   REQUIRE(std::filesystem::exists(part1));
-  REQUIRE(std::filesystem::exists(part2));
-  REQUIRE_FALSE(std::filesystem::exists(temp2));
+  REQUIRE(std::filesystem::exists(part3));
+  REQUIRE(std::filesystem::exists(temp2));
+  REQUIRE_FALSE(std::filesystem::exists(part2));
   REQUIRE(read_segment(base) == std::pair<std::int64_t, double>{0, 10.0});
   REQUIRE(read_segment(part1) == std::pair<std::int64_t, double>{1, 20.0});
-  REQUIRE(read_segment(part2) == std::pair<std::int64_t, double>{2, 30.0});
+  REQUIRE(read_segment(part3) == std::pair<std::int64_t, double>{2, 30.0});
 
   write_segment(basedir, false, 3, 40.0);
   REQUIRE(std::filesystem::exists(base));
   REQUIRE_FALSE(std::filesystem::exists(part1));
-  REQUIRE_FALSE(std::filesystem::exists(part2));
+  REQUIRE_FALSE(std::filesystem::exists(part3));
+  REQUIRE_FALSE(std::filesystem::exists(temp2));
   REQUIRE(read_segment(base) == std::pair<std::int64_t, double>{3, 40.0});
 
   std::filesystem::remove_all(basedir);
@@ -277,8 +450,8 @@ TEST_CASE("ADIOS writer rejects invalid restart segment state")
   const nix::json config = {
       {"application", {{"adios", nix::json::object()}}},
   };
-  const auto base = basedir / "segments.0000.bp";
-  const auto temp = basedir / "segments.0000.bp.tmp";
+  const auto base = basedir / "segments" / "0000.bp";
+  const auto temp = basedir / "segments" / "0000.bp.tmp";
 
   SECTION("engine is fixed to BP5")
   {
@@ -313,27 +486,90 @@ TEST_CASE("ADIOS writer rejects invalid restart segment state")
     REQUIRE_FALSE(std::filesystem::exists(temp));
   }
 
-  SECTION("segments must be contiguous")
+  SECTION("segments may contain gaps")
   {
     write_segment(basedir, false, 0, 10.0);
-    std::filesystem::rename(base, basedir / "segments.0002.bp");
+    std::filesystem::rename(base, basedir / "segments" / "0002.bp");
 
-    nix::Diag::initialize(basedir.string(), "adios", "", true);
-    nix::Diag::set_restart_step(1);
-    {
-      TestDiag         diag;
-      nix::AdiosWriter writer(diag.get_info());
-      writer.initialize("field", "segments", config);
-      writer.define_global_double("field", {1}, {0}, {1});
-      REQUIRE(thrown_message([&] { writer.open(); }) ==
-              "ADIOS2 diagnostic segments are not contiguous");
-    }
-    nix::Diag::finalize();
+    write_segment(basedir, true, 1, 20.0);
 
-    REQUIRE(std::filesystem::exists(basedir / "segments.0002.bp"));
+    REQUIRE(std::filesystem::exists(basedir / "segments" / "0002.bp"));
+    REQUIRE(std::filesystem::exists(basedir / "segments" / "0003.bp"));
     REQUIRE_FALSE(std::filesystem::exists(temp));
+    REQUIRE(read_segment(basedir / "segments" / "0003.bp") ==
+            std::pair<std::int64_t, double>{1, 20.0});
   }
 
+  std::filesystem::remove_all(basedir);
+}
+
+TEST_CASE("ADIOS writer restart leaves temporary segments untouched")
+{
+  int rank = 0;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  REQUIRE(rank == 0);
+
+  const auto basedir = std::filesystem::temp_directory_path() / "picnix-adios-orphan-test";
+  std::filesystem::remove_all(basedir);
+  std::filesystem::create_directories(basedir);
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  // A readable dataset left as .bp.tmp (as after a crash) is not promoted,
+  // renamed, or deleted by a restart; its index is skipped.
+  const auto segments = basedir / "segments";
+  write_segment(basedir, false, 0, 10.0);
+  write_segment(basedir, true, 1, 20.0);
+  std::filesystem::rename(segments / "0001.bp", segments / "0001.bp.tmp");
+  const auto orphan_before = directory_listing(segments / "0001.bp.tmp");
+
+  write_segment(basedir, true, 2, 30.0);
+
+  REQUIRE(std::filesystem::exists(segments / "0001.bp.tmp"));
+  REQUIRE_FALSE(std::filesystem::exists(segments / "0001.bp"));
+  REQUIRE(directory_listing(segments / "0001.bp.tmp") == orphan_before);
+  REQUIRE(read_segment(segments / "0002.bp") == std::pair<std::int64_t, double>{2, 30.0});
+  REQUIRE(read_segment(segments / "0000.bp") == std::pair<std::int64_t, double>{0, 10.0});
+
+  // An unreadable orphan does not block the restart either.
+  std::filesystem::create_directories(segments / "0003.bp.tmp");
+  write_segment(basedir, true, 3, 40.0);
+  REQUIRE(std::filesystem::exists(segments / "0003.bp.tmp"));
+  REQUIRE(read_segment(segments / "0004.bp") == std::pair<std::int64_t, double>{3, 40.0});
+  std::filesystem::remove_all(basedir);
+}
+
+TEST_CASE("ADIOS writer keeps restart_step across rotations and repeated restarts")
+{
+  int rank = 0;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  REQUIRE(rank == 0);
+
+  const auto basedir = std::filesystem::temp_directory_path() / "picnix-adios-restart-step-test";
+  std::filesystem::remove_all(basedir);
+  std::filesystem::create_directories(basedir);
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  // Fresh run writes steps 0-2, restart from 1 writes 1-3, restart from 3
+  // writes 3-4; two output steps per segment.
+  write_run(basedir, -1, 0, 2, 2);
+  write_run(basedir, 1, 1, 3, 2);
+  write_run(basedir, 3, 3, 4, 2);
+
+  struct Expected {
+    std::int64_t restart_step;
+    std::int64_t segment_start_step;
+  };
+  const std::vector<Expected> expected = {{-1, 0}, {-1, 2}, {1, 1}, {1, 3}, {3, 3}};
+  const auto                  runs     = basedir / "runs";
+  for (std::size_t index = 0; index < expected.size(); index++) {
+    const auto path = runs / fmt::format("{:04d}.bp", index);
+    INFO("segment " << path.filename().string());
+    REQUIRE(std::filesystem::exists(path));
+    REQUIRE(read_restart_step(path) == expected[index].restart_step);
+    REQUIRE(read_segment_start_step(path) == expected[index].segment_start_step);
+    REQUIRE(read_segment(path).first == expected[index].segment_start_step);
+  }
+  REQUIRE_FALSE(std::filesystem::exists(runs / "0005.bp"));
   std::filesystem::remove_all(basedir);
 }
 
@@ -348,9 +584,9 @@ TEST_CASE("ADIOS fresh run cleanup is eager")
   std::filesystem::create_directories(basedir);
   MPI_Barrier(MPI_COMM_WORLD);
 
-  const auto base  = basedir / "segments.0000.bp";
-  const auto part1 = basedir / "segments.0001.bp";
-  const auto temp2 = basedir / "segments.0002.bp.tmp";
+  const auto base  = basedir / "segments" / "0000.bp";
+  const auto part1 = basedir / "segments" / "0001.bp";
+  const auto temp2 = basedir / "segments" / "0002.bp.tmp";
   write_segment(basedir, false, 0, 10.0);
   write_segment(basedir, true, 1, 20.0);
   std::filesystem::create_directories(temp2);

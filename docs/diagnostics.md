@@ -173,11 +173,12 @@ tracker data is stored:
 | --- | --- |
 | `mpiio` | Shared files below `<basedir>/<prefix>/`. This is the default. |
 | `posix` | Per-node files below `<basedir>/nodeXXXXXX/<prefix>/`. |
-| `adios` | Numbered BP5 datasets at `<basedir>/<prefix>.0000.bp`; restarts add `.0001.bp`, `.0002.bp`, and so on. |
+| `adios` | Numbered BP5 datasets at `<basedir>/<prefix>/0000.bp`; restarts add `0001.bp`, `0002.bp`, and so on. |
 
-Each `.bp` path is a BP5 dataset directory managed by ADIOS2. On restart, the
-PIC-NIX reader combines numbered datasets into one logical time series, with a
-later segment replacing earlier output from its restart step onward.  
+Each `<prefix>` directory contains BP5 dataset directories managed by ADIOS2.  
+The PIC-NIX reader combines the numbered datasets into one logical time series;  
+when a simulation step appears in more than one segment, the segment with the  
+highest index wins (see [ADIOS2 output](#adios2-output)).  
 
 Every new run writes `<basedir>/profile.msgpack`. It contains the configuration,
 process count, chunk mapping, and metadata used by `picnix.Run` to discover the
@@ -195,7 +196,7 @@ optionally pass scalar BP5 parameters directly under `application.adios`:
   iomode = "adios"
 
   [application.adios]
-    AsyncWrite = false
+    AsyncWrite = true
 ```
 
 The engine is always BP5. Install the optional Python reader with:  
@@ -203,6 +204,32 @@ The engine is always BP5. Install the optional Python reader with:
 ```sh
 uv pip install --python .venv -e "./python[adios]"
 ```
+
+ADIOS2 segments remain open as `.bp.tmp` directories while a run is active.  
+Segments are finalized every 100 completed ADIOS2 diagnostic steps by default.  
+Override this with `steps_per_segment`, or set it to `0` to disable rotation:  
+
+```toml
+[application.adios]
+  AsyncWrite = true
+  steps_per_segment = 100
+```
+
+At a rotation boundary PIC-NIX closes the current engine, renames the temporary  
+directory to `.bp`, and opens the next segment only when the next diagnostic  
+step is written.  
+
+A restart never modifies existing segments. A `.bp.tmp` left by an interrupted  
+run is kept as it is, because it may still hold recoverable data, and its index  
+is treated as used: the restarted run continues from the highest existing  
+`.bp` or `.bp.tmp` index plus one. Segment indices may therefore contain gaps.  
+Readers ignore `.bp.tmp` directories and use the record from the highest  
+segment index when simulation steps overlap.  
+
+Each segment carries three attributes: `segment_index`; `restart_step`, the  
+checkpoint step the run restarted from, or `-1` for a fresh run, shared by all  
+segments of that run; and `segment_start_step`, the first simulation step  
+written to the segment.  
 
 Raw MPI-I/O and POSIX field or particle diagnostics can instead be converted to
 HDF5; see [HDF5 Converter](picnix/hdf5-converter.md).  
