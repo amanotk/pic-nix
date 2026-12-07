@@ -284,11 +284,33 @@ modules, runtime libraries, and scheduler launch commands for each site.
 | --- | --- | --- |
 | Linux, GCC, MPI | `cmake/linux-gcc.cmake` | Uses `mpicxx`, OpenMP, and `-march=native`. |
 | Linux, Intel oneAPI and Intel MPI | `cmake/linux-intel.cmake` | Uses `mpiicpc` with the `icpx` backend. |
+| macOS, Apple Clang, MPI | `cmake/macos-clang.cmake` | Uses `mpicxx` without OpenMP. See [macOS](#macos). |
 | Fugaku | `cmake/fugaku-*-cross.cmake` | Cross-compilation from a login node. |
 
 The current Fugaku LLVM example is `cmake/fugaku-llvm23-cross.cmake`. It
 disables `MPI_THREAD_MULTIPLE` and documents the required compiler module and
 compute-node library staging. Site details may change independently of PIC-NIX.  
+
+### macOS
+
+The build stack and the default build work with the stock macOS tools,  
+including `/bin/bash` 3.2, on Apple Silicon and Intel Macs. Install MPI and  
+CMake with Homebrew, then use the macOS cache:  
+
+```sh
+brew install open-mpi cmake
+scripts/prepare_build_stack.sh "$HOME/picnix-stack" --cache cmake/macos-clang.cmake
+source "$HOME/picnix-stack/env.sh"
+cmake -S . -B build -C cmake/macos-clang.cmake \
+  -DCMAKE_PREFIX_PATH="$HOME/picnix-stack/deps" \
+  -DPICNIX_USE_SYSTEM_LIBS=ON
+```
+
+Apple Clang has no OpenMP, so this build runs one thread per MPI rank. macOS  
+has no `flock`; the stack script then locks the stack with a  
+`<stack>/.lock.d` directory, which a killed run leaves behind and which must  
+be removed by hand. ADIOS2 and Ascent are not tested on macOS. A nightly  
+GitHub Actions job builds the default stack and runs the C++ tests on macOS.  
 
 See [`nix/DEPENDENCIES.md`](https://github.com/amanotk/pic-nix/blob/main/nix/DEPENDENCIES.md)
 for dependency versions and the full cross-compilation example.  

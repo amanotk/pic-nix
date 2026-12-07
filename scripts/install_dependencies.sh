@@ -45,6 +45,8 @@ absolute_path() {
   fi
 }
 
+# bash 3.2 (macOS /bin/bash) treats an empty "${array[@]}" as unbound under
+# set -u, so expand possibly empty arrays as ${array[@]+"${array[@]}"}.
 CMAKE_CONFIGURE_ARGS=()
 while (( $# > 0 )); do
   case "$1" in
@@ -93,11 +95,11 @@ install_dependency() {
   echo "--- Installing $name ($tag) ---"
   git clone "$url" "$dir" --branch "$tag" --depth 1
   cmake -S "$dir" -B "$dir/build" \
-    "${CMAKE_CONFIGURE_ARGS[@]}" \
+    ${CMAKE_CONFIGURE_ARGS[@]+"${CMAKE_CONFIGURE_ARGS[@]}"} \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DCMAKE_PREFIX_PATH="$PREFIX" \
     -DBUILD_SHARED_LIBS=OFF \
-    "${extra_args[@]}"
+    ${extra_args[@]+"${extra_args[@]}"}
   cmake --build "$dir/build" \
     --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
   cmake --install "$dir/build"
@@ -109,7 +111,7 @@ echo "--- Installing fmt (12.2.0) ---"
 FMT_DIR="$BUILDDIR/fmt"
 git clone https://github.com/fmtlib/fmt.git "$FMT_DIR" --branch 12.2.0 --depth 1
 cmake -S "$FMT_DIR" -B "$FMT_DIR/build" \
-  "${CMAKE_CONFIGURE_ARGS[@]}" \
+  ${CMAKE_CONFIGURE_ARGS[@]+"${CMAKE_CONFIGURE_ARGS[@]}"} \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" \
   -DCMAKE_PREFIX_PATH="$PREFIX" \
   -DBUILD_SHARED_LIBS=OFF \
@@ -141,7 +143,7 @@ git clone https://github.com/xtensor-stack/xtensor.git "$XTENSOR_DIR" --branch 0
 git -C "$XTENSOR_DIR" apply "$REPO_ROOT/nix/cmake/patches/xtensor-0.25.0-llvm19.patch"
 echo "  LLVM 19 patch applied"
 cmake -S "$XTENSOR_DIR" -B "$XTENSOR_DIR/build" \
-  "${CMAKE_CONFIGURE_ARGS[@]}" \
+  ${CMAKE_CONFIGURE_ARGS[@]+"${CMAKE_CONFIGURE_ARGS[@]}"} \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" \
   -DCMAKE_PREFIX_PATH="$PREFIX" \
   -DBUILD_SHARED_LIBS=OFF \
