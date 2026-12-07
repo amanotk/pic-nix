@@ -7,7 +7,6 @@
 #include "engine/field.hpp"
 #include "engine/fluid.hpp"
 #include "engine/ohm_solver.hpp"
-#include "engine/pcc2.hpp"
 #include "engine/phasespeed.hpp"
 #include "engine/rk3.hpp"
 #include "engine/ssor2.hpp"
@@ -95,7 +94,9 @@ protected:
 
   bool is_push_needed() override;
 
-  virtual void pcc2_stage_completed(engine::Pcc2Stage stage);
+  /// called after each field and fluid advance of a step with the name of the stage (a hook for
+  /// tests; the default does nothing)
+  virtual void field_stage_completed(const char* stage);
 
   PushParameters make_push_parameters();
 

@@ -72,8 +72,6 @@ public:
     nix::Array4D<float64>& work_fluid;
     nix::Array4D<float64>& work_field_cell;
     nix::Array4D<float64>& work_field_staggered;
-    nix::Array4D<float64>& solver_left;
-    nix::Array4D<float64>& solver_right;
     nix::Array4D<float64>& solver_field_x;
     nix::Array4D<float64>& solver_field_y;
     nix::Array4D<float64>& solver_field_z;
@@ -109,8 +107,6 @@ protected:
   nix::Array4D<float64> work_fluid;
   nix::Array4D<float64> work_field_cell;
   nix::Array4D<float64> work_field_staggered;
-  nix::Array4D<float64> solver_left;
-  nix::Array4D<float64> solver_right;
   nix::Array4D<float64> solver_field_x;
   nix::Array4D<float64> solver_field_y;
   nix::Array4D<float64> solver_field_z;

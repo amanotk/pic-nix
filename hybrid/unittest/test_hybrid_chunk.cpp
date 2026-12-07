@@ -112,8 +112,6 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(data.work_fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
   REQUIRE(data.work_field_cell.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.work_field_staggered.shape() == std::array<size_t, 4>{6, 7, 8, 6});
-  REQUIRE(data.solver_left.shape() == std::array<size_t, 4>{6, 7, 8, 16});
-  REQUIRE(data.solver_right.shape() == std::array<size_t, 4>{6, 7, 8, 16});
   REQUIRE(data.solver_field_x.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.solver_field_y.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.solver_field_z.shape() == std::array<size_t, 4>{6, 7, 8, 6});
@@ -151,8 +149,6 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   fill_sequence(src.work_fluid, 190);
   fill_sequence(src.work_field_cell, 200);
   fill_sequence(src.work_field_staggered, 210);
-  fill_sequence(src.solver_left, 220);
-  fill_sequence(src.solver_right, 230);
   fill_sequence(src.solver_field_x, 240);
   fill_sequence(src.solver_field_y, 250);
   fill_sequence(src.solver_field_z, 260);
@@ -255,8 +251,6 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(array_is_zero(dst.work_fluid));
   REQUIRE(array_is_zero(dst.work_field_cell));
   REQUIRE(array_is_zero(dst.work_field_staggered));
-  REQUIRE(array_is_zero(dst.solver_left));
-  REQUIRE(array_is_zero(dst.solver_right));
   REQUIRE(array_is_zero(dst.solver_field_x));
   REQUIRE(array_is_zero(dst.solver_field_y));
   REQUIRE(array_is_zero(dst.solver_field_z));

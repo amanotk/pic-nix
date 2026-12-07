@@ -318,7 +318,7 @@ bool HybridApplication::is_push_needed()
   return curtime < argparser->get_physical_time_max();
 }
 
-void HybridApplication::pcc2_stage_completed(engine::Pcc2Stage)
+void HybridApplication::field_stage_completed(const char*)
 {
 }
 
@@ -493,37 +493,24 @@ void HybridApplication::advance_particles(const PushParameters& param, bool roll
 
 void HybridApplication::push_pcc2(const PushParameters& param, std::ostream& log)
 {
-  using Stage = engine::Pcc2Stage;
-
   // predictor
   advance_field_fluid(param);
-  pcc2_stage_completed(Stage::PredictorField);
+  field_stage_completed("PredictorField");
   solve_ohm(param, 1, 2, log);
-  pcc2_stage_completed(Stage::PredictorOhm);
   average_work_state();
-  pcc2_stage_completed(Stage::PredictorAverage);
 
   // first corrector: particles are pushed for their moments, then rolled back
   advance_particles(param, true);
-  pcc2_stage_completed(Stage::FirstCorrectorParticle);
-  pcc2_stage_completed(Stage::FirstCorrectorMoment);
   advance_field_fluid(param);
-  pcc2_stage_completed(Stage::FirstCorrectorField);
+  field_stage_completed("FirstCorrectorField");
   solve_ohm(param, 2, 2, log);
-  pcc2_stage_completed(Stage::FirstCorrectorOhm);
   average_work_state();
-  pcc2_stage_completed(Stage::FirstCorrectorAverage);
 
   // second corrector: the particle push is final
   advance_particles(param, false);
-  pcc2_stage_completed(Stage::SecondCorrectorParticle);
-  pcc2_stage_completed(Stage::SecondCorrectorMoment);
   advance_field_fluid(param);
-  pcc2_stage_completed(Stage::SecondCorrectorField);
+  field_stage_completed("SecondCorrectorField");
   solve_ohm(param, 3, 2, log);
-  pcc2_stage_completed(Stage::SecondCorrectorOhm);
-
-  pcc2_stage_completed(Stage::Commit);
 }
 
 void HybridApplication::advance_field_fluid_rk3(const PushParameters&          param,
@@ -556,9 +543,11 @@ void HybridApplication::advance_field_fluid_rk3(const PushParameters&          p
 void HybridApplication::push_rk3(const PushParameters& param, std::ostream& log)
 {
   // legacy RK3::push: each stage solves Ohm's law (no filter) for the state of the stage
+  static constexpr const char* rk3_stage_names[] = {"Rk3Stage1", "Rk3Stage2", "Rk3Stage3"};
   for (int stage = 0; stage < static_cast<int>(engine::tvd_rk3_stages.size()); ++stage) {
     solve_ohm(param, stage + 1, 0, log);
     advance_field_fluid_rk3(param, engine::tvd_rk3_stages[stage]);
+    field_stage_completed(rk3_stage_names[stage]);
   }
 }
 

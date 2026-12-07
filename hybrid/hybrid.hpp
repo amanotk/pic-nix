@@ -18,16 +18,15 @@ class HybridPacker;
 inline constexpr int boundary_margin = 2;
 inline constexpr int particle_order  = 2;
 
-inline constexpr int num_fluid_components         = 10;
-inline constexpr int num_field_components         = 6;
-inline constexpr int num_moment_components        = 10;
-inline constexpr int num_current_components       = 4;
-inline constexpr int num_vector_components        = 3;
-inline constexpr int num_phase_directions         = 3;
-inline constexpr int num_phase_branches           = 3;
-inline constexpr int num_conserved_components     = 5;
-inline constexpr int num_reconstructed_components = 16;
-inline constexpr int num_ohm_source_components    = 4;
+inline constexpr int num_fluid_components      = 10;
+inline constexpr int num_field_components      = 6;
+inline constexpr int num_moment_components     = 10;
+inline constexpr int num_current_components    = 4;
+inline constexpr int num_vector_components     = 3;
+inline constexpr int num_phase_directions      = 3;
+inline constexpr int num_phase_branches        = 3;
+inline constexpr int num_conserved_components  = 5;
+inline constexpr int num_ohm_source_components = 4;
 
 namespace fluid_component
 {

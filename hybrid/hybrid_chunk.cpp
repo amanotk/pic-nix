@@ -72,8 +72,6 @@ HybridChunk::DataContainer HybridChunk::get_internal_data()
           work_fluid,
           work_field_cell,
           work_field_staggered,
-          solver_left,
-          solver_right,
           solver_field_x,
           solver_field_y,
           solver_field_z,
@@ -197,8 +195,6 @@ void HybridChunk::allocate()
   work_fluid.resize({nz, ny, nx, num_fluid_components});
   work_field_cell.resize({nz, ny, nx, num_field_components});
   work_field_staggered.resize({nz, ny, nx, num_field_components});
-  solver_left.resize({nz, ny, nx, num_reconstructed_components});
-  solver_right.resize({nz, ny, nx, num_reconstructed_components});
   solver_field_x.resize({nz, ny, nx, num_field_components});
   solver_field_y.resize({nz, ny, nx, num_field_components});
   solver_field_z.resize({nz, ny, nx, num_field_components});
@@ -223,8 +219,6 @@ void HybridChunk::allocate()
   work_fluid.fill(0);
   work_field_cell.fill(0);
   work_field_staggered.fill(0);
-  solver_left.fill(0);
-  solver_right.fill(0);
   solver_field_x.fill(0);
   solver_field_y.fill(0);
   solver_field_z.fill(0);
