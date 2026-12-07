@@ -222,17 +222,6 @@ TEST_CASE("Buneman-Boris magnetic rotation matches the legacy formula")
   REQUIRE(particle.xu(0, 5) == 0.0);
 }
 
-TEST_CASE("Buneman-Boris combined electric and magnetic impulse matches legacy arithmetic")
-{
-  hybrid::engine::Velocity         velocity = {0.3, -0.2, 0.1};
-  const hybrid::engine::FieldValue impulse  = {0.05, -0.03, 0.02, 0.1, -0.2, 0.15};
-  hybrid::engine::buneman_boris(velocity, impulse);
-
-  REQUIRE(velocity[0] == Catch::Approx(0.35156177156177154).margin(1.0e-15));
-  REQUIRE(velocity[1] == Catch::Approx(-0.3413519813519814).margin(1.0e-15));
-  REQUIRE(velocity[2] == Catch::Approx(0.06382284382284384).margin(1.0e-15));
-}
-
 TEST_CASE("particle CFL uses the maximum post-push component displacement")
 {
   auto  chunk    = make_particle_chunk();

@@ -5,6 +5,7 @@
 #include "interpolation.hpp"
 
 #include "hybrid_chunk.hpp"
+#include "nix/primitives.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,25 +16,6 @@
 namespace hybrid::engine
 {
 using Velocity = std::array<float64, 3>;
-
-inline void buneman_boris(Velocity& velocity, const FieldValue& impulse)
-{
-  velocity[0] += impulse[0];
-  velocity[1] += impulse[1];
-  velocity[2] += impulse[2];
-
-  const float64 scale =
-      2.0 / (1.0 + impulse[3] * impulse[3] + impulse[4] * impulse[4] + impulse[5] * impulse[5]);
-  const Velocity rotated = {
-      velocity[0] + velocity[1] * impulse[5] - velocity[2] * impulse[4],
-      velocity[1] + velocity[2] * impulse[3] - velocity[0] * impulse[5],
-      velocity[2] + velocity[0] * impulse[4] - velocity[1] * impulse[3],
-  };
-
-  velocity[0] += (rotated[1] * impulse[5] - rotated[2] * impulse[4]) * scale + impulse[0];
-  velocity[1] += (rotated[2] * impulse[3] - rotated[0] * impulse[5]) * scale + impulse[1];
-  velocity[2] += (rotated[0] * impulse[4] - rotated[1] * impulse[3]) * scale + impulse[2];
-}
 
 inline float64 particle_cfl(const HybridChunk::DataContainer& data, float64 time_step)
 {
@@ -94,7 +76,9 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
           impulse[component] *= charge_impulse;
           impulse[component + 3] *= charge_impulse / data.light_speed;
         }
-        buneman_boris(velocity, impulse);
+        nix::primitives::push_boris_nonrelativistic(velocity[0], velocity[1], velocity[2],
+                                                    impulse[0], impulse[1], impulse[2], impulse[3],
+                                                    impulse[4], impulse[5]);
         for (int component = 0; component < 3; ++component) {
           position[component] += 0.5 * time_step * velocity[component];
           particle->xu(ip, component)     = position[component];
