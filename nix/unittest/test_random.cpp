@@ -43,6 +43,12 @@ TEST_CASE("MaxwellJuttner")
 {
   constexpr int size = 10;
 
+#if !defined(__GLIBCXX__)
+  // The C++ standard fixes the output of std::mt19937_64 but not the algorithm of
+  // std::gamma_distribution, and the reference values below come from libstdc++.
+  SKIP("reference values depend on libstdc++'s std::gamma_distribution");
+#endif
+
   SECTION("(1) temperature = 0.5, drift = 1.0")
   {
     float64 temperature = 0.5;

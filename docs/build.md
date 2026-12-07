@@ -306,7 +306,9 @@ cmake -S . -B build -C cmake/macos-clang.cmake \
   -DPICNIX_USE_SYSTEM_LIBS=ON
 ```
 
-Apple Clang has no OpenMP, so this build runs one thread per MPI rank. macOS  
+Apple Clang has no OpenMP, so this build runs one thread per MPI rank. Its C++  
+library implements the standard random distributions differently, so a run  
+with a fixed seed does not reproduce the random numbers of a Linux build. macOS  
 has no `flock`; the stack script then locks the stack with a  
 `<stack>/.lock.d` directory, which a killed run leaves behind and which must  
 be removed by hand. ADIOS2 and Ascent are not tested on macOS. A nightly  
