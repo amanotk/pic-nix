@@ -12,6 +12,7 @@
 __pycache__
 # typical build directories
 build*
+!docs/build.md
 thirdparty/
 # VSCode settings
 .vscode
@@ -25,6 +26,8 @@ tmp/
 task_plan.md
 findings.md
 progress.md
+.venv-docs/
+site/
 
 # Manual integration run output
 run-integration-pic/
@@ -44,3 +47,7 @@ graphify-out/
 docs/**/*.html
 docs/**/_files
 docs/**/*_files
+
+# Local Python tooling (uv)
+.python-version
+python/uv.lock

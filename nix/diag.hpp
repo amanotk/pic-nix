@@ -4,6 +4,9 @@
 
 #include "nix.hpp"
 
+#include <fstream>
+#include <iomanip>
+
 NIX_NAMESPACE_BEGIN
 
 class Diag
@@ -15,18 +18,23 @@ protected:
   class Info
   {
   public:
-    MPI_Comm    intra_comm; // intra-node communicator
-    MPI_Comm    inter_comm; // inter-node communicator
-    int         world_rank; // rank
-    int         world_size; // number of processes
-    int         intra_size; // number of processes in the same node
-    int         inter_size; // number of nodes
-    int         intra_rank; // rank in the same node
-    int         inter_rank; // rank of the node
-    std::string basedir;    // base directory
-    std::string iomode;     // I/O mode
+    MPI_Comm    intra_comm;   // intra-node communicator
+    MPI_Comm    inter_comm;   // inter-node communicator
+    int         world_rank;   // rank
+    int         world_size;   // number of processes
+    int         intra_size;   // number of processes in the same node
+    int         inter_size;   // number of nodes
+    int         intra_rank;   // rank in the same node
+    int         inter_rank;   // rank of the node
+    std::string basedir;      // base directory
+    std::string iomode;       // I/O mode
+    std::string config_dir;   // configuration file directory
+    bool        is_restart;   // true when loading a checkpoint
+    int         restart_step; // checkpoint step, or -1 for a fresh run
 
-    Info(std::string basedir, std::string iomode) : basedir(basedir), iomode(iomode)
+    Info(std::string basedir, std::string iomode, std::string config_dir, bool is_restart)
+        : basedir(basedir), iomode(iomode), config_dir(config_dir), is_restart(is_restart),
+          restart_step(-1)
     {
       MPI_Comm_size(MPI_COMM_WORLD, &world_size);
       MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
@@ -87,6 +95,11 @@ public:
   {
   }
 
+  // Release runtime resources while MPI and diagnostic communicators remain valid.
+  virtual void shutdown()
+  {
+  }
+
   // main operation
   virtual void operator()(nix::json& config)
   {
@@ -112,6 +125,54 @@ public:
     bool is_json_required_posix = info->iomode == "posix" && info->intra_rank == 0;
 
     return is_json_required_mpiio || is_json_required_posix;
+  }
+
+  ///
+  /// The JSON file of a raw output step marks the step as complete: readers find steps by
+  /// their JSON files and ignore anything else. Call invalidate_json() on all ranks before
+  /// writing the data file and commit_json() on all ranks after closing it.
+  ///
+
+  /// remove the JSON file of a step about to be (re)written
+  void invalidate_json(std::string filename)
+  {
+    if (is_json_required() == true) {
+      std::error_code ec;
+      std::filesystem::remove(filename, ec);
+      std::filesystem::remove(filename + ".tmp", ec);
+    }
+
+    // no rank writes data while an old JSON file still describes it
+    MPI_Barrier(MPI_COMM_WORLD);
+  }
+
+  /// write the JSON file of a step once every rank has written its data
+  void commit_json(std::string filename, const json& root)
+  {
+    std::string tmpname = filename + ".tmp";
+    bool        written = false;
+
+    if (is_json_required() == true) {
+      std::ofstream ofs(tmpname);
+      ofs << std::setw(2) << root;
+      ofs.close();
+      written = ofs.good();
+    }
+
+    // every rank has closed its data file
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    // a failure loses this step's JSON file only; it must not throw on one rank
+    if (is_json_required() == true) {
+      std::error_code ec;
+      if (written == true) {
+        std::filesystem::rename(tmpname, filename, ec);
+      }
+      if (written == false || ec) {
+        ERROR << fmt::format("Failed to write JSON file: {}", filename);
+        std::filesystem::remove(tmpname, ec);
+      }
+    }
   }
 
   // check if the given step is the initial step
@@ -147,9 +208,29 @@ public:
   }
 
   // initialize static info
-  static void initialize(std::string basedir, std::string iomode)
+  static void initialize(std::string basedir, std::string iomode, std::string config_dir,
+                         bool is_restart = false)
   {
-    info = std::make_shared<Info>(basedir, iomode);
+    info = std::make_shared<Info>(basedir, iomode, config_dir, is_restart);
+  }
+
+  static void set_restart_step(int step)
+  {
+    if (info != nullptr) {
+      info->restart_step = step;
+    }
+  }
+
+  // true when this run was loaded from a checkpoint
+  static bool is_restart_run()
+  {
+    return info != nullptr && info->is_restart;
+  }
+
+  // checkpoint step this run restarted from, or -1 for a fresh run
+  static int get_restart_step()
+  {
+    return info != nullptr ? info->restart_step : -1;
   }
 
   // finalize static info
@@ -168,12 +249,14 @@ public:
 
     bool is_check_required_mpiio = info->iomode == "mpiio" && info->world_rank == 0;
     bool is_check_required_posix = info->iomode == "posix" && info->intra_rank == 0;
+    bool is_check_required_adios = info->iomode == "adios" && info->world_rank == 0;
 
-    if (is_check_required_mpiio || is_check_required_posix) {
+    if (is_check_required_mpiio || is_check_required_posix || is_check_required_adios) {
       fs::path filepath(path);
       fs::path dirpath = filepath.parent_path();
 
-      if (fs::exists(dirpath) == true) {
+      // a file directly in the current directory (empty basedir) needs no directory
+      if (dirpath.empty() == true || fs::exists(dirpath) == true) {
         return true;
       }
 
@@ -202,6 +285,9 @@ public:
     } else if (info->iomode == "posix") {
       std::string nodedir = fmt::format("node{:06d}", info->inter_rank);
       fs::path    dirname = fs::path(basedir) / fs::path(nodedir) / fs::path(prefix) / "";
+      return dirname.string();
+    } else if (info->iomode == "adios") {
+      fs::path dirname = fs::path(basedir) / fs::path(prefix) / "";
       return dirname.string();
     } else {
       ERROR << fmt::format("Unknown I/O mode: {}", info->iomode);

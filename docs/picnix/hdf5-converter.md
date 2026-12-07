@@ -15,7 +15,7 @@ Install `picnix` with MPI support if you plan to run conversion in parallel:
 uv pip install --python .venv -e "./python[mpi]"
 ```
 
-See [Install](install.md) for other install modes.
+See [Command-Line Tools](../cli.md) for the base package installation.
 
 ## Basic Usage
 
@@ -34,6 +34,31 @@ mpiexec -np 16 picnix-hdf5-convert --input-dir /path/to/run/data
 On a scheduler-managed machine, use the launcher recommended for that system.
 For example, some Slurm environments prefer `srun`, while others work better
 with the MPI launcher installed with `mpi4py`.
+
+## Diagnostic Kinds
+
+Each raw JSON file records the diagnostic that wrote it in `meta.diagnostic`  
+(`field`, `particle`, `tracker`, or `load`), and the converter uses it to decide  
+how to convert the data, whatever the prefix:  
+
+| Diagnostic | Conversion |
+| --- | --- |
+| `particle` | Value and ID datasets: the last column is split off as `<name>_id`. |
+| `tracker` | Tracker records kept as written, including their ID column. |
+| others | Arrays copied with the field dtype. |
+
+Raw files written by older versions have no `meta.diagnostic`. For those, the  
+converter infers the kind from the prefix and dataset names: a prefix containing  
+`tracker` or `tracer` is a tracker, and `up*` datasets are particles. Tracker  
+output from older versions under a custom prefix is therefore converted as  
+particle data; output from current versions does not have this limitation.  
+When a run is restarted with a newer version, the newest step's  
+`meta.diagnostic` applies to every step of the prefix. If `--resume` finds step  
+files converted as a different kind, the converter stops; rerun with  
+`--overwrite`.  
+
+The converted VDS file records the kind as the `kind` attribute of its prefix  
+group; `index-bbox` uses it to find particle prefixes.  
 
 ## Commands
 

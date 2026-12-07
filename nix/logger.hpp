@@ -108,6 +108,17 @@ public:
     }
   }
 
+  // record a restart from the checkpoint at step as a record of its own; it is
+  // written with the first flush of this run
+  virtual void mark_restart(int step, json& obj)
+  {
+    if (content.back().is_null() == false) {
+      content.push_back({});
+    }
+    content.back() = {{"rank", thisrank}, {"step", step}, {"restart", obj}};
+    content.push_back({});
+  }
+
   virtual void flush()
   {
     if (thisrank == 0) {

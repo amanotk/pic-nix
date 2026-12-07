@@ -50,7 +50,7 @@ inline nix::json make_hybrid_test_config()
           {"Ns", 2},
           {"cc", 20.0},
           {"gamma", 5.0 / 3.0},
-          {"option", {{"cell_load", 1.0}, {"buffer_ratio", 0.2}}}};
+          {"option", {{"cell_load", 1.0}}}};
 }
 
 inline HybridExchangeContext build_hybrid_exchange_context(const HybridTestGrid& grid,

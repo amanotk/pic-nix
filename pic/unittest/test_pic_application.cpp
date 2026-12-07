@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -84,6 +85,16 @@ public:
     PicApplication::push();
   }
 
+  void complete_boundaries_for_test(std::vector<PtrChunk> chunks)
+  {
+    chunkvec.resize(0);
+    for (auto& chunk : chunks) {
+      chunkvec.push_back(std::move(chunk));
+    }
+    PicApplication::complete_boundaries_funneled(BoundaryCur,
+                                                 PicPerformance::Operation::CurrentPoll);
+  }
+
   void require_poisson_error_below(int mz, int my, int mx, float64 tol)
   {
     const float64 rms_err = compute_poisson_error(mz, my, mx);
@@ -102,10 +113,12 @@ public:
     PicApplication::finalize();
   }
 
+  int stop_step = 1; ///< stop once this step is reached
+
 protected:
   float64 get_available_etime() override
   {
-    if (curstep >= 1) {
+    if (curstep >= stop_step) {
       return -1.0;
     }
     return std::numeric_limits<float64>::max();
@@ -379,7 +392,6 @@ public:
 
     // initialize particles
     {
-      float64           target      = 1 + this->get_buffer_ratio();
       int               random_seed = option["random_seed"].get<int>();
       std::mt19937_64   mtp(random_seed);
       std::mt19937_64   mtv(random_seed);
@@ -399,7 +411,7 @@ public:
 
         id *= this->myid;
 
-        up[is]     = std::make_shared<ParticleType>(mp * target, *this);
+        up[is]     = std::make_shared<ParticleType>(mp, *this);
         up[is]->m  = ro / np;
         up[is]->q  = qm * up[is]->m;
         up[is]->Np = mp;
@@ -425,6 +437,34 @@ public:
   }
 };
 
+class PollingChunk : public PicChunk
+{
+public:
+  PollingChunk(int id, int incomplete_queries, std::vector<int>& completion_order)
+      : PicChunk({1, 1, 1}, {false, false, true}, id), incomplete_queries(incomplete_queries),
+        completion_order(completion_order)
+  {
+  }
+
+  int set_boundary_query(int, int sendrecv) override
+  {
+    if (sendrecv == -1 && incomplete_queries > 0) {
+      incomplete_queries--;
+      return 0;
+    }
+    return 1;
+  }
+
+  void set_boundary_end(int) override
+  {
+    completion_order.push_back(get_id());
+  }
+
+private:
+  int               incomplete_queries;
+  std::vector<int>& completion_order;
+};
+
 class TestInterface : public PicApplicationInterface
 {
 public:
@@ -444,7 +484,17 @@ std::string replace_all(std::string text, const std::string& needle, const std::
   return text;
 }
 
-std::filesystem::path write_config_for_grid(const GridConfig& cfg, int rank)
+const std::string default_diagnostics = R"TOML(
+[[diagnostic]]
+  name = 'history'
+  begin = 1
+  interval = 1000000
+)TOML";
+
+std::filesystem::path write_config_for_grid(const GridConfig& cfg, int rank,
+                                            bool               with_ascent     = false,
+                                            const std::string& mpi_thread_mode = "auto",
+                                            const std::string& diagnostics = default_diagnostics)
 {
   const char*           tmpdir_env = std::getenv("PICNIX_TMPDIR");
   std::filesystem::path base       = tmpdir_env != nullptr ? tmpdir_env : ".";
@@ -458,6 +508,7 @@ std::filesystem::path write_config_for_grid(const GridConfig& cfg, int rank)
  [application]
    [application.option]
       seed_type = 'fixed'
+      mpi_thread_mode = '@MPI_THREAD_MODE@'
    [application.poisson_petsc]
     ksp_type = 'cg'
     pc_type = 'gamg'
@@ -493,16 +544,15 @@ std::filesystem::path write_config_for_grid(const GridConfig& cfg, int rank)
   ro = 1.0
   vt = 1.0
 
-[[diagnostic]]
-  name = 'history'
-  begin = 1
-  interval = 1000000
+@DIAGNOSTICS@
+@ASCENT_DIAGNOSTIC@
 )TOML";
 #else
   const char* config_template = R"TOML(
  [application]
    [application.option]
-     seed_type = 'fixed'
+      seed_type = 'fixed'
+      mpi_thread_mode = '@MPI_THREAD_MODE@'
    [application.poisson_basic]
      max_iter = 2000
      tol = 1.0e-12
@@ -537,10 +587,8 @@ std::filesystem::path write_config_for_grid(const GridConfig& cfg, int rank)
   ro = 1.0
   vt = 1.0
 
-[[diagnostic]]
-  name = 'history'
-  begin = 1
-  interval = 1000000
+@DIAGNOSTICS@
+@ASCENT_DIAGNOSTIC@
 )TOML";
 #endif
 
@@ -552,9 +600,25 @@ std::filesystem::path write_config_for_grid(const GridConfig& cfg, int rank)
     config             = replace_all(config, "@CX@", std::to_string(cfg.cx));
     config             = replace_all(config, "@CY@", std::to_string(cfg.cy));
     config             = replace_all(config, "@CZ@", std::to_string(cfg.cz));
+    config             = replace_all(config, "@MPI_THREAD_MODE@", mpi_thread_mode);
+    config             = replace_all(config, "@DIAGNOSTICS@", diagnostics);
+    config             = replace_all(config, "@ASCENT_DIAGNOSTIC@",
+                         with_ascent ? "\n[[diagnostic]]\n  name = 'ascent'\n  begin = 0\n  "
+                                                   "interval = 1\n  actions = 'ascent_empty_actions.yaml'\n  "
+                                                   "publish_electric_field = true\n  "
+                                                   "publish_magnetic_field = true\n  "
+                                                   "publish_mass_current = true\n  "
+                                                   "publish_energy_momentum = true\n  "
+                                                   "publish_raw_fields = true\n  "
+                                                   "publish_raw_particles = true\n"
+                                                 : "");
 
     std::ofstream ofs(config_path);
     ofs << config;
+    if (with_ascent) {
+      std::ofstream actions(config_path.parent_path() / "ascent_empty_actions.yaml");
+      actions << "[]\n";
+    }
   }
 
   return config_path;
@@ -578,6 +642,7 @@ void cleanup_config_and_tmpdir(const std::filesystem::path& config_path, int ran
   MPI_Barrier(MPI_COMM_WORLD);
   if (rank == 0) {
     std::filesystem::remove(config_path);
+    std::filesystem::remove(config_path.parent_path() / "ascent_empty_actions.yaml");
   }
   MPI_Barrier(MPI_COMM_WORLD);
   cleanup_tmpdir(rank);
@@ -649,6 +714,43 @@ TEST_CASE("pic_application_interface_smoke", "[np=1][np=8]")
   cleanup_config_and_tmpdir(config_path, rank);
 }
 
+TEST_CASE("FUNNELED completion polls past an incomplete chunk")
+{
+  std::vector<int>                        completion_order;
+  std::vector<nix::Application::PtrChunk> chunks;
+  chunks.push_back(std::make_unique<PollingChunk>(0, 2, completion_order));
+  chunks.push_back(std::make_unique<PollingChunk>(1, 0, completion_order));
+
+  auto            interface = std::make_shared<TestInterface>();
+  TestApplication app(0, nullptr, interface);
+  app.complete_boundaries_for_test(std::move(chunks));
+
+  REQUIRE(completion_order == std::vector<int>{1, 0});
+}
+
+#if PICNIX_ENABLE_ASCENT
+TEST_CASE("PicApplication runs Ascent diagnostic through finalization", "[ASCENT][np=1]")
+{
+  if (!require_mpi_size(1)) {
+    return;
+  }
+
+  const GridConfig grid_config = {8, 8, 8, 1, 1, 1};
+  const int        rank        = get_mpi_rank();
+  const auto       config_path = write_config_for_grid(grid_config, rank, true);
+
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  CliArgs         cli       = make_cli_args(config_path);
+  auto            interface = std::make_shared<TestInterface>();
+  TestApplication app(cli.argc(), cli.cargv(), interface);
+
+  REQUIRE(app.main() == 0);
+
+  cleanup_config_and_tmpdir(config_path, rank);
+}
+#endif
+
 TEST_CASE("pic_application_writes_complete_checkpoint_status", "[np=1][np=8]")
 {
   int nprocess = get_mpi_size();
@@ -674,17 +776,16 @@ TEST_CASE("pic_application_writes_complete_checkpoint_status", "[np=1][np=8]")
 
   int status_valid = 1;
   if (rank == 0) {
-    std::error_code ec;
-    std::ifstream   status_file(checkpoint.string() + ".status.json");
-    json            status                = json::parse(status_file, nullptr, false);
-    const auto      normalized_checkpoint = std::filesystem::weakly_canonical(checkpoint, ec);
+    std::ifstream status_file(checkpoint.string() + ".status.json");
+    json          status                = json::parse(status_file, nullptr, false);
+    const auto    normalized_checkpoint = std::filesystem::absolute(checkpoint).lexically_normal();
 
-    status_valid =
-        !ec && status_file.is_open() && status.is_object() && status.contains("status") &&
-        status.contains("prefix") && status.contains("nprocess") && status.contains("curstep") &&
-        status.contains("curtime") && status.contains("timestamp") &&
-        status["status"] == "complete" && status["prefix"] == normalized_checkpoint.string() &&
-        status["nprocess"] == nprocess;
+    status_valid = status_file.is_open() && status.is_object() && status.contains("status") &&
+                   status.contains("prefix") && status.contains("nprocess") &&
+                   status.contains("curstep") && status.contains("curtime") &&
+                   status.contains("timestamp") && status["status"] == "complete" &&
+                   status["prefix"] == normalized_checkpoint.string() &&
+                   status["nprocess"] == nprocess;
   }
   MPI_Bcast(&status_valid, 1, MPI_INT, 0, MPI_COMM_WORLD);
 
@@ -692,6 +793,306 @@ TEST_CASE("pic_application_writes_complete_checkpoint_status", "[np=1][np=8]")
   cleanup_config_and_tmpdir(config_path, rank);
 
   REQUIRE(status_valid == 1);
+}
+
+std::vector<json> read_msgpack_stream(const std::filesystem::path& path)
+{
+  std::ifstream             ifs(path, std::ios::binary);
+  std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(ifs)),
+                                  std::istreambuf_iterator<char>());
+  std::vector<json>         records;
+
+  // records are written by json::to_msgpack, so re-encoding gives each record's size
+  std::size_t offset = 0;
+  while (offset < bytes.size()) {
+    json record = json::from_msgpack(bytes.begin() + offset, bytes.end(), false);
+    records.push_back(record);
+    offset += json::to_msgpack(record).size();
+  }
+
+  return records;
+}
+
+int run_test_application(const std::filesystem::path&    config_path,
+                         const std::vector<std::string>& extra_args, int stop_step)
+{
+  CliArgs         cli       = make_cli_args(config_path, extra_args);
+  auto            interface = std::make_shared<TestInterface>();
+  TestApplication app(cli.argc(), cli.cargv(), interface);
+  app.stop_step = stop_step;
+  return app.main();
+}
+
+// write a test configuration whose outputs go to basedir
+std::filesystem::path write_restart_config(const GridConfig& cfg, int rank,
+                                           const std::filesystem::path& basedir,
+                                           const std::string&           diagnostics)
+{
+  auto config_path = write_config_for_grid(cfg, rank, false, "auto", diagnostics);
+
+  if (rank == 0) {
+    std::ifstream ifs(config_path);
+    std::string   config((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    ifs.close();
+    config = replace_all(config, " [application]\n",
+                         fmt::format(" [application]\n   basedir = '{}'\n", basedir.string()));
+    std::ofstream ofs(config_path);
+    ofs << config;
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  return config_path;
+}
+
+TEST_CASE("restarted runs append to history, resource, and log streams", "[np=1][np=8]")
+{
+  int nprocess = get_mpi_size();
+  int rank     = get_mpi_rank();
+
+  if (nprocess != 1 && nprocess != 8) {
+    SUCCEED("Skipping test: only np=1 or np=8 are supported.");
+    return;
+  }
+
+  namespace fs = std::filesystem;
+
+  // diagnostics run before the push, and a checkpoint is taken after the step is incremented
+  auto diagnostics = [](int begin) {
+    return fmt::format("\n[[diagnostic]]\n  name = 'history'\n  begin = {0}\n  interval = 1\n"
+                       "\n[[diagnostic]]\n  name = 'resource'\n  begin = {0}\n  interval = 1\n"
+                       "  node = 'stats'\n",
+                       begin);
+  };
+
+  const GridConfig grid_config = GridConfig{8, 8, 8, 2, 2, 2};
+  const char*      tmpdir_env  = std::getenv("PICNIX_TMPDIR");
+  const fs::path   basedir     = fs::absolute(tmpdir_env != nullptr ? tmpdir_env : ".") / "restart";
+  const fs::path   history     = basedir / "history.txt";
+  const fs::path   resource    = basedir / "resource.msgpack";
+  const fs::path   log         = basedir / "log.msgpack";
+  const fs::path   checkpoint  = basedir / "checkpoint";
+  const fs::path   checkpoint2 = basedir / "checkpoint2";
+
+  if (rank == 0) {
+    fs::remove_all(basedir);
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  // fresh run: steps 0-3, checkpoint at step 4
+  auto config_path = write_restart_config(grid_config, rank, basedir, diagnostics(0));
+  REQUIRE(run_test_application(config_path, {"-s", checkpoint.string()}, 4) == 0);
+
+  // restart from step 4: steps 4-6
+  REQUIRE(run_test_application(config_path, {"-l", checkpoint.string(), "-s", checkpoint2.string()},
+                               7) == 0);
+
+  // restart from step 4 again with begin = 4: steps 4-5; must not remove the files
+  config_path = write_restart_config(grid_config, rank, basedir, diagnostics(4));
+  REQUIRE(run_test_application(config_path, {"-l", checkpoint.string()}, 6) == 0);
+
+  std::vector<int> history_steps;
+  std::vector<int> history_restarts;
+  int              history_headers = 0;
+  std::vector<int> resource_steps;
+  std::vector<int> resource_restarts;
+  std::vector<int> log_steps;
+  std::vector<int> log_restarts;
+
+  if (rank == 0) {
+    std::ifstream ifs(history);
+    std::string   line;
+    while (std::getline(ifs, line)) {
+      if (line.rfind("# restart_step = ", 0) == 0) {
+        history_restarts.push_back(std::stoi(line.substr(17)));
+        history_steps.push_back(-1);
+      } else if (line.rfind("#", 0) == 0) {
+        history_headers++;
+      } else if (line.empty() == false) {
+        history_steps.push_back(std::stoi(line));
+      }
+    }
+
+    for (const auto& record : read_msgpack_stream(resource)) {
+      if (record.contains("restart")) {
+        resource_restarts.push_back(record["restart"]["restart_step"].get<int>());
+        resource_steps.push_back(-1);
+      } else {
+        resource_steps.push_back(record["step"].get<int>());
+      }
+    }
+
+    for (const auto& record : read_msgpack_stream(log)) {
+      if (record.is_object() == false) {
+        continue;
+      }
+      // every step writes one timestamp record
+      if (record.contains("restart")) {
+        log_restarts.push_back(record["restart"]["restart_step"].get<int>());
+        log_steps.push_back(-1);
+        CHECK(record["step"] == 4);
+      } else if (record.contains("timestamp")) {
+        log_steps.push_back(record["step"].get<int>());
+      }
+    }
+  }
+
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (rank == 0) {
+    fs::remove_all(basedir);
+  }
+  cleanup_config_and_tmpdir(config_path, rank);
+
+  if (rank == 0) {
+    // -1 marks the position of a restart marker
+    const std::vector<int> expected_steps = {0, 1, 2, 3, -1, 4, 5, 6, -1, 4, 5};
+    CHECK(history_headers == 1);
+    CHECK(history_steps == expected_steps);
+    CHECK(history_restarts == std::vector<int>{4, 4});
+    CHECK(resource_steps == expected_steps);
+    CHECK(resource_restarts == std::vector<int>{4, 4});
+    CHECK(log_steps == expected_steps);
+    CHECK(log_restarts == std::vector<int>{4, 4});
+  }
+}
+
+TEST_CASE("runs without basedir write to the current directory", "[np=1][np=8]")
+{
+  int nprocess = get_mpi_size();
+  int rank     = get_mpi_rank();
+
+  if (nprocess != 1 && nprocess != 8) {
+    SUCCEED("Skipping test: only np=1 or np=8 are supported.");
+    return;
+  }
+
+  namespace fs = std::filesystem;
+
+  const auto diagnostics = std::string("\n[[diagnostic]]\n  name = 'history'\n"
+                                       "  begin = 0\n  interval = 1\n");
+
+  const GridConfig grid_config = GridConfig{8, 8, 8, 2, 2, 2};
+  const char*      tmpdir_env  = std::getenv("PICNIX_TMPDIR");
+  const fs::path   workdir = fs::absolute(tmpdir_env != nullptr ? tmpdir_env : ".") / "nobasedir";
+  const fs::path   cwd     = fs::current_path();
+
+  // the default configuration leaves application.basedir unset
+  auto config_path =
+      fs::absolute(write_config_for_grid(grid_config, rank, false, "auto", diagnostics));
+
+  if (rank == 0) {
+    fs::remove_all(workdir);
+    fs::create_directories(workdir);
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  int status = -1;
+  {
+    // PicApplication prepends PICNIX_TMPDIR to basedir, so run without it; the guard restores
+    // the environment and working directory even if the run throws
+    struct Guard {
+      fs::path    cwd;
+      bool        has_tmpdir;
+      std::string tmpdir;
+      ~Guard()
+      {
+        fs::current_path(cwd);
+        if (has_tmpdir == true) {
+          setenv("PICNIX_TMPDIR", tmpdir.c_str(), 1);
+        }
+      }
+    } guard{cwd, tmpdir_env != nullptr, tmpdir_env != nullptr ? tmpdir_env : ""};
+
+    unsetenv("PICNIX_TMPDIR");
+    fs::current_path(workdir);
+    status = run_test_application(config_path, {}, 2);
+  }
+
+  bool has_history = false;
+  bool has_profile = false;
+  if (rank == 0) {
+    has_history = fs::exists(workdir / "history.txt");
+    has_profile = fs::exists(workdir / "profile.msgpack");
+  }
+
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (rank == 0) {
+    fs::remove_all(workdir);
+  }
+  cleanup_config_and_tmpdir(config_path, rank);
+
+  CHECK(status == 0);
+  if (rank == 0) {
+    CHECK(has_history);
+    CHECK(has_profile);
+  }
+}
+
+TEST_CASE("raw JSON metadata records the diagnostic that wrote it", "[np=1][np=8]")
+{
+  int nprocess = get_mpi_size();
+  int rank     = get_mpi_rank();
+
+  if (nprocess != 1 && nprocess != 8) {
+    SUCCEED("Skipping test: only np=1 or np=8 are supported.");
+    return;
+  }
+
+  namespace fs = std::filesystem;
+
+  // custom prefixes do not tell which diagnostic wrote the files
+  const std::map<std::string, std::string> prefixes = {
+      {"field", "emf"}, {"particle", "sample"}, {"tracker", "orbit"}, {"load", "balance"}};
+
+  std::string diagnostics;
+  for (const auto& [name, prefix] : prefixes) {
+    diagnostics += fmt::format("\n[[diagnostic]]\n  name = '{}'\n  prefix = '{}'\n"
+                               "  begin = 0\n  interval = 1\n",
+                               name, prefix);
+  }
+
+  const GridConfig grid_config = GridConfig{8, 8, 8, 2, 2, 2};
+  const char*      tmpdir_env  = std::getenv("PICNIX_TMPDIR");
+  const fs::path   basedir = fs::absolute(tmpdir_env != nullptr ? tmpdir_env : ".") / "metadata";
+
+  if (rank == 0) {
+    fs::remove_all(basedir);
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  auto config_path = write_restart_config(grid_config, rank, basedir, diagnostics);
+  REQUIRE(run_test_application(config_path, {}, 1) == 0);
+
+  std::map<std::string, std::string> recorded;
+  int                                tmp_files = 0;
+  if (rank == 0) {
+    for (const auto& [name, prefix] : prefixes) {
+      std::ifstream ifs(basedir / prefix / fmt::format("{}.json", nix::format_step(0)));
+      if (ifs.is_open() == false) {
+        continue;
+      }
+      json root        = json::parse(ifs);
+      recorded[prefix] = root["meta"].value("diagnostic", std::string{});
+    }
+    // every JSON file was committed under its final name
+    for (const auto& entry : fs::recursive_directory_iterator(basedir)) {
+      if (entry.path().extension() == ".tmp") {
+        tmp_files++;
+      }
+    }
+  }
+
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (rank == 0) {
+    fs::remove_all(basedir);
+  }
+  cleanup_config_and_tmpdir(config_path, rank);
+
+  if (rank == 0) {
+    for (const auto& [name, prefix] : prefixes) {
+      CHECK(recorded[prefix] == name);
+    }
+    CHECK(tmp_files == 0);
+  }
 }
 
 TEST_CASE("PicApplication solve_poisson analytic periodic", "[np=8]")
@@ -723,34 +1124,45 @@ TEST_CASE("PicApplication solve_poisson analytic periodic", "[np=8]")
   cleanup_config_and_tmpdir(config_path, rank);
 }
 
-TEST_CASE("PicApplication preserves Gauss's law", "[np=8]")
+TEST_CASE("PicApplication preserves Gauss's law in each MPI thread mode", "[np=8]")
 {
   if (!require_mpi_size(8)) {
     return;
   }
 
-  const float64         tol         = 1.0e-12;
-  const int             rank        = get_mpi_rank();
-  const GridConfig      grid_config = GridConfig{32, 32, 32, 4, 4, 4};
-  std::filesystem::path config_path = write_config_for_grid(grid_config, rank);
+  const float64    tol         = 1.0e-12;
+  const int        rank        = get_mpi_rank();
+  const GridConfig grid_config = GridConfig{32, 32, 32, 4, 4, 4};
 
-  MPI_Barrier(MPI_COMM_WORLD);
+  int                      thread_provided = MPI_THREAD_SINGLE;
+  std::vector<std::string> modes           = {"funneled"};
+  MPI_Query_thread(&thread_provided);
+  if (thread_provided >= MPI_THREAD_MULTIPLE) {
+    modes.push_back("multiple");
+  }
 
-  CliArgs         cli       = make_cli_args(config_path);
-  auto            interface = std::make_shared<TestInterface>();
-  TestApplication app(cli.argc(), cli.cargv(), interface);
+  for (const auto& mode : modes) {
+    DYNAMIC_SECTION(mode)
+    {
+      std::filesystem::path config_path = write_config_for_grid(grid_config, rank, false, mode);
 
-  app.initialize_for_test(cli.argc(), cli.cargv());
+      MPI_Barrier(MPI_COMM_WORLD);
 
-  // check Gauss's law before particle push
-  app.update_poisson_efield_from_particle();
-  app.require_divergence_error_below(tol);
+      CliArgs         cli       = make_cli_args(config_path);
+      auto            interface = std::make_shared<TestInterface>();
+      TestApplication app(cli.argc(), cli.cargv(), interface);
 
-  // check Gauss's law after particle push
-  app.push();
-  app.require_divergence_error_below(tol);
+      app.initialize_for_test(cli.argc(), cli.cargv());
 
-  app.finalize_for_test();
+      app.update_poisson_efield_from_particle();
+      app.require_divergence_error_below(tol);
 
-  cleanup_config_and_tmpdir(config_path, rank);
+      app.push();
+      app.require_divergence_error_below(tol);
+
+      app.finalize_for_test();
+
+      cleanup_config_and_tmpdir(config_path, rank);
+    }
+  }
 }

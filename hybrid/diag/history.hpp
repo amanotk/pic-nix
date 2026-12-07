@@ -15,6 +15,9 @@ namespace hybrid
 {
 class HistoryDiag : public HybridDiag
 {
+protected:
+  bool restart_marked = false; ///< restart marker written in this run
+
 public:
   static constexpr const char* diag_name = "history";
 
@@ -80,15 +83,25 @@ public:
       std::string filename = dirname + "history.txt";
       std::string msg      = "";
 
-      if (is_initial_step(data.curstep, config) == true) {
+      // only a fresh run starts a new file; a restarted run keeps appending
+      if (is_restart_run() == false && is_initial_step(data.curstep, config) == true) {
+        std::filesystem::remove(filename);
+      }
+
+      // header for a new file
+      if (std::filesystem::exists(filename) == false || std::filesystem::is_empty(filename)) {
         msg += fmt::format("# {:>8} {:>13}", "step", "time");
         msg += fmt::format(" {:>13}", "B^2/2");
         for (int is = 0; is < Ns; ++is) {
           msg += fmt::format(" {:>13}", fmt::format("kinetic_{:02d}", is));
         }
         msg += "\n";
+      }
 
-        std::filesystem::remove(filename);
+      // a restarted run marks where it restarted from before its first record
+      if (is_restart_run() == true && restart_marked == false) {
+        msg += fmt::format("# restart_step = {}\n", get_restart_step());
+        restart_marked = true;
       }
 
       msg += fmt::format("  {:>8} {:13.6e}", nix::format_step(data.curstep), data.curtime);

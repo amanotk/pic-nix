@@ -20,8 +20,9 @@ HybridChunk::HybridChunk(nix::Dims3D dims, nix::Bool3D has_dim, int id)
 {
   load.resize(NumLoadModes);
   mpibufvec.resize(NumBoundaryModes);
-  for (auto& mpibuf : mpibufvec) {
-    mpibuf = std::make_shared<MpiBuffer>();
+  for (int i = 0; i < NumBoundaryModes; i++) {
+    mpibufvec[i]       = std::make_shared<MpiBuffer>();
+    mpibufvec[i]->mode = i;
   }
   reset_load();
 }

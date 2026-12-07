@@ -7,9 +7,6 @@
 
 #include "nix/diag/metadata.hpp"
 
-#include <fstream>
-#include <iomanip>
-
 namespace hybrid
 {
 class FieldDiag : public HybridChunkDiagWriter
@@ -66,6 +63,7 @@ public:
     std::string fn_json = this->format_filename("", ".json", data.curstep);
 
     this->make_sure_directory_exists(dirname + fn_data);
+    this->invalidate_json(dirname + fn_json);
     this->open_file(dirname + fn_data, &disp, "w");
 
     const int nz   = data.ndims[0] / data.cdims[0];
@@ -88,7 +86,7 @@ public:
       const char name[]  = "field_cell";
       const char desc[]  = "cell-centered electromagnetic field";
       int        ndim    = 5;
-      int        dims[5] = {nc, nz, ny, nx, nc6};
+      nix::int64 dims[5] = {nc, nz, ny, nx, nc6};
       nixio::put_metadata(dataset, name, "f8", desc, disp0, nbyte, ndim, dims);
     }
 
@@ -105,7 +103,7 @@ public:
       const char name[]  = "fluid";
       const char desc[]  = "ion/electron fluid variables";
       int        ndim    = 5;
-      int        dims[5] = {nc, nz, ny, nx, nc10};
+      nix::int64 dims[5] = {nc, nz, ny, nx, nc10};
       nixio::put_metadata(dataset, name, "f8", desc, disp0, nbyte, ndim, dims);
     }
 
@@ -122,30 +120,24 @@ public:
       const char name[]  = "moment";
       const char desc[]  = "kinetic moments";
       int        ndim    = 6;
-      int        dims[6] = {nc, nz, ny, nx, Ns, ncM};
+      nix::int64 dims[6] = {nc, nz, ny, nx, Ns, ncM};
       nixio::put_metadata(dataset, name, "f8", desc, disp0, nbyte, ndim, dims);
     }
 
-    if (this->is_completed() == true) {
-      this->close_file();
-    }
+    this->close_file();
 
     //
     // output json file
     //
     auto chunk_id_range = this->get_chunk_id_range(data);
 
+    json root;
     if (this->is_json_required() == true) {
-      json root;
-
-      root["meta"]    = nix::make_metadata(fn_data, data.curtime, data.curstep, chunk_id_range);
+      root["meta"] =
+          nix::make_metadata(diag_name, fn_data, data.curtime, data.curstep, chunk_id_range);
       root["dataset"] = dataset;
-
-      std::ofstream ofs(dirname + fn_json);
-      ofs << std::setw(2) << root;
-      ofs.flush();
-      ofs.close();
     }
+    this->commit_json(dirname + fn_json, root);
 
     MPI_Barrier(MPI_COMM_WORLD);
   }
