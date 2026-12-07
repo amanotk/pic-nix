@@ -6,6 +6,7 @@
 
 #include "engine/fluid_primitives.hpp"
 #include "engine/mc2.hpp"
+#include "engine/ohm_bridge.hpp"
 #include "engine/phasespeed.hpp"
 #include "engine/rk3.hpp"
 
@@ -62,14 +63,13 @@ public:
     ParticleVec&           particles;
     nix::Array5D<float64>& phase_cell;
     nix::Array4D<float64>& curl_b;
-    nix::Array4D<float64>& ohm_moment;
     nix::Array4D<float64>& work_fluid;
     nix::Array4D<float64>& work_field_cell;
     nix::Array4D<float64>& work_field_staggered;
-    nix::Array4D<float64>& ohm_source;
     nix::Array3D<float64>& filter_scratch;
     nix::Array4D<float64>& work_conserved;
     engine::Mc2Solver&     mc2;
+    engine::OhmSystem&     ohm;
   };
 
 protected:
@@ -88,16 +88,15 @@ protected:
 
   nix::Array5D<float64> phase_cell;
   nix::Array4D<float64> curl_b;
-  nix::Array4D<float64> ohm_moment;
 
   nix::Array4D<float64> work_fluid;
   nix::Array4D<float64> work_field_cell;
   nix::Array4D<float64> work_field_staggered;
-  nix::Array4D<float64> ohm_source;
   nix::Array3D<float64> filter_scratch;
   nix::Array4D<float64> work_conserved;
 
   engine::Mc2Solver mc2; ///< MC2 fluxes and magnetic update with their work arrays
+  engine::OhmSystem ohm; ///< Ohm moments and source term with their work arrays
 
   /// copy the interior layer to the ghost layers along each dimension without extent
   template <typename Array>
@@ -228,7 +227,7 @@ public:
   /// fluid and kinetic moments entering Ohm's law
   void compute_ohm_moment(float64 ion_charge_to_mass, float64 electron_charge_to_mass);
 
-  /// source term of Ohm's law (needs the ohm_moment halo)
+  /// source term of Ohm's law (needs the Ohm moment halo)
   void compute_ohm_source(const engine::GridSpacing& spacing);
 
   /// one pass of the electric field filter (needs the work_field_cell halo)

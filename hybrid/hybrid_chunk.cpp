@@ -7,7 +7,6 @@
 #include "engine/mc2.hpp"
 #include "engine/moment.hpp"
 #include "engine/ohm_bridge.hpp"
-#include "engine/ohm_source.hpp"
 #include "engine/particle.hpp"
 
 #include "nix/xtensor/xtensor_halo3d.hpp"
@@ -62,14 +61,13 @@ HybridChunk::DataContainer HybridChunk::get_internal_data()
           particles,
           phase_cell,
           curl_b,
-          ohm_moment,
           work_fluid,
           work_field_cell,
           work_field_staggered,
-          ohm_source,
           filter_scratch,
           work_conserved,
-          mc2};
+          mc2,
+          ohm};
   // clang-format on
 }
 
@@ -172,12 +170,10 @@ void HybridChunk::allocate()
 
   phase_cell.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
   curl_b.resize({nz, ny, nx, num_vector_components});
-  ohm_moment.resize({nz, ny, nx, num_moment_components});
 
   work_fluid.resize({nz, ny, nx, num_fluid_components});
   work_field_cell.resize({nz, ny, nx, num_field_components});
   work_field_staggered.resize({nz, ny, nx, num_field_components});
-  ohm_source.resize({nz, ny, nx, num_ohm_source_components});
   filter_scratch.resize({nz, ny, nx});
   work_conserved.resize({nz, ny, nx, num_conserved_components});
 
@@ -188,15 +184,14 @@ void HybridChunk::allocate()
   current_kinetic.fill(0);
   phase_cell.fill(0);
   curl_b.fill(0);
-  ohm_moment.fill(0);
   work_fluid.fill(0);
   work_field_cell.fill(0);
   work_field_staggered.fill(0);
-  ohm_source.fill(0);
   filter_scratch.fill(0);
   work_conserved.fill(0);
 
   mc2.allocate(dims, boundary_margin);
+  ohm.allocate(dims, boundary_margin);
 }
 
 void HybridChunk::allocate_mpi_buffers()
@@ -515,7 +510,7 @@ void with_halo_array(HybridChunk::DataContainer& data, HaloTarget target, F&& f)
   case HaloFieldFlux:
     return f(data.mc2.edge_electric);
   case HaloOhmMoment:
-    return f(data.ohm_moment);
+    return f(data.ohm.moment);
   case HaloWorkFluid:
     return f(data.work_fluid);
   case HaloWorkFieldCell:
@@ -898,40 +893,14 @@ void HybridChunk::recover_primitive(const engine::FluidParameters& parameters,
 
 void HybridChunk::compute_ohm_moment(float64 ion_charge_to_mass, float64 electron_charge_to_mass)
 {
-  auto data = get_internal_data();
-  data.ohm_moment.fill(0);
-  const auto charge_to_mass = kinetic_charge_to_mass(data.particles);
-  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
-    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
-      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        float64* moment = &data.ohm_moment(iz, iy, ix, 0);
-        engine::accumulate_fluid_moment(&data.work_fluid(iz, iy, ix, 0), ion_charge_to_mass,
-                                        electron_charge_to_mass, moment);
-        if (data.num_species > 0) {
-          engine::accumulate_kinetic_moments(data.num_species,
-                                             &data.moment_kinetic(iz, iy, ix, 0, 0),
-                                             charge_to_mass.data(), moment);
-        }
-      }
-    }
-  }
+  const auto charge_to_mass = kinetic_charge_to_mass(particles);
+  ohm.compute_moment(work_fluid, moment_kinetic, num_species, charge_to_mass.data(),
+                     ion_charge_to_mass, electron_charge_to_mass);
 }
 
 void HybridChunk::compute_ohm_source(const engine::GridSpacing& spacing)
 {
-  auto  data = get_internal_data();
-  auto& m    = data.ohm_moment;
-  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
-    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
-      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        engine::construct_ohm_source(
-            &m(iz, iy, ix, 0), &data.work_field_cell(iz, iy, ix, 0), light_speed, spacing.x,
-            spacing.y, spacing.z, &m(iz, iy, ix + 1, 0), &m(iz, iy, ix - 1, 0),
-            &m(iz, iy + 1, ix, 0), &m(iz, iy - 1, ix, 0), &m(iz + 1, iy, ix, 0),
-            &m(iz - 1, iy, ix, 0), &data.ohm_source(iz, iy, ix, 0));
-      }
-    }
-  }
+  ohm.compute_source(work_field_cell, light_speed, spacing.x, spacing.y, spacing.z);
 }
 
 void HybridChunk::filter_electric()

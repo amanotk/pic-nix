@@ -66,6 +66,87 @@ inline void accumulate_kinetic_moments(int num_species, const float64* moment,
   }
 }
 
+///
+/// Ohm's law system of one chunk: the Ohm moments and the source term, with the work arrays that
+/// hold them. The arrays are scratch: they are not saved in checkpoints and are recomputed every
+/// stage.
+///
+class OhmSystem
+{
+public:
+  nix::Array4D<float64> moment; ///< Ohm moments of fluids and kinetic species [z, y, x, c]
+  nix::Array4D<float64> source; ///< source term of Ohm's law [z, y, x, c]
+
+  /// allocate the work arrays for a chunk of dims cells with boundary_margin ghost cells
+  void allocate(const int dims[3], int boundary_margin)
+  {
+    Lbz = Lby = Lbx = boundary_margin;
+    Ubz             = boundary_margin + dims[0] - 1;
+    Uby             = boundary_margin + dims[1] - 1;
+    Ubx             = boundary_margin + dims[2] - 1;
+
+    const size_t nz = dims[0] + 2 * boundary_margin;
+    const size_t ny = dims[1] + 2 * boundary_margin;
+    const size_t nx = dims[2] + 2 * boundary_margin;
+    moment.resize({nz, ny, nx, num_moment_components});
+    source.resize({nz, ny, nx, num_ohm_source_components});
+    moment.fill(0);
+    source.fill(0);
+  }
+
+  ///
+  /// Ohm moments in the interior cells from the two fluids of fluid and, if num_species > 0, the
+  /// kinetic moments moment_kinetic of the species with charge-to-mass ratios charge_to_mass
+  ///
+  void compute_moment(const nix::Array4D<float64>& fluid,
+                      const nix::Array5D<float64>& moment_kinetic, int num_species,
+                      const float64* charge_to_mass, float64 ion_charge_to_mass,
+                      float64 electron_charge_to_mass)
+  {
+    moment.fill(0);
+    for (int iz = Lbz; iz <= Ubz; ++iz) {
+      for (int iy = Lby; iy <= Uby; ++iy) {
+        for (int ix = Lbx; ix <= Ubx; ++ix) {
+          float64* m = &moment(iz, iy, ix, 0);
+          accumulate_fluid_moment(&fluid(iz, iy, ix, 0), ion_charge_to_mass,
+                                  electron_charge_to_mass, m);
+          if (num_species > 0) {
+            accumulate_kinetic_moments(num_species, &moment_kinetic(iz, iy, ix, 0, 0),
+                                       charge_to_mass, m);
+          }
+        }
+      }
+    }
+  }
+
+  /// source term in the interior cells from the moments (with their halo) and the cell field
+  void compute_source(const nix::Array4D<float64>& field_cell, float64 light_speed,
+                      float64 spacing_x, float64 spacing_y, float64 spacing_z)
+  {
+    auto& m = moment;
+    for (int iz = Lbz; iz <= Ubz; ++iz) {
+      for (int iy = Lby; iy <= Uby; ++iy) {
+        for (int ix = Lbx; ix <= Ubx; ++ix) {
+          construct_ohm_source(&m(iz, iy, ix, 0), &field_cell(iz, iy, ix, 0), light_speed,
+                               spacing_x, spacing_y, spacing_z, &m(iz, iy, ix + 1, 0),
+                               &m(iz, iy, ix - 1, 0), &m(iz, iy + 1, ix, 0), &m(iz, iy - 1, ix, 0),
+                               &m(iz + 1, iy, ix, 0), &m(iz - 1, iy, ix, 0),
+                               &source(iz, iy, ix, 0));
+        }
+      }
+    }
+  }
+
+  /// the system for the solver, with the unknown electric field in electric_field
+  OhmSystemView view(nix::Array4D<float64>& electric_field)
+  {
+    return {electric_field, source, Lbx, Ubx, Lby, Uby, Lbz, Ubz};
+  }
+
+private:
+  int Lbz, Ubz, Lby, Uby, Lbx, Ubx;
+};
+
 inline OhmSolveStats solve_ssor2_electric(nix::Array4D<float64>& field_cell,
                                           nix::Array4D<float64>& ohm_source, int Lbx, int Ubx,
                                           int Lby, int Uby, int Lbz, int Ubz, float64 light_speed,

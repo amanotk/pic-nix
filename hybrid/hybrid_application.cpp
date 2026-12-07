@@ -420,14 +420,7 @@ void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, 
       [&](const engine::OhmSystemOperation& operation) {
         for (auto& chunk_ptr : chunkvec) {
           auto                  data   = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
-          engine::OhmSystemView system = {data.work_field_cell,
-                                          data.ohm_source,
-                                          data.Lbx,
-                                          data.Ubx,
-                                          data.Lby,
-                                          data.Uby,
-                                          data.Lbz,
-                                          data.Ubz};
+          engine::OhmSystemView system = data.ohm.view(data.work_field_cell);
           operation(system);
         }
       },
