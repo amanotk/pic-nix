@@ -82,17 +82,28 @@ std::pair<std::int64_t, double> read_segment(const std::filesystem::path& path)
   return {actual_step, actual_value[0]};
 }
 
-std::int64_t read_int64_attribute(const std::filesystem::path& path, const std::string& name)
+template <typename T>
+T read_scalar_attribute(const std::filesystem::path& path, const std::string& name)
 {
   adios2::ADIOS adios(MPI_COMM_WORLD);
   auto          io        = adios.DeclareIO("segment-metadata-reader");
   auto          engine    = io.Open(path.string(), adios2::Mode::ReadRandomAccess);
-  auto          attribute = io.InquireAttribute<std::int64_t>(name);
+  auto          attribute = io.InquireAttribute<T>(name);
   REQUIRE(attribute);
   const auto values = attribute.Data();
   REQUIRE(values.size() == 1);
   engine.Close();
   return values[0];
+}
+
+std::int64_t read_int64_attribute(const std::filesystem::path& path, const std::string& name)
+{
+  return read_scalar_attribute<std::int64_t>(path, name);
+}
+
+std::int32_t read_run_first_segment(const std::filesystem::path& path)
+{
+  return read_scalar_attribute<std::int32_t>(path, "run_first_segment");
 }
 
 std::int64_t read_restart_step(const std::filesystem::path& path)
@@ -538,7 +549,7 @@ TEST_CASE("ADIOS writer restart leaves temporary segments untouched")
   std::filesystem::remove_all(basedir);
 }
 
-TEST_CASE("ADIOS writer keeps restart_step across rotations and repeated restarts")
+TEST_CASE("ADIOS writer keeps run attributes across rotations and repeated restarts")
 {
   int rank = 0;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -558,8 +569,9 @@ TEST_CASE("ADIOS writer keeps restart_step across rotations and repeated restart
   struct Expected {
     std::int64_t restart_step;
     std::int64_t segment_start_step;
+    std::int32_t run_first_segment;
   };
-  const std::vector<Expected> expected = {{-1, 0}, {-1, 2}, {1, 1}, {1, 3}, {3, 3}};
+  const std::vector<Expected> expected = {{-1, 0, 0}, {-1, 2, 0}, {1, 1, 2}, {1, 3, 2}, {3, 3, 4}};
   const auto                  runs     = basedir / "runs";
   for (std::size_t index = 0; index < expected.size(); index++) {
     const auto path = runs / fmt::format("{:04d}.bp", index);
@@ -567,6 +579,7 @@ TEST_CASE("ADIOS writer keeps restart_step across rotations and repeated restart
     REQUIRE(std::filesystem::exists(path));
     REQUIRE(read_restart_step(path) == expected[index].restart_step);
     REQUIRE(read_segment_start_step(path) == expected[index].segment_start_step);
+    REQUIRE(read_run_first_segment(path) == expected[index].run_first_segment);
     REQUIRE(read_segment(path).first == expected[index].segment_start_step);
   }
   REQUIRE_FALSE(std::filesystem::exists(runs / "0005.bp"));

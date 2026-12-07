@@ -372,6 +372,7 @@ class AdiosDiagStorage(DiagStorage):
         self.paths = [path for _, path in segments]
 
         step_records = {}
+        previous = None
         for segment_index, path in segments:
             reader = adios2.FileReader(str(path))
             variables = reader.available_variables()
@@ -399,6 +400,21 @@ class AdiosDiagStorage(DiagStorage):
             if np.any(np.diff(segment_steps) <= 0):
                 raise ValueError(f"ADIOS2 steps are not strictly increasing: {path}")
 
+            # a restarted run hides older steps from its restart step on
+            run = (
+                self._read_integer_attribute(reader, "restart_step", default=-1),
+                self._read_integer_attribute(reader, "run_first_segment", default=-1),
+                int(segment_steps[0]),
+                int(segment_steps[-1]),
+            )
+            if self._starts_restarted_run(previous, run):
+                step_records = {
+                    step: record
+                    for step, record in step_records.items()
+                    if step < run[0]
+                }
+            previous = run
+
             reader_index = len(self.readers)
             self.readers.append(reader)
             for local_index, (step, time) in enumerate(
@@ -415,6 +431,23 @@ class AdiosDiagStorage(DiagStorage):
         self.step_locations = [
             (step_records[step][1], step_records[step][2]) for step in ordered_steps
         ]
+
+    @staticmethod
+    def _starts_restarted_run(previous, current):
+        """Return whether a segment is the first one of a restarted run.
+
+        ``previous`` and ``current`` are ``(restart_step, run_first_segment,
+        first_step, last_step)`` of consecutive segments; a missing
+        ``run_first_segment`` is ``-1``. All segments of one run share
+        ``restart_step`` and ``run_first_segment``. Without
+        ``run_first_segment``, a new run is detected by a changed
+        ``restart_step`` or by steps that do not continue the previous segment.
+        """
+        if previous is None or current[0] < 0:
+            return False
+        if previous[1] >= 0 and current[1] >= 0:
+            return current[1] != previous[1]
+        return current[0] != previous[0] or current[2] <= previous[3]
 
     def _segment_paths(self):
         paths = []

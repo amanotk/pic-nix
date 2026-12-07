@@ -127,3 +127,6 @@ mpiexec -n 8 ./main.out -c config.toml -l checkpoint
 Use `-s PREFIX` to save a checkpoint at normal termination. When periodic
 checkpointing is enabled, the final prefix must differ from the periodic prefix
 and both rotating slot names.  
+
+A restarted run appends to the existing diagnostic output and marks where it
+restarted; see [Restarts](diagnostics.md#restarts).  
