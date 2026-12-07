@@ -239,24 +239,23 @@ TEST_CASE("Buneman-Boris magnetic rotation matches the legacy formula")
   REQUIRE(particle.xu(0, 5) == 0.0);
 }
 
-TEST_CASE("particle CFL uses the maximum post-push component displacement")
+TEST_CASE("particle Courant number uses the maximum component displacement")
 {
   auto  chunk    = make_particle_chunk();
   auto  data     = chunk.get_internal_data();
   auto& particle = *data.particles[0];
-  particle.q     = 0;
-  particle.m     = 1;
   particle.delx  = 0.5;
   particle.dely  = 2.0;
   particle.delz  = 4.0;
-  set_particle(particle, {1.5, 1.5, 1.5}, {1.0, 0.0, 0.0}, 1);
-  REQUIRE(hybrid::engine::particle_cfl(data, 0.25) == 0.5);
-  particle.xu(0, 3) = 0.0;
-  particle.xu(0, 4) = -2.0;
-  REQUIRE(hybrid::engine::particle_cfl(data, 0.25) == 0.25);
-  particle.xu(0, 4) = 0.0;
-  particle.xu(0, 5) = 0.5;
-  REQUIRE(hybrid::engine::particle_cfl(data, 0.25) == 0.03125);
+  using hybrid::engine::particle_courant_number;
+  const float64 vx[3] = {1.0, 0.0, 0.0};
+  const float64 vy[3] = {0.0, -2.0, 0.0};
+  const float64 vz[3] = {0.0, 0.0, 0.5};
+  const float64 vv[3] = {1.0, -2.0, 0.5};
+  REQUIRE(particle_courant_number(particle, vx, 0.25) == 0.5);
+  REQUIRE(particle_courant_number(particle, vy, 0.25) == 0.25);
+  REQUIRE(particle_courant_number(particle, vz, 0.25) == 0.03125);
+  REQUIRE(particle_courant_number(particle, vv, 0.25) == 0.5);
 }
 
 TEST_CASE("particle push enforces the cell CFL precondition")

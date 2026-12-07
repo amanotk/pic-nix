@@ -12,22 +12,29 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <string>
 
 namespace hybrid::engine
 {
-inline float64 particle_cfl(const HybridChunk::DataContainer& data, float64 time_step)
+///
+/// largest displacement of a particle with velocity during time_step, in units of the cell size
+/// (all three directions, also those without extent, as in the legacy code)
+///
+inline float64 particle_courant_number(const nix::XtensorParticle& particle,
+                                       const float64 velocity[3], float64 time_step)
 {
-  float64 result = 0;
-  for (const auto& particle : data.particles) {
-    for (int ip = 0; ip < particle->Np; ++ip) {
-      result = std::max({result, std::abs(particle->xu(ip, 3) * time_step / particle->delx),
-                         std::abs(particle->xu(ip, 4) * time_step / particle->dely),
-                         std::abs(particle->xu(ip, 5) * time_step / particle->delz)});
-    }
-  }
-  return result;
+  return std::max({std::abs(velocity[0] * time_step / particle.delx),
+                   std::abs(velocity[1] * time_step / particle.dely),
+                   std::abs(velocity[2] * time_step / particle.delz)});
 }
 
+///
+/// Push the particles by time_step in the cell-centered field, keeping the previous state in xv
+/// for rollback_particles(). Every particle must move less than one cell before and after the
+/// push, so that the interpolation and deposition stencils stay within the ghost cells; otherwise
+/// all particles are restored and std::runtime_error is thrown. Returns the largest Courant number
+/// after the push.
+///
 inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array4D<float64>& field,
                               float64 time_step)
 {
@@ -39,15 +46,6 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
     if (particle->m == 0) {
       throw std::invalid_argument("Hybrid particle push requires nonzero particle mass");
     }
-    for (int ip = 0; ip < particle->Np; ++ip) {
-      const float64 initial_cfl =
-          std::max({std::abs(particle->xu(ip, 3) * time_step / particle->delx),
-                    std::abs(particle->xu(ip, 4) * time_step / particle->dely),
-                    std::abs(particle->xu(ip, 5) * time_step / particle->delz)});
-      if (initial_cfl >= 1.0) {
-        throw std::runtime_error("Hybrid particle push requires cell CFL below one");
-      }
-    }
   }
 
   for (auto& particle : data.particles) {
@@ -57,7 +55,14 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
     }
   }
 
-  float64 max_cfl = 0;
+  const auto check_courant_number = [](float64 courant) {
+    if (!(courant < 1.0)) {
+      throw std::runtime_error("Hybrid particle push requires a cell CFL below one, got " +
+                               std::to_string(courant));
+    }
+  };
+
+  float64 max_courant = 0;
   try {
     for (auto& particle : data.particles) {
       const float64 charge_impulse   = 0.5 * time_step * particle->q / particle->m;
@@ -65,6 +70,7 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
       for (int ip = 0; ip < particle->Np; ++ip) {
         float64 position[3] = {particle->xu(ip, 0), particle->xu(ip, 1), particle->xu(ip, 2)};
         float64 velocity[3] = {particle->xu(ip, 3), particle->xu(ip, 4), particle->xu(ip, 5)};
+        check_courant_number(particle_courant_number(*particle, velocity, time_step));
 
         // field at the half-step position
         for (int component = 0; component < 3; ++component) {
@@ -82,13 +88,9 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
           particle->xu(ip, component)     = position[component];
           particle->xu(ip, component + 3) = velocity[component];
         }
-        const float64 current_cfl = std::max({std::abs(velocity[0] * time_step / particle->delx),
-                                              std::abs(velocity[1] * time_step / particle->dely),
-                                              std::abs(velocity[2] * time_step / particle->delz)});
-        if (current_cfl >= 1.0) {
-          throw std::runtime_error("Hybrid particle push requires cell CFL below one");
-        }
-        max_cfl = std::max(max_cfl, current_cfl);
+        const float64 courant = particle_courant_number(*particle, velocity, time_step);
+        check_courant_number(courant);
+        max_courant = std::max(max_courant, courant);
       }
     }
   } catch (...) {
@@ -97,7 +99,7 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
     }
     throw;
   }
-  return max_cfl;
+  return max_courant;
 }
 
 inline void rollback_particles(HybridChunk::DataContainer& data)
