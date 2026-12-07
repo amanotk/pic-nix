@@ -20,8 +20,8 @@
 
 namespace hybrid
 {
-nix::Application::PtrChunk HybridApplicationInterface::create_chunk(nix::Dims3D dims,
-                                                                    nix::Bool3D has_dim, int id)
+nix::Application::PtrChunk HybridApplicationInterface::create_chunk(Dims3D dims, Bool3D has_dim,
+                                                                    int id)
 {
   return std::make_unique<HybridChunk>(dims, has_dim, id);
 }
@@ -183,7 +183,7 @@ void HybridApplication::read_push_configuration()
     throw std::invalid_argument("Hybrid cfl must be positive and finite");
   }
   {
-    const nix::float64 lp = parameter.value("lp", 1.0);
+    const float64 lp = parameter.value("lp", 1.0);
     if (!std::isfinite(lp) || lp <= 0) {
       throw std::invalid_argument("Hybrid lp must be positive and finite");
     }
@@ -191,8 +191,7 @@ void HybridApplication::read_push_configuration()
 
   // the electron entropy is a constant of the run and must agree on all chunks
   // entropy = {min(value), -max(value)} over all chunks
-  nix::float64 entropy[2] = {std::numeric_limits<nix::float64>::max(),
-                             std::numeric_limits<nix::float64>::max()};
+  float64 entropy[2] = {std::numeric_limits<float64>::max(), std::numeric_limits<float64>::max()};
   for (const auto& chunk_ptr : chunkvec) {
     const auto value = static_cast<const HybridChunk&>(*chunk_ptr).get_electron_entropy();
     entropy[0]       = std::min(entropy[0], value);
@@ -319,28 +318,28 @@ bool HybridApplication::is_push_needed()
   return curtime < argparser->get_physical_time_max();
 }
 
-void HybridApplication::pcc2_stage_completed(engine::Pcc2Stage)
+void HybridApplication::field_stage_completed(const char*)
 {
 }
 
 HybridApplication::PushParameters HybridApplication::make_push_parameters()
 {
-  auto&              first_chunk     = static_cast<HybridChunk&>(*chunkvec.front());
-  auto               first_data      = first_chunk.get_internal_data();
-  const nix::float64 light_speed     = first_data.light_speed;
-  const nix::float64 adiabatic_index = first_data.adiabatic_index;
-  const nix::float64 delx            = first_chunk.get_delx();
-  const nix::float64 dely            = first_chunk.get_dely();
-  const nix::float64 delz            = first_chunk.get_delz();
+  auto&         first_chunk     = static_cast<HybridChunk&>(*chunkvec.front());
+  auto          first_data      = first_chunk.get_internal_data();
+  const float64 light_speed     = first_data.light_speed;
+  const float64 adiabatic_index = first_data.adiabatic_index;
+  const float64 delx            = first_chunk.get_delx();
+  const float64 dely            = first_chunk.get_dely();
+  const float64 delz            = first_chunk.get_delz();
 
   // Charge-to-mass ratios for the unit ion mass density: qmi = c / (lp * sqrt(4*pi)) makes the
   // ion inertial length lp, and qme = -mie * qmi. With kinetic ions the ion fluid is inactive
   // (qmi = 0), as in the legacy beam.
-  const nix::float64 mie   = cfgparser->get_parameter().value("mie", 100.0);
-  const nix::float64 lp    = cfgparser->get_parameter().value("lp", 1.0);
-  const nix::float64 scale = lp * std::sqrt(nix::math::pi4);
-  const nix::float64 qmi   = num_species_ > 0 ? 0.0 : light_speed / scale;
-  const nix::float64 qme   = -light_speed * mie / scale;
+  const float64 mie   = cfgparser->get_parameter().value("mie", 100.0);
+  const float64 lp    = cfgparser->get_parameter().value("lp", 1.0);
+  const float64 scale = lp * std::sqrt(nix::math::pi4);
+  const float64 qmi   = num_species_ > 0 ? 0.0 : light_speed / scale;
+  const float64 qme   = -light_speed * mie / scale;
 
   PushParameters param{
       cfgparser->get_delt(),
@@ -367,7 +366,7 @@ void HybridApplication::compute_phase_speed(const PushParameters& param)
 
 void HybridApplication::check_courant_number(const PushParameters& param)
 {
-  nix::float64 courant = 0;
+  float64 courant = 0;
   for (const auto& chunk_ptr : chunkvec) {
     courant = std::max(
         courant, static_cast<const HybridChunk&>(*chunk_ptr).get_max_courant_number(param.delt));
@@ -421,21 +420,14 @@ void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, 
       [&](const engine::OhmSystemOperation& operation) {
         for (auto& chunk_ptr : chunkvec) {
           auto                  data   = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
-          engine::OhmSystemView system = {data.work_field_cell,
-                                          data.ohm_source,
-                                          data.Lbx,
-                                          data.Ubx,
-                                          data.Lby,
-                                          data.Uby,
-                                          data.Lbz,
-                                          data.Ubz};
+          engine::OhmSystemView system = data.ohm.view(data.work_field_cell);
           operation(system);
         }
       },
       [&]() { exchange_halo({HaloWorkFieldCell}); },
-      [&](nix::float64 error_sum, nix::float64 norm_sum) {
-        const nix::float64 local_residual[2]  = {error_sum, norm_sum};
-        nix::float64       global_residual[2] = {};
+      [&](float64 error_sum, float64 norm_sum) {
+        const float64 local_residual[2]  = {error_sum, norm_sum};
+        float64       global_residual[2] = {};
         MPI_Allreduce(local_residual, global_residual, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         return std::pair{global_residual[0], global_residual[1]};
       },
@@ -494,37 +486,24 @@ void HybridApplication::advance_particles(const PushParameters& param, bool roll
 
 void HybridApplication::push_pcc2(const PushParameters& param, std::ostream& log)
 {
-  using Stage = engine::Pcc2Stage;
-
   // predictor
   advance_field_fluid(param);
-  pcc2_stage_completed(Stage::PredictorField);
+  field_stage_completed("PredictorField");
   solve_ohm(param, 1, 2, log);
-  pcc2_stage_completed(Stage::PredictorOhm);
   average_work_state();
-  pcc2_stage_completed(Stage::PredictorAverage);
 
   // first corrector: particles are pushed for their moments, then rolled back
   advance_particles(param, true);
-  pcc2_stage_completed(Stage::FirstCorrectorParticle);
-  pcc2_stage_completed(Stage::FirstCorrectorMoment);
   advance_field_fluid(param);
-  pcc2_stage_completed(Stage::FirstCorrectorField);
+  field_stage_completed("FirstCorrectorField");
   solve_ohm(param, 2, 2, log);
-  pcc2_stage_completed(Stage::FirstCorrectorOhm);
   average_work_state();
-  pcc2_stage_completed(Stage::FirstCorrectorAverage);
 
   // second corrector: the particle push is final
   advance_particles(param, false);
-  pcc2_stage_completed(Stage::SecondCorrectorParticle);
-  pcc2_stage_completed(Stage::SecondCorrectorMoment);
   advance_field_fluid(param);
-  pcc2_stage_completed(Stage::SecondCorrectorField);
+  field_stage_completed("SecondCorrectorField");
   solve_ohm(param, 3, 2, log);
-  pcc2_stage_completed(Stage::SecondCorrectorOhm);
-
-  pcc2_stage_completed(Stage::Commit);
 }
 
 void HybridApplication::advance_field_fluid_rk3(const PushParameters&          param,
@@ -557,9 +536,11 @@ void HybridApplication::advance_field_fluid_rk3(const PushParameters&          p
 void HybridApplication::push_rk3(const PushParameters& param, std::ostream& log)
 {
   // legacy RK3::push: each stage solves Ohm's law (no filter) for the state of the stage
+  static constexpr const char* rk3_stage_names[] = {"Rk3Stage1", "Rk3Stage2", "Rk3Stage3"};
   for (int stage = 0; stage < static_cast<int>(engine::tvd_rk3_stages.size()); ++stage) {
     solve_ohm(param, stage + 1, 0, log);
     advance_field_fluid_rk3(param, engine::tvd_rk3_stages[stage]);
+    field_stage_completed(rk3_stage_names[stage]);
   }
 }
 

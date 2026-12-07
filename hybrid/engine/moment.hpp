@@ -20,23 +20,23 @@ inline void deposit_moments(HybridChunk::DataContainer& data)
     for (int ip = 0; ip < particle.Np; ++ip) {
       const Position  position = {particle.xu(ip, 0), particle.xu(ip, 1), particle.xu(ip, 2)};
       const GridIndex anchor   = particle_cell(particle, position);
-      std::array<nix::float64, 5> weight_x = {};
-      std::array<nix::float64, 5> weight_y = {};
-      std::array<nix::float64, 5> weight_z = {};
+      std::array<float64, 5> weight_x = {};
+      std::array<float64, 5> weight_y = {};
+      std::array<float64, 5> weight_z = {};
       for (int offset = -2; offset <= 2; ++offset) {
         const int slot = offset + 2;
         if (particle.has_xdim) {
-          const nix::float64 coordinate =
+          const float64 coordinate =
               particle.xmin + particle.delx * (anchor[2] + offset - particle.Lbx + 0.5);
           weight_x[slot] = shape2(position[0], coordinate, 1.0 / particle.delx);
         }
         if (particle.has_ydim) {
-          const nix::float64 coordinate =
+          const float64 coordinate =
               particle.ymin + particle.dely * (anchor[1] + offset - particle.Lby + 0.5);
           weight_y[slot] = shape2(position[1], coordinate, 1.0 / particle.dely);
         }
         if (particle.has_zdim) {
-          const nix::float64 coordinate =
+          const float64 coordinate =
               particle.zmin + particle.delz * (anchor[0] + offset - particle.Lbz + 0.5);
           weight_z[slot] = shape2(position[2], coordinate, 1.0 / particle.delz);
         }
@@ -51,15 +51,15 @@ inline void deposit_moments(HybridChunk::DataContainer& data)
         weight_z[2] = 1;
       }
 
-      const nix::float64                                    vx    = particle.xu(ip, 3);
-      const nix::float64                                    vy    = particle.xu(ip, 4);
-      const nix::float64                                    vz    = particle.xu(ip, 5);
-      const std::array<nix::float64, num_moment_components> value = {
+      const float64                                    vx    = particle.xu(ip, 3);
+      const float64                                    vy    = particle.xu(ip, 4);
+      const float64                                    vz    = particle.xu(ip, 5);
+      const std::array<float64, num_moment_components> value = {
           1, vx, vy, vz, vx * vx, vy * vy, vz * vz, vx * vy, vx * vz, vy * vz};
       for (int jz = 0; jz < 5; ++jz) {
         for (int jy = 0; jy < 5; ++jy) {
           for (int jx = 0; jx < 5; ++jx) {
-            const nix::float64 weight = particle.m * weight_x[jx] * weight_y[jy] * weight_z[jz];
+            const float64 weight = particle.m * weight_x[jx] * weight_y[jy] * weight_z[jz];
             if (weight == 0) {
               continue;
             }
@@ -85,7 +85,7 @@ inline void derive_current(HybridChunk::DataContainer& data)
           if (particle.m == 0) {
             throw std::invalid_argument("Hybrid current conversion requires nonzero particle mass");
           }
-          const nix::float64 charge_to_mass = particle.q / particle.m;
+          const float64 charge_to_mass = particle.q / particle.m;
           for (int component = 0; component < num_current_components; ++component) {
             data.current_kinetic(iz, iy, ix, component) +=
                 charge_to_mass * data.moment_kinetic(iz, iy, ix, species, component);

@@ -4,10 +4,9 @@
 
 #include "hybrid.hpp"
 
-#include "engine/field.hpp"
-#include "engine/fluid.hpp"
+#include "engine/fluid_primitives.hpp"
+#include "engine/mc2.hpp"
 #include "engine/ohm_solver.hpp"
-#include "engine/pcc2.hpp"
 #include "engine/phasespeed.hpp"
 #include "engine/rk3.hpp"
 #include "engine/ssor2.hpp"
@@ -24,7 +23,7 @@ namespace hybrid
 class HybridApplicationInterface : public nix::Application::Interface
 {
 public:
-  PtrChunk create_chunk(nix::Dims3D dims, nix::Bool3D has_dim, int id) override;
+  PtrChunk create_chunk(Dims3D dims, Bool3D has_dim, int id) override;
 
   virtual int get_num_species();
 };
@@ -50,7 +49,7 @@ protected:
 
   /// parameters of a time step, shared by all chunks
   struct PushParameters {
-    nix::float64                  delt;
+    float64                       delt;
     engine::PhaseSpeedParameters  phase;
     engine::FluidParameters       fluid;
     engine::GridSpacing           grid_spacing;
@@ -64,8 +63,8 @@ protected:
   int                 num_species_              = 0;
   Integrator          integrator_               = Integrator::Pcc2;
   engine::Ssor2Config ohm_config_               = {100, 1.0e-5};
-  nix::float64        cfl_limit_                = 1.0;
-  nix::float64        electron_entropy_         = 0;
+  float64             cfl_limit_                = 1.0;
+  float64             electron_entropy_         = 0;
 
   void initialize(int argc, char** argv) override;
 
@@ -95,7 +94,9 @@ protected:
 
   bool is_push_needed() override;
 
-  virtual void pcc2_stage_completed(engine::Pcc2Stage stage);
+  /// called after each field and fluid advance of a step with the name of the stage (a hook for
+  /// tests; the default does nothing)
+  virtual void field_stage_completed(const char* stage);
 
   PushParameters make_push_parameters();
 

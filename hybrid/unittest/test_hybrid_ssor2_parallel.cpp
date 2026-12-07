@@ -10,17 +10,17 @@
 
 namespace
 {
-std::array<nix::float64, 3> exact_electric(int gz, int gy, int gx, const nix::Dims3D& dims)
+std::array<float64, 3> exact_electric(int gz, int gy, int gx, const Dims3D& dims)
 {
-  const nix::float64 x = 2 * nix::math::pi * gx / dims[2];
-  const nix::float64 y = 2 * nix::math::pi * gy / dims[1];
-  const nix::float64 z = 2 * nix::math::pi * gz / dims[0];
+  const float64 x = 2 * nix::math::pi * gx / dims[2];
+  const float64 y = 2 * nix::math::pi * gy / dims[1];
+  const float64 z = 2 * nix::math::pi * gz / dims[0];
   return {0.7 + 0.2 * std::sin(x) + 0.1 * std::cos(y),
           -0.4 + 0.15 * std::cos(x + z) - 0.05 * std::sin(y),
           0.2 + 0.12 * std::sin(x - y) + 0.08 * std::cos(z)};
 }
 
-void exchange_rank4(hybrid::HybridChunk& chunk, nix::Array4D<nix::float64>& array,
+void exchange_rank4(hybrid::HybridChunk& chunk, nix::Array4D<float64>& array,
                     hybrid::BoundaryMode mode)
 {
   chunk.boundary_pack(array, mode);
@@ -40,7 +40,7 @@ TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
   const auto     offset  = chunk.get_offset();
 
   data.work_field_cell.fill(0);
-  data.ohm_source.fill(0);
+  data.ohm.source.fill(0);
   const auto coefficients = hybrid::engine::compute_ssor2_coefficients(1.0, 1.0, 1.0, 1.0);
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
@@ -57,11 +57,11 @@ TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
         const auto yp = exact_electric(gz, (gy + 1) % grid.gdims[1], gx, grid.gdims);
         const auto zm =
             exact_electric((gz + grid.gdims[0] - 1) % grid.gdims[0], gy, gx, grid.gdims);
-        const auto         zp      = exact_electric((gz + 1) % grid.gdims[0], gy, gx, grid.gdims);
-        const nix::float64 density = 2.0 + 0.03 * gx + 0.02 * gy + 0.01 * gz;
-        data.ohm_source(iz, iy, ix, 0) = density;
+        const auto    zp      = exact_electric((gz + 1) % grid.gdims[0], gy, gx, grid.gdims);
+        const float64 density = 2.0 + 0.03 * gx + 0.02 * gy + 0.01 * gz;
+        data.ohm.source(iz, iy, ix, 0) = density;
         for (int component = 0; component < 3; ++component) {
-          data.ohm_source(iz, iy, ix, component + 1) =
+          data.ohm.source(iz, iy, ix, component + 1) =
               (density + coefficients.diagonal_minus_2_laplacian) * center[component] -
               coefficients.laplacian_x * (xm[component] + xp[component]) -
               coefficients.laplacian_y * (ym[component] + yp[component]) -
@@ -73,20 +73,13 @@ TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
 
   hybrid::engine::OhmSolveContext solve_context = {
       [&](const hybrid::engine::OhmSystemOperation& operation) {
-        hybrid::engine::OhmSystemView system = {data.work_field_cell,
-                                                data.ohm_source,
-                                                data.Lbx,
-                                                data.Ubx,
-                                                data.Lby,
-                                                data.Uby,
-                                                data.Lbz,
-                                                data.Ubz};
+        hybrid::engine::OhmSystemView system = data.ohm.view(data.work_field_cell);
         operation(system);
       },
       [&]() { exchange_rank4(chunk, data.work_field_cell, hybrid::BoundaryCopy6); },
-      [](nix::float64 error_sum, nix::float64 norm_sum) {
-        const nix::float64 local[2]  = {error_sum, norm_sum};
-        nix::float64       global[2] = {};
+      [](float64 error_sum, float64 norm_sum) {
+        const float64 local[2]  = {error_sum, norm_sum};
+        float64       global[2] = {};
         MPI_Allreduce(local, global, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         return std::pair{global[0], global[1]};
       },
@@ -99,7 +92,7 @@ TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
   int max_iterations = 0;
   MPI_Allreduce(&stats.iterations, &min_iterations, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
   MPI_Allreduce(&stats.iterations, &max_iterations, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-  nix::float64 local_error = 0;
+  float64 local_error = 0;
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
@@ -114,7 +107,7 @@ TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
       }
     }
   }
-  nix::float64 global_error = 0;
+  float64 global_error = 0;
   MPI_Allreduce(&local_error, &global_error, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
 
   REQUIRE(stats.converged);
@@ -131,39 +124,39 @@ TEST_CASE("Ohm moment copy halos preserve constant stress derivatives")
   auto&          chunk   = *context.chunk;
   auto           data    = chunk.get_internal_data();
 
-  data.ohm_moment.fill(0);
+  data.ohm.moment.fill(0);
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
         for (int component = hybrid::moment_component::stress_xx;
              component < hybrid::num_moment_components; ++component) {
-          data.ohm_moment(iz, iy, ix, component) = 1.0 + component;
+          data.ohm.moment(iz, iy, ix, component) = 1.0 + component;
         }
       }
     }
   }
-  exchange_rank4(chunk, data.ohm_moment, hybrid::BoundaryCopy10);
+  exchange_rank4(chunk, data.ohm.moment, hybrid::BoundaryCopy10);
 
-  nix::float64 local_derivative = 0;
+  float64 local_derivative = 0;
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
         local_derivative = std::max(
             local_derivative,
-            std::abs(data.ohm_moment(iz, iy, ix + 1, hybrid::moment_component::stress_xx) -
-                     data.ohm_moment(iz, iy, ix - 1, hybrid::moment_component::stress_xx)));
+            std::abs(data.ohm.moment(iz, iy, ix + 1, hybrid::moment_component::stress_xx) -
+                     data.ohm.moment(iz, iy, ix - 1, hybrid::moment_component::stress_xx)));
         local_derivative = std::max(
             local_derivative,
-            std::abs(data.ohm_moment(iz, iy + 1, ix, hybrid::moment_component::stress_yy) -
-                     data.ohm_moment(iz, iy - 1, ix, hybrid::moment_component::stress_yy)));
+            std::abs(data.ohm.moment(iz, iy + 1, ix, hybrid::moment_component::stress_yy) -
+                     data.ohm.moment(iz, iy - 1, ix, hybrid::moment_component::stress_yy)));
         local_derivative = std::max(
             local_derivative,
-            std::abs(data.ohm_moment(iz + 1, iy, ix, hybrid::moment_component::stress_zz) -
-                     data.ohm_moment(iz - 1, iy, ix, hybrid::moment_component::stress_zz)));
+            std::abs(data.ohm.moment(iz + 1, iy, ix, hybrid::moment_component::stress_zz) -
+                     data.ohm.moment(iz - 1, iy, ix, hybrid::moment_component::stress_zz)));
       }
     }
   }
-  nix::float64 global_derivative = 0;
+  float64 global_derivative = 0;
   MPI_Allreduce(&local_derivative, &global_derivative, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
   REQUIRE(global_derivative == 0.0);
 }

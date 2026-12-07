@@ -223,7 +223,7 @@ void run_multichunk_application_test()
 {
   const int            rank       = get_mpi_rank();
   const HybridTestGrid grid       = {{1, 1, 12}, {false, false, true}, {1, 1, 4}, 2};
-  const nix::Dims3D    local_dims = {1, 1, 3};
+  const Dims3D         local_dims = {1, 1, 3};
   auto                 chunkmap   = std::make_unique<nix::ChunkMap>(1, 1, 4);
   std::vector<int>     boundary   = {0, 2, 4};
   chunkmap->set_rank_boundary(boundary);

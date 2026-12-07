@@ -19,10 +19,10 @@
 namespace
 {
 template <typename Array>
-void fill_sequence(Array& array, nix::float64 offset)
+void fill_sequence(Array& array, float64 offset)
 {
   for (size_t i = 0; i < array.size(); ++i) {
-    array.data()[i] = offset + static_cast<nix::float64>(i);
+    array.data()[i] = offset + static_cast<float64>(i);
   }
 }
 
@@ -40,16 +40,16 @@ bool array_is_zero(const Array& array)
 
 hybrid::HybridChunk make_chunk()
 {
-  const nix::Dims3D dims{2, 3, 4};
-  const nix::Bool3D has_dim{true, true, true};
-  const int         offset[3] = {0, 0, 0};
-  const int         global[3] = {2, 3, 4};
-  nix::json         config    = {
-                 {"Ns", 2},
-                 {"cc", 10000.0},
-                 {"gamma", 5.0 / 3.0},
-                 {"delh", 0.25},
-                 {"option", {{"cell_load", 2.0}}},
+  const Dims3D dims{2, 3, 4};
+  const Bool3D has_dim{true, true, true};
+  const int    offset[3] = {0, 0, 0};
+  const int    global[3] = {2, 3, 4};
+  nix::json    config    = {
+      {"Ns", 2},
+      {"cc", 10000.0},
+      {"gamma", 5.0 / 3.0},
+      {"delh", 0.25},
+      {"option", {{"cell_load", 2.0}}},
   };
 
   hybrid::HybridChunk chunk(dims, has_dim, 7);
@@ -95,33 +95,24 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(hybrid::moment_component::stress_yz == 9);
   REQUIRE(hybrid::current_component::charge == 0);
   REQUIRE(hybrid::current_component::current_z == 3);
-  REQUIRE(data.eta.shape() == std::array<size_t, 3>{6, 7, 8});
-  REQUIRE(data.chi.shape() == std::array<size_t, 3>{6, 7, 8});
   REQUIRE(data.fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
   REQUIRE(data.field_cell.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.field_staggered.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.moment_kinetic.shape() == std::array<size_t, 5>{6, 7, 8, 2, 10});
   REQUIRE(data.current_kinetic.shape() == std::array<size_t, 4>{6, 7, 8, 4});
-  REQUIRE(data.background_cell.shape() == std::array<size_t, 4>{6, 7, 8, 3});
-  REQUIRE(data.background_x_face.shape() == std::array<size_t, 4>{6, 7, 8, 3});
-  REQUIRE(data.background_y_face.shape() == std::array<size_t, 4>{6, 7, 8, 3});
-  REQUIRE(data.background_z_face.shape() == std::array<size_t, 4>{6, 7, 8, 3});
   REQUIRE(data.phase_cell.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
-  REQUIRE(data.phase_face.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
+  REQUIRE(data.mc2.phase_face.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
   REQUIRE(data.curl_b.shape() == std::array<size_t, 4>{6, 7, 8, 3});
-  REQUIRE(data.ohm_moment.shape() == std::array<size_t, 4>{6, 7, 8, 10});
-  REQUIRE(data.resistive_field.shape() == std::array<size_t, 4>{6, 7, 8, 3});
-  REQUIRE(data.fluid_flux.shape() == std::array<size_t, 5>{6, 7, 8, 3, 5});
-  REQUIRE(data.field_flux.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(data.ohm.moment.shape() == std::array<size_t, 4>{6, 7, 8, 10});
+  REQUIRE(data.mc2.fluid_flux.shape() == std::array<size_t, 5>{6, 7, 8, 3, 5});
+  REQUIRE(data.mc2.edge_electric.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.work_fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
   REQUIRE(data.work_field_cell.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.work_field_staggered.shape() == std::array<size_t, 4>{6, 7, 8, 6});
-  REQUIRE(data.solver_left.shape() == std::array<size_t, 4>{6, 7, 8, 16});
-  REQUIRE(data.solver_right.shape() == std::array<size_t, 4>{6, 7, 8, 16});
-  REQUIRE(data.solver_field_x.shape() == std::array<size_t, 4>{6, 7, 8, 6});
-  REQUIRE(data.solver_field_y.shape() == std::array<size_t, 4>{6, 7, 8, 6});
-  REQUIRE(data.solver_field_z.shape() == std::array<size_t, 4>{6, 7, 8, 6});
-  REQUIRE(data.ohm_source.shape() == std::array<size_t, 4>{6, 7, 8, 4});
+  REQUIRE(data.mc2.face_field_x.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(data.mc2.face_field_y.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(data.mc2.face_field_z.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(data.ohm.source.shape() == std::array<size_t, 4>{6, 7, 8, 4});
   REQUIRE(data.filter_scratch.shape() == std::array<size_t, 3>{6, 7, 8});
   REQUIRE(data.particles.size() == 2);
   REQUIRE(data.particles[0]->Np == 0);
@@ -137,34 +128,25 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   auto source = make_chunk();
   auto src    = source.get_internal_data();
 
-  fill_sequence(src.eta, 10);
-  fill_sequence(src.chi, 20);
   fill_sequence(src.fluid, 30);
   fill_sequence(src.field_cell, 40);
   fill_sequence(src.field_staggered, 50);
   fill_sequence(src.moment_kinetic, 60);
   fill_sequence(src.current_kinetic, 70);
-  fill_sequence(src.background_cell, 80);
-  fill_sequence(src.background_x_face, 90);
-  fill_sequence(src.background_y_face, 100);
-  fill_sequence(src.background_z_face, 110);
 
   fill_sequence(src.phase_cell, 120);
-  fill_sequence(src.phase_face, 130);
+  fill_sequence(src.mc2.phase_face, 130);
   fill_sequence(src.curl_b, 140);
-  fill_sequence(src.ohm_moment, 150);
-  fill_sequence(src.resistive_field, 160);
-  fill_sequence(src.fluid_flux, 170);
-  fill_sequence(src.field_flux, 180);
+  fill_sequence(src.ohm.moment, 150);
+  fill_sequence(src.mc2.fluid_flux, 170);
+  fill_sequence(src.mc2.edge_electric, 180);
   fill_sequence(src.work_fluid, 190);
   fill_sequence(src.work_field_cell, 200);
   fill_sequence(src.work_field_staggered, 210);
-  fill_sequence(src.solver_left, 220);
-  fill_sequence(src.solver_right, 230);
-  fill_sequence(src.solver_field_x, 240);
-  fill_sequence(src.solver_field_y, 250);
-  fill_sequence(src.solver_field_z, 260);
-  fill_sequence(src.ohm_source, 270);
+  fill_sequence(src.mc2.face_field_x, 240);
+  fill_sequence(src.mc2.face_field_y, 250);
+  fill_sequence(src.mc2.face_field_z, 260);
+  fill_sequence(src.ohm.source, 270);
   fill_sequence(src.filter_scratch, 280);
 
   for (int species = 0; species < src.num_species; ++species) {
@@ -175,13 +157,13 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
     fill_sequence(particle.xu, 300 + 10 * species);
     fill_sequence(particle.xv, 400 + 10 * species);
     for (size_t i = 0; i < particle.gindex.size(); ++i) {
-      particle.gindex.data()[i] = static_cast<nix::int32>(i + species);
+      particle.gindex.data()[i] = static_cast<int32>(i + species);
     }
     for (size_t i = 0; i < particle.pindex.size(); ++i) {
-      particle.pindex.data()[i] = static_cast<nix::int32>(2 * i + species);
+      particle.pindex.data()[i] = static_cast<int32>(2 * i + species);
     }
     for (size_t i = 0; i < particle.pcount.size(); ++i) {
-      particle.pcount.data()[i] = static_cast<nix::int32>(3 * i + species);
+      particle.pcount.data()[i] = static_cast<int32>(3 * i + species);
     }
   }
   src.load[hybrid::LoadCell]     = 3.5;
@@ -192,8 +174,8 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   std::vector<uint8_t> buffer(size);
   REQUIRE(source.pack(buffer.data(), 0) == size);
 
-  const nix::Dims3D   dims{2, 3, 4};
-  const nix::Bool3D   has_dim{true, true, true};
+  const Dims3D        dims{2, 3, 4};
+  const Bool3D        has_dim{true, true, true};
   hybrid::HybridChunk restored(dims, has_dim);
   REQUIRE(restored.unpack(buffer.data(), 0) == size);
   auto dst = restored.get_internal_data();
@@ -205,17 +187,11 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(dst.adiabatic_index == src.adiabatic_index);
   REQUIRE(dst.load == src.load);
   REQUIRE(dst.option == src.option);
-  REQUIRE(arrays_equal(dst.eta, src.eta));
-  REQUIRE(arrays_equal(dst.chi, src.chi));
   REQUIRE(arrays_equal(dst.fluid, src.fluid));
   REQUIRE(arrays_equal(dst.field_cell, src.field_cell));
   REQUIRE(arrays_equal(dst.field_staggered, src.field_staggered));
   REQUIRE(arrays_equal(dst.moment_kinetic, src.moment_kinetic));
   REQUIRE(arrays_equal(dst.current_kinetic, src.current_kinetic));
-  REQUIRE(arrays_equal(dst.background_cell, src.background_cell));
-  REQUIRE(arrays_equal(dst.background_x_face, src.background_x_face));
-  REQUIRE(arrays_equal(dst.background_y_face, src.background_y_face));
-  REQUIRE(arrays_equal(dst.background_z_face, src.background_z_face));
 
   REQUIRE(dst.particles.size() == src.particles.size());
   for (int species = 0; species < dst.num_species; ++species) {
@@ -258,21 +234,18 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   }
 
   REQUIRE(array_is_zero(dst.phase_cell));
-  REQUIRE(array_is_zero(dst.phase_face));
+  REQUIRE(array_is_zero(dst.mc2.phase_face));
   REQUIRE(array_is_zero(dst.curl_b));
-  REQUIRE(array_is_zero(dst.ohm_moment));
-  REQUIRE(array_is_zero(dst.resistive_field));
-  REQUIRE(array_is_zero(dst.fluid_flux));
-  REQUIRE(array_is_zero(dst.field_flux));
+  REQUIRE(array_is_zero(dst.ohm.moment));
+  REQUIRE(array_is_zero(dst.mc2.fluid_flux));
+  REQUIRE(array_is_zero(dst.mc2.edge_electric));
   REQUIRE(array_is_zero(dst.work_fluid));
   REQUIRE(array_is_zero(dst.work_field_cell));
   REQUIRE(array_is_zero(dst.work_field_staggered));
-  REQUIRE(array_is_zero(dst.solver_left));
-  REQUIRE(array_is_zero(dst.solver_right));
-  REQUIRE(array_is_zero(dst.solver_field_x));
-  REQUIRE(array_is_zero(dst.solver_field_y));
-  REQUIRE(array_is_zero(dst.solver_field_z));
-  REQUIRE(array_is_zero(dst.ohm_source));
+  REQUIRE(array_is_zero(dst.mc2.face_field_x));
+  REQUIRE(array_is_zero(dst.mc2.face_field_y));
+  REQUIRE(array_is_zero(dst.mc2.face_field_z));
+  REQUIRE(array_is_zero(dst.ohm.source));
   REQUIRE(array_is_zero(dst.filter_scratch));
   REQUIRE(restored.get_size_byte() == size);
 
@@ -308,8 +281,8 @@ TEST_CASE("HybridChunk rejects serialization during an active exchange")
 TEST_CASE("beam initialization sets up particles with Maxwellian velocities", "[hybrid][beam]")
 {
   using namespace hybrid;
-  nix::Dims3D     dims    = {4, 2, 2};
-  nix::Bool3D     has_dim = {true, true, true};
+  Dims3D          dims    = {4, 2, 2};
+  Bool3D          has_dim = {true, true, true};
   beam::BeamChunk chunk(dims, has_dim, 0);
 
   chunk.set_boundary_margin(hybrid::boundary_margin);
@@ -371,9 +344,6 @@ TEST_CASE("beam initialization sets up particles with Maxwellian velocities", "[
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
         REQUIRE(data.fluid(iz, iy, ix, fluid_component::electron_density) > 0);
         REQUIRE(data.field_cell(iz, iy, ix, field_component::magnetic_x) != 0);
-        for (int component = 0; component < num_vector_components; ++component) {
-          REQUIRE(data.background_cell(iz, iy, ix, component) == 0);
-        }
       }
     }
   }
@@ -382,8 +352,8 @@ TEST_CASE("beam initialization sets up particles with Maxwellian velocities", "[
 TEST_CASE("beam initialization rejects invalid parameters", "[hybrid][beam]")
 {
   const auto setup = [](nix::json config) {
-    const nix::Dims3D       dims{2, 2, 2};
-    const nix::Bool3D       has_dim{true, true, true};
+    const Dims3D            dims{2, 2, 2};
+    const Bool3D            has_dim{true, true, true};
     const int               offset[3] = {0, 0, 0};
     const int               global[3] = {2, 2, 2};
     hybrid::beam::BeamChunk chunk(dims, has_dim, 0);

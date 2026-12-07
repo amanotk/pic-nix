@@ -79,14 +79,14 @@ public:
     {
       auto   packer = FieldCellPacker();
       size_t disp0  = disp;
-      size_t esize  = static_cast<size_t>(nz) * ny * nx * nc6 * sizeof(nix::float64);
+      size_t esize  = static_cast<size_t>(nz) * ny * nx * nc6 * sizeof(float64);
       size_t nbyte  = this->write_packed_chunks(packer, data, disp);
       int    nc     = static_cast<int>(nbyte / esize);
 
       const char name[]  = "field_cell";
       const char desc[]  = "cell-centered electromagnetic field";
       int        ndim    = 5;
-      nix::int64 dims[5] = {nc, nz, ny, nx, nc6};
+      int64      dims[5] = {nc, nz, ny, nx, nc6};
       nixio::put_metadata(dataset, name, "f8", desc, disp0, nbyte, ndim, dims);
     }
 
@@ -96,14 +96,14 @@ public:
     {
       auto   packer = FluidPacker();
       size_t disp0  = disp;
-      size_t esize  = static_cast<size_t>(nz) * ny * nx * nc10 * sizeof(nix::float64);
+      size_t esize  = static_cast<size_t>(nz) * ny * nx * nc10 * sizeof(float64);
       size_t nbyte  = this->write_packed_chunks(packer, data, disp);
       int    nc     = static_cast<int>(nbyte / esize);
 
       const char name[]  = "fluid";
       const char desc[]  = "ion/electron fluid variables";
       int        ndim    = 5;
-      nix::int64 dims[5] = {nc, nz, ny, nx, nc10};
+      int64      dims[5] = {nc, nz, ny, nx, nc10};
       nixio::put_metadata(dataset, name, "f8", desc, disp0, nbyte, ndim, dims);
     }
 
@@ -113,14 +113,14 @@ public:
     if (Ns > 0) {
       auto   packer = MomentPacker();
       size_t disp0  = disp;
-      size_t esize  = static_cast<size_t>(nz) * ny * nx * Ns * ncM * sizeof(nix::float64);
+      size_t esize  = static_cast<size_t>(nz) * ny * nx * Ns * ncM * sizeof(float64);
       size_t nbyte  = this->write_packed_chunks(packer, data, disp);
       int    nc     = static_cast<int>(nbyte / esize);
 
       const char name[]  = "moment";
       const char desc[]  = "kinetic moments";
       int        ndim    = 6;
-      nix::int64 dims[6] = {nc, nz, ny, nx, Ns, ncM};
+      int64      dims[6] = {nc, nz, ny, nx, Ns, ncM};
       nixio::put_metadata(dataset, name, "f8", desc, disp0, nbyte, ndim, dims);
     }
 

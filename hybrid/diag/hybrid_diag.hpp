@@ -10,8 +10,6 @@
 namespace hybrid
 {
 using nix::json;
-using nix::float64;
-using nix::typedefs::MPI_FLOAT64_T;
 
 class HybridDiag : public nix::Diag
 {

@@ -2,6 +2,10 @@
 #ifndef _HYBRID_HPP_
 #define _HYBRID_HPP_
 
+#include "nix/nix.hpp"
+
+using namespace nix::typedefs;
+
 namespace hybrid
 {
 // forward declarations
@@ -14,16 +18,15 @@ class HybridPacker;
 inline constexpr int boundary_margin = 2;
 inline constexpr int particle_order  = 2;
 
-inline constexpr int num_fluid_components         = 10;
-inline constexpr int num_field_components         = 6;
-inline constexpr int num_moment_components        = 10;
-inline constexpr int num_current_components       = 4;
-inline constexpr int num_vector_components        = 3;
-inline constexpr int num_phase_directions         = 3;
-inline constexpr int num_phase_branches           = 3;
-inline constexpr int num_conserved_components     = 5;
-inline constexpr int num_reconstructed_components = 16;
-inline constexpr int num_ohm_source_components    = 4;
+inline constexpr int num_fluid_components      = 10;
+inline constexpr int num_field_components      = 6;
+inline constexpr int num_moment_components     = 10;
+inline constexpr int num_current_components    = 4;
+inline constexpr int num_vector_components     = 3;
+inline constexpr int num_phase_directions      = 3;
+inline constexpr int num_phase_branches        = 3;
+inline constexpr int num_conserved_components  = 5;
+inline constexpr int num_ohm_source_components = 4;
 
 namespace fluid_component
 {
@@ -80,7 +83,6 @@ enum LoadMode {
 enum BoundaryMode {
   BoundaryCopy10,
   BoundaryCopy6,
-  BoundaryCopy3,
   BoundaryCopy9,
   BoundaryMomentAccum,
   BoundaryMomentCopy,
@@ -101,8 +103,8 @@ enum HaloTarget {
   HaloMoment,             ///< moment_kinetic with BoundaryMomentCopy
   HaloMomentAccum,        ///< moment_kinetic with BoundaryMomentAccum
   HaloPhaseCell,          ///< phase_cell with BoundaryCopy9
-  HaloFieldFlux,          ///< field_flux with BoundaryCopy6
-  HaloOhmMoment,          ///< ohm_moment with BoundaryCopy10
+  HaloFieldFlux,          ///< Mc2Solver::edge_electric with BoundaryCopy6
+  HaloOhmMoment,          ///< OhmSystem::moment with BoundaryCopy10
   HaloWorkFluid,          ///< work_fluid with BoundaryCopy10
   HaloWorkFieldCell,      ///< work_field_cell with BoundaryCopy6
   HaloWorkFieldStaggered, ///< work_field_staggered with BoundaryCopy6

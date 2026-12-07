@@ -33,7 +33,7 @@ public:
     if (require_diagnostic(data.curstep, config) == false)
       return;
 
-    std::vector<nix::float64> history(Ns + 1);
+    std::vector<float64> history(Ns + 1);
 
     std::fill(history.begin(), history.end(), 0.0);
 
@@ -46,9 +46,9 @@ public:
       for (int iz = chunkdata.Lbz; iz <= chunkdata.Ubz; ++iz) {
         for (int iy = chunkdata.Lby; iy <= chunkdata.Uby; ++iy) {
           for (int ix = chunkdata.Lbx; ix <= chunkdata.Ubx; ++ix) {
-            nix::float64 bx = field(iz, iy, ix, field_component::magnetic_x);
-            nix::float64 by = field(iz, iy, ix, field_component::magnetic_y);
-            nix::float64 bz = field(iz, iy, ix, field_component::magnetic_z);
+            float64 bx = field(iz, iy, ix, field_component::magnetic_x);
+            float64 by = field(iz, iy, ix, field_component::magnetic_y);
+            float64 bz = field(iz, iy, ix, field_component::magnetic_z);
             history[0] += 0.5 * (bx * bx + by * by + bz * bz);
           }
         }
@@ -58,9 +58,9 @@ public:
       for (int is = 0; is < Ns && is < static_cast<int>(chunkdata.particles.size()); ++is) {
         auto& particle = chunkdata.particles[is];
         for (int ip = 0; ip < particle->Np; ++ip) {
-          nix::float64 vx = particle->xu(ip, 3);
-          nix::float64 vy = particle->xu(ip, 4);
-          nix::float64 vz = particle->xu(ip, 5);
+          float64 vx = particle->xu(ip, 3);
+          float64 vy = particle->xu(ip, 4);
+          float64 vz = particle->xu(ip, 5);
           history[is + 1] += 0.5 * particle->m * (vx * vx + vy * vy + vz * vz);
         }
       }

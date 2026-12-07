@@ -24,11 +24,11 @@ public:
   using HybridChunk::HybridChunk;
 
   /// R-mode frequency of the two-fluid dispersion relation for wavenumber k and mass ratio M
-  static nix::float64 get_rmode_frequency(nix::float64 k, nix::float64 M)
+  static float64 get_rmode_frequency(float64 k, float64 M)
   {
-    const nix::float64 a = k * k + M + 1;
-    const nix::float64 b = -k * k * (M - 1);
-    const nix::float64 c = -k * k * M;
+    const float64 a = k * k + M + 1;
+    const float64 b = -k * k * (M - 1);
+    const float64 c = -k * k * M;
     return (-b + std::sqrt(b * b - 4 * a * c)) / (2 * a);
   }
 
@@ -36,9 +36,9 @@ public:
   {
     HybridChunk::setup(config);
 
-    const nix::float64 mie  = config["mie"].get<nix::float64>();
-    const nix::float64 bp   = config["bp"].get<nix::float64>();
-    const nix::float64 beta = config["beta"].get<nix::float64>();
+    const float64 mie  = config["mie"].get<float64>();
+    const float64 bp   = config["bp"].get<float64>();
+    const float64 beta = config["beta"].get<float64>();
 
     if (num_species != 0) {
       throw std::invalid_argument("Hybrid circular setup requires no kinetic species (Ns = 0)");
@@ -49,22 +49,22 @@ public:
     }
 
     // wave vector: one wavelength across the domain in each active direction
-    const nix::float64 xlen = gxlim[2];
-    const nix::float64 ylen = gylim[2];
-    const nix::float64 zlen = gzlim[2];
-    const nix::float64 kx   = has_xdim() ? nix::math::pi2 / xlen : 0;
-    const nix::float64 ky   = has_ydim() ? nix::math::pi2 / ylen : 0;
-    const nix::float64 kz   = has_zdim() ? nix::math::pi2 / zlen : 0;
-    const nix::float64 kk   = std::sqrt(kx * kx + ky * ky + kz * kz);
+    const float64 xlen = gxlim[2];
+    const float64 ylen = gylim[2];
+    const float64 zlen = gzlim[2];
+    const float64 kx   = has_xdim() ? nix::math::pi2 / xlen : 0;
+    const float64 ky   = has_ydim() ? nix::math::pi2 / ylen : 0;
+    const float64 kz   = has_zdim() ? nix::math::pi2 / zlen : 0;
+    const float64 kk   = std::sqrt(kx * kx + ky * ky + kz * kz);
 
     // unit vectors: ev1 along the wave vector, ev2 and ev3 perpendicular to it
-    using Vector     = std::array<nix::float64, 3>;
+    using Vector     = std::array<float64, 3>;
     const int  nmax  = std::max({gdims[2], gdims[1], gdims[0]});
     const auto cross = [](const Vector& a, const Vector& b) -> Vector {
       return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
     };
     const auto normalize = [](Vector a) {
-      const nix::float64 norm = 1 / std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+      const float64 norm = 1 / std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
       return Vector{a[0] * norm, a[1] * norm, a[2] * norm};
     };
     const Vector ev0 = nmax == gdims[2]   ? Vector{0, 0, 1}
@@ -75,18 +75,18 @@ public:
     const Vector ev3 = normalize(cross(ev1, ev2));
 
     // ions: mi = 1, qi / mi = c / sqrt(4 pi); electrons: me = mi / mie
-    const nix::float64 roi = 1.0;
-    const nix::float64 roe = 1.0 / mie;
-    const nix::float64 pri = beta / 2;
-    const nix::float64 pre = beta / 2;
+    const float64 roi = 1.0;
+    const float64 roe = 1.0 / mie;
+    const float64 pri = beta / 2;
+    const float64 pre = beta / 2;
 
     // wave amplitudes
-    const nix::float64 w0  = get_rmode_frequency(kk, mie);
-    const nix::float64 b0  = std::sqrt(nix::math::pi4);
-    const nix::float64 b1  = bp * b0;
-    const nix::float64 e1  = b1 * w0 / (kk * light_speed);
-    const nix::float64 vi1 = bp / kk * w0 / (w0 + 1.0);
-    const nix::float64 ve1 = -bp / kk * w0 / (w0 - mie) * mie;
+    const float64 w0  = get_rmode_frequency(kk, mie);
+    const float64 b0  = std::sqrt(nix::math::pi4);
+    const float64 b1  = bp * b0;
+    const float64 e1  = b1 * w0 / (kk * light_speed);
+    const float64 vi1 = bp / kk * w0 / (w0 + 1.0);
+    const float64 ve1 = -bp / kk * w0 / (w0 - mie) * mie;
 
     // adiabatic electrons with the initial pressure and density
     electron_entropy = pre / std::pow(roe, adiabatic_index);
@@ -106,12 +106,12 @@ public:
     for (int iz = 0; iz < nz; ++iz) {
       for (int iy = 0; iy < ny; ++iy) {
         for (int ix = 0; ix < nx; ++ix) {
-          const nix::float64 x    = xlim[0] + (ix - Lbx + 0.5) * delx;
-          const nix::float64 y    = ylim[0] + (iy - Lby + 0.5) * dely;
-          const nix::float64 z    = zlim[0] + (iz - Lbz + 0.5) * delz;
-          const nix::float64 phi  = kx * x + ky * y + kz * z;
-          const nix::float64 sinp = std::sin(phi);
-          const nix::float64 cosp = std::cos(phi);
+          const float64 x    = xlim[0] + (ix - Lbx + 0.5) * delx;
+          const float64 y    = ylim[0] + (iy - Lby + 0.5) * dely;
+          const float64 z    = zlim[0] + (iz - Lbz + 0.5) * delz;
+          const float64 phi  = kx * x + ky * y + kz * z;
+          const float64 sinp = std::sin(phi);
+          const float64 cosp = std::cos(phi);
 
           const auto ve = rotate({0.0, -ve1 * cosp, +ve1 * sinp});
           const auto vi = rotate({0.0, -vi1 * cosp, +vi1 * sinp});
@@ -169,7 +169,7 @@ public:
 class CircularInterface : public hybrid::HybridApplicationInterface
 {
 public:
-  nix::Application::PtrChunk create_chunk(nix::Dims3D dims, nix::Bool3D has_dim, int id) override
+  nix::Application::PtrChunk create_chunk(Dims3D dims, Bool3D has_dim, int id) override
   {
     return std::make_unique<CircularChunk>(dims, has_dim, id);
   }

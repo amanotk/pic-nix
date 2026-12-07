@@ -17,19 +17,19 @@
 
 namespace
 {
-void store_id(nix::float64& slot, int64_t id)
+void store_id(float64& slot, int64_t id)
 {
   std::memcpy(&slot, &id, sizeof(id));
 }
 
-int64_t load_id(const nix::float64& slot)
+int64_t load_id(const float64& slot)
 {
   int64_t id = 0;
   std::memcpy(&id, &slot, sizeof(id));
   return id;
 }
 
-nix::float64 outgoing_position(int direction, nix::float64 lower, nix::float64 upper)
+float64 outgoing_position(int direction, float64 lower, float64 upper)
 {
   if (direction < 0) {
     return lower - 0.1;
@@ -40,7 +40,7 @@ nix::float64 outgoing_position(int direction, nix::float64 lower, nix::float64 u
   return 0.5 * (lower + upper);
 }
 
-nix::float64 accepted_position(int direction, nix::float64 lower, nix::float64 upper)
+float64 accepted_position(int direction, float64 lower, float64 upper)
 {
   if (direction < 0) {
     return lower + 0.1;
@@ -58,11 +58,11 @@ void run_particle_test(const HybridTestGrid& grid, const std::array<int, 3>& dir
   const int     rank         = get_mpi_rank();
   constexpr int num_outgoing = 140;
 
-  auto [xmin, xmax]                       = context.chunk->get_xrange();
-  auto [ymin, ymax]                       = context.chunk->get_yrange();
-  auto [zmin, zmax]                       = context.chunk->get_zrange();
-  const std::array<nix::float64, 3> lower = {xmin, ymin, zmin};
-  const std::array<nix::float64, 3> upper = {xmax, ymax, zmax};
+  auto [xmin, xmax]                  = context.chunk->get_xrange();
+  auto [ymin, ymax]                  = context.chunk->get_yrange();
+  auto [zmin, zmax]                  = context.chunk->get_zrange();
+  const std::array<float64, 3> lower = {xmin, ymin, zmin};
+  const std::array<float64, 3> upper = {xmax, ymax, zmax};
 
   for (int is = 0; is < data.num_species; ++is) {
     auto& particle = *data.particles[is];
@@ -149,12 +149,12 @@ void run_particle_test(const HybridTestGrid& grid, const std::array<int, 3>& dir
 
 void run_multichunk_particle_test()
 {
-  constexpr int     num_chunks      = 4;
-  constexpr int     chunks_per_rank = 2;
-  const int         rank            = get_mpi_rank();
-  const nix::Dims3D local_dims      = {1, 1, 6};
-  const nix::Dims3D global_dims     = {1, 1, num_chunks * local_dims[2]};
-  const nix::Bool3D has_dim         = {false, false, true};
+  constexpr int num_chunks      = 4;
+  constexpr int chunks_per_rank = 2;
+  const int     rank            = get_mpi_rank();
+  const Dims3D  local_dims      = {1, 1, 6};
+  const Dims3D  global_dims     = {1, 1, num_chunks * local_dims[2]};
+  const Bool3D  has_dim         = {false, false, true};
 
   auto             chunkmap = std::make_unique<nix::ChunkMap>(1, 1, num_chunks);
   std::vector<int> boundary = {0, chunks_per_rank, num_chunks};
@@ -269,12 +269,12 @@ public:
 
 void run_application_migration_test()
 {
-  const int         rank        = get_mpi_rank();
-  const nix::Dims3D local_dims  = {1, 1, 6};
-  const nix::Dims3D global_dims = {1, 1, 12};
-  const nix::Bool3D has_dim     = {false, false, true};
-  auto              chunkmap    = std::make_unique<nix::ChunkMap>(1, 1, 2);
-  std::vector<int>  boundary    = {0, 1, 2};
+  const int        rank        = get_mpi_rank();
+  const Dims3D     local_dims  = {1, 1, 6};
+  const Dims3D     global_dims = {1, 1, 12};
+  const Bool3D     has_dim     = {false, false, true};
+  auto             chunkmap    = std::make_unique<nix::ChunkMap>(1, 1, 2);
+  std::vector<int> boundary    = {0, 1, 2};
   chunkmap->set_rank_boundary(boundary);
 
   auto               chunk  = std::make_unique<hybrid::HybridChunk>(local_dims, has_dim, rank);

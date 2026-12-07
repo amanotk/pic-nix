@@ -1,5 +1,5 @@
 // -*- C++ -*-
-#include "engine/field.hpp"
+#include "engine/mc2.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -27,13 +27,13 @@ TEST_CASE("edge electric average matches legacy four-cell stencil")
 
 TEST_CASE("cell-centered curl uses legacy c over four pi scaling")
 {
-  const hybrid::engine::GridSpacing spacing = {0.5, 2.0, 4.0};
-  hybrid::engine::FieldState        x_plus  = {};
-  hybrid::engine::FieldState        x_minus = {};
-  hybrid::engine::FieldState        y_plus  = {};
-  hybrid::engine::FieldState        y_minus = {};
-  hybrid::engine::FieldState        z_plus  = {};
-  hybrid::engine::FieldState        z_minus = {};
+  const hybrid::engine::GridSpacing spacing                               = {0.5, 2.0, 4.0};
+  float64                           x_plus[hybrid::num_field_components]  = {};
+  float64                           x_minus[hybrid::num_field_components] = {};
+  float64                           y_plus[hybrid::num_field_components]  = {};
+  float64                           y_minus[hybrid::num_field_components] = {};
+  float64                           z_plus[hybrid::num_field_components]  = {};
+  float64                           z_minus[hybrid::num_field_components] = {};
 
   x_plus[hybrid::field_component::magnetic_y]  = 1.5;
   x_minus[hybrid::field_component::magnetic_y] = -0.5;
@@ -48,8 +48,9 @@ TEST_CASE("cell-centered curl uses legacy c over four pi scaling")
   z_plus[hybrid::field_component::magnetic_y]  = 0.9;
   z_minus[hybrid::field_component::magnetic_y] = -1.1;
 
-  const auto curl = hybrid::engine::curl_magnetic(x_plus, x_minus, y_plus, y_minus, z_plus, z_minus,
-                                                  spacing, 20.0);
+  float64 curl[hybrid::num_vector_components];
+  hybrid::engine::curl_magnetic(x_plus, x_minus, y_plus, y_minus, z_plus, z_minus, spacing, 20.0,
+                                curl);
   REQUIRE(curl[0] == Catch::Approx(6.0 / nix::math::pi4).epsilon(tolerance));
   REQUIRE(curl[1] == Catch::Approx(-21.0 / nix::math::pi4).epsilon(tolerance));
   REQUIRE(curl[2] == Catch::Approx(36.0 / nix::math::pi4).epsilon(tolerance));
@@ -58,24 +59,26 @@ TEST_CASE("cell-centered curl uses legacy c over four pi scaling")
 TEST_CASE("constrained transport updates face magnetic field from edge electric curl")
 {
   const hybrid::engine::GridSpacing spacing = {0.5, 2.0, 4.0};
-  hybrid::engine::FieldState        baseline{};
+  float64                           baseline[hybrid::num_field_components]{};
   baseline[hybrid::field_component::magnetic_x] = 1.2;
   baseline[hybrid::field_component::magnetic_y] = -0.7;
   baseline[hybrid::field_component::magnetic_z] = 0.4;
 
-  const hybrid::engine::FieldState edge    = {0.9, -1.1, 0.6, 0, 0, 0};
-  const hybrid::engine::FieldState x_minus = {0.0, -0.2, -0.8, 0, 0, 0};
-  const hybrid::engine::FieldState y_minus = {-0.3, 0.4, 0.1, 0, 0, 0};
-  const hybrid::engine::FieldState z_minus = {0.2, -0.6, 0.5, 0, 0, 0};
+  const float64 edge[hybrid::num_field_components]    = {0.9, -1.1, 0.6, 0, 0, 0};
+  const float64 x_minus[hybrid::num_field_components] = {0.0, -0.2, -0.8, 0, 0, 0};
+  const float64 y_minus[hybrid::num_field_components] = {-0.3, 0.4, 0.1, 0, 0, 0};
+  const float64 z_minus[hybrid::num_field_components] = {0.2, -0.6, 0.5, 0, 0, 0};
 
-  const auto magnetic = hybrid::engine::constrained_transport_magnetic(
-      baseline, edge, x_minus, y_minus, z_minus, spacing, 20.0, 0.05);
+  float64 magnetic[hybrid::num_vector_components];
+  hybrid::engine::constrained_transport_magnetic(baseline, edge, x_minus, y_minus, z_minus, spacing,
+                                                 20.0, 0.05, magnetic);
   REQUIRE(magnetic[0] == Catch::Approx(0.825).epsilon(tolerance));
   REQUIRE(magnetic[1] == Catch::Approx(1.925).epsilon(tolerance));
   REQUIRE(magnetic[2] == Catch::Approx(2.8).epsilon(tolerance));
 
-  const auto uniform = hybrid::engine::constrained_transport_magnetic(baseline, edge, edge, edge,
-                                                                      edge, spacing, 20.0, 0.05);
+  float64 uniform[hybrid::num_vector_components];
+  hybrid::engine::constrained_transport_magnetic(baseline, edge, edge, edge, edge, spacing, 20.0,
+                                                 0.05, uniform);
   REQUIRE(uniform[0] == Catch::Approx(baseline[hybrid::field_component::magnetic_x]));
   REQUIRE(uniform[1] == Catch::Approx(baseline[hybrid::field_component::magnetic_y]));
   REQUIRE(uniform[2] == Catch::Approx(baseline[hybrid::field_component::magnetic_z]));

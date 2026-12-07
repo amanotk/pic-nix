@@ -35,24 +35,24 @@ public:
 
     // state: density, velocity (normal, transverse), pressure, transverse magnetic field
     struct State {
-      nix::float64 n;
-      nix::float64 un;
-      nix::float64 ut;
-      nix::float64 p;
-      nix::float64 bt;
+      float64 n;
+      float64 un;
+      float64 ut;
+      float64 p;
+      float64 bt;
     };
-    const nix::float64 bn = config["bn"].get<nix::float64>();
-    const State left      = {config["n_l"].get<nix::float64>(), config["un_l"].get<nix::float64>(),
-                             config["ut_l"].get<nix::float64>(), config["p_l"].get<nix::float64>(),
-                             config["bt_l"].get<nix::float64>()};
-    const State right     = {config["n_r"].get<nix::float64>(), config["un_r"].get<nix::float64>(),
-                             config["ut_r"].get<nix::float64>(), config["p_r"].get<nix::float64>(),
-                             config["bt_r"].get<nix::float64>()};
+    const float64 bn    = config["bn"].get<float64>();
+    const State   left  = {config["n_l"].get<float64>(), config["un_l"].get<float64>(),
+                           config["ut_l"].get<float64>(), config["p_l"].get<float64>(),
+                           config["bt_l"].get<float64>()};
+    const State   right = {config["n_r"].get<float64>(), config["un_r"].get<float64>(),
+                           config["ut_r"].get<float64>(), config["p_r"].get<float64>(),
+                           config["bt_r"].get<float64>()};
 
     // ion mass mi = 1 and electron mass me = mi / mie share the density
-    const nix::float64 mie = config["mie"].get<nix::float64>();
-    const nix::float64 mi  = 1.0;
-    const nix::float64 me  = mi / mie;
+    const float64 mie = config["mie"].get<float64>();
+    const float64 mi  = 1.0;
+    const float64 me  = mi / mie;
     if (!std::isfinite(mie) || mie <= 0) {
       throw std::invalid_argument("Hybrid riemann1d mie must be positive and finite");
     }
@@ -63,15 +63,15 @@ public:
     namespace fc = hybrid::fluid_component;
     namespace ec = hybrid::field_component;
 
-    const nix::float64 xmid = 0.5 * (gxlim[0] + gxlim[1]);
-    const int          nz   = static_cast<int>(fluid.shape()[0]);
-    const int          ny   = static_cast<int>(fluid.shape()[1]);
-    const int          nx   = static_cast<int>(fluid.shape()[2]);
+    const float64 xmid = 0.5 * (gxlim[0] + gxlim[1]);
+    const int     nz   = static_cast<int>(fluid.shape()[0]);
+    const int     ny   = static_cast<int>(fluid.shape()[1]);
+    const int     nx   = static_cast<int>(fluid.shape()[2]);
     for (int iz = 0; iz < nz; ++iz) {
       for (int iy = 0; iy < ny; ++iy) {
         for (int ix = 0; ix < nx; ++ix) {
-          const nix::float64 x = xlim[0] + (ix - Lbx + 0.5) * delx;
-          const State&       v = x > xmid ? right : left;
+          const float64 x = xlim[0] + (ix - Lbx + 0.5) * delx;
+          const State&  v = x > xmid ? right : left;
 
           fluid(iz, iy, ix, fc::electron_density)    = v.n * me / (mi + me);
           fluid(iz, iy, ix, fc::electron_velocity_x) = v.un;
@@ -122,7 +122,7 @@ public:
 class RiemannInterface : public hybrid::HybridApplicationInterface
 {
 public:
-  nix::Application::PtrChunk create_chunk(nix::Dims3D dims, nix::Bool3D has_dim, int id) override
+  nix::Application::PtrChunk create_chunk(Dims3D dims, Bool3D has_dim, int id) override
   {
     return std::make_unique<RiemannChunk>(dims, has_dim, id);
   }

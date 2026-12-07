@@ -4,7 +4,7 @@
 
 #include "example/beam/beam_chunk.hpp"
 
-#include "engine/field.hpp"
+#include "engine/mc2.hpp"
 #include "engine/moment.hpp"
 #include "nix/cfgparser.hpp"
 
@@ -20,7 +20,7 @@ namespace
 class BeamSharedInterface : public hybrid::HybridApplicationInterface
 {
 public:
-  nix::Application::PtrChunk create_chunk(nix::Dims3D dims, nix::Bool3D has_dim, int id) override
+  nix::Application::PtrChunk create_chunk(Dims3D dims, Bool3D has_dim, int id) override
   {
     return std::make_unique<hybrid::beam::BeamChunk>(dims, has_dim, id);
   }
@@ -32,11 +32,8 @@ public:
   using HybridApplication::HybridApplication;
 
 protected:
-  void pcc2_stage_completed(hybrid::engine::Pcc2Stage stage) override
+  void field_stage_completed(const char* stage) override
   {
-    if (!hybrid::engine::pcc2_is_field_stage(stage)) {
-      return;
-    }
     for (const auto& chunk_ptr : chunkvec) {
       auto data = static_cast<hybrid::HybridChunk&>(*chunk_ptr).get_internal_data();
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
@@ -46,8 +43,7 @@ protected:
             for (int iy = data.Lby; iy <= data.Uby; ++iy) {
               if (std::abs(data.work_field_cell(iz, iy, ix, component) - reference) > 1.0e-12) {
                 throw std::runtime_error(
-                    std::string("Shared Hybrid transverse symmetry fails after ") +
-                    hybrid::engine::pcc2_stage_name(stage));
+                    std::string("Shared Hybrid transverse symmetry fails after ") + stage);
               }
             }
           }

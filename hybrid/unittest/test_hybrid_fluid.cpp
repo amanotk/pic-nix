@@ -1,5 +1,5 @@
 // -*- C++ -*-
-#include "engine/fluid.hpp"
+#include "engine/fluid_primitives.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -16,23 +16,24 @@ hybrid::engine::FluidParameters parameters()
 
 TEST_CASE("fluid primitive and conservative states round trip")
 {
-  auto                       params = parameters();
-  hybrid::engine::FluidState fluid  = {1.2, 0.3, -0.2, 0.4, 0, 0.8, -0.1, 0.5, -0.3, 0.6};
+  auto    params                              = parameters();
+  float64 fluid[hybrid::num_fluid_components] = {1.2, 0.3, -0.2, 0.4, 0, 0.8, -0.1, 0.5, -0.3, 0.6};
   fluid[4] = params.electron_entropy * std::pow(fluid[0], params.adiabatic_index);
-  const hybrid::engine::FieldState  field     = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
-  const auto                        conserved = hybrid::engine::conservative(fluid, field, params);
-  const hybrid::engine::VectorState curl_b    = {0.08, -0.04, 0.03};
-  const hybrid::engine::ConservedState expected_conserved = {
+  const float64 field[hybrid::num_field_components]   = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
+  const float64 curl_b[hybrid::num_vector_components] = {0.08, -0.04, 0.03};
+  float64       conserved[hybrid::num_conserved_components];
+  hybrid::engine::conservative(fluid, field, params, conserved);
+  const float64 expected_conserved[hybrid::num_conserved_components] = {
       2.0, 0.27999999999999997, 0.16000000000000003, 0.24, 2.7108535242058465};
   for (int component = 0; component < hybrid::num_conserved_components; ++component) {
     REQUIRE(conserved[component] ==
             Catch::Approx(expected_conserved[component]).epsilon(tolerance));
   }
 
-  const hybrid::engine::CurrentState current = {1.5999999999999996, 0.8799999999999999,
-                                                -0.9199999999999999, 1.23};
-  const auto                         recovered =
-      hybrid::engine::primitive(expected_conserved, field, curl_b, current, params);
+  const float64 current[hybrid::num_current_components] = {1.5999999999999996, 0.8799999999999999,
+                                                           -0.9199999999999999, 1.23};
+  float64       recovered[hybrid::num_fluid_components];
+  hybrid::engine::primitive(expected_conserved, field, curl_b, current, params, recovered);
   for (int component = 0; component < hybrid::num_fluid_components; ++component) {
     REQUIRE(recovered[component] == Catch::Approx(fluid[component]).epsilon(tolerance));
   }
@@ -40,26 +41,27 @@ TEST_CASE("fluid primitive and conservative states round trip")
 
 TEST_CASE("standard hybrid primitive recovery leaves the ion fluid inactive")
 {
-  auto params                                    = parameters();
-  params.ion_charge_to_mass                      = 0;
-  const hybrid::engine::ConservedState conserved = {3, 1.7, -2.1, 0.9, 5};
-  const hybrid::engine::FieldState     field     = {};
-  const hybrid::engine::VectorState    curl_b    = {};
-  const hybrid::engine::CurrentState   current   = {4, 0.8, -0.4, 0.2};
-  const auto fluid = hybrid::engine::primitive(conserved, field, curl_b, current, params);
+  auto params                                               = parameters();
+  params.ion_charge_to_mass                                 = 0;
+  const float64 conserved[hybrid::num_conserved_components] = {3, 1.7, -2.1, 0.9, 5};
+  const float64 field[hybrid::num_field_components]         = {};
+  const float64 curl_b[hybrid::num_vector_components]       = {};
+  const float64 current[hybrid::num_current_components]     = {4, 0.8, -0.4, 0.2};
+  float64       fluid[hybrid::num_fluid_components];
+  hybrid::engine::primitive(conserved, field, curl_b, current, params, fluid);
   for (int component = 5; component < 9; ++component) {
     REQUIRE(fluid[component] == 0);
   }
   REQUIRE(fluid[9] == Catch::Approx(1.0759718605778539).epsilon(tolerance));
 }
 
-TEST_CASE("fluid RHS includes background magnetic force but not background electric work")
+TEST_CASE("fluid RHS gives the Lorentz force and the electric work")
 {
-  const auto                         params     = parameters();
-  const hybrid::engine::FieldState   field      = {1, 2, -1, 0.5, -0.25, 0.75};
-  const hybrid::engine::CurrentState current    = {0.4, -0.2, 0.3, -0.5};
-  const hybrid::engine::VectorState  background = {1.0, 0.5, -0.5};
-  const auto rhs = hybrid::engine::fluid_rhs(0.2, field, current, background, params);
+  const auto    params                                  = parameters();
+  const float64 field[hybrid::num_field_components]     = {1, 2, -1, 1.5, 0.25, 0.25};
+  const float64 current[hybrid::num_current_components] = {0.4, -0.2, 0.3, -0.5};
+  float64       rhs[hybrid::num_conserved_components];
+  hybrid::engine::fluid_rhs(0.2, field, current, params, rhs);
   REQUIRE(rhs[0] == 0);
   REQUIRE(rhs[1] == Catch::Approx(-0.08200000000000002));
   REQUIRE(rhs[2] == Catch::Approx(-0.15300000000000002));
@@ -69,29 +71,26 @@ TEST_CASE("fluid RHS includes background magnetic force but not background elect
 
 TEST_CASE("directional fluid flux rotates consistently")
 {
-  const auto                        params     = parameters();
-  const hybrid::engine::FluidState  fluid      = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
-                                                  0.8, -0.1, 0.5,  -0.3, 0.6};
-  const hybrid::engine::FieldState  field      = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
-  const hybrid::engine::VectorState background = {0.2, -0.1, 0.3};
-  const std::array<hybrid::engine::ConservedState, 3> expected = {
-      hybrid::engine::ConservedState{0.27999999999999997, 1.6398953009328328, -0.03083097902313338,
-                                     0.10035914918594448, 0.52004576628811},
-      hybrid::engine::ConservedState{0.16000000000000003, -0.03083097902313338, 1.8530643219096994,
-                                     -0.17382394008064772, 0.35866432437153023},
-      hybrid::engine::ConservedState{0.24, 0.10035914918594448, -0.17382394008064772,
-                                     1.8873671403652674, 0.8285587089866779}};
+  const auto    params                              = parameters();
+  const float64 fluid[hybrid::num_fluid_components] = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
+                                                       0.8, -0.1, 0.5,  -0.3, 0.6};
+  const float64 field[hybrid::num_field_components] = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
+  const float64 expected[3][hybrid::num_conserved_components] = {
+      {0.27999999999999997, 1.6422826250792113, -0.05072534690962029, 0.132985912519783,
+       0.52004576628811},
+      {0.16000000000000003, -0.05072534690962029, 1.8315784045922936, -0.19371830796713466,
+       0.35866432437153023},
+      {0.24, 0.132985912519783, -0.19371830796713466, 1.8738389702024563, 0.8285587089866779}};
+  float64 flux[hybrid::num_conserved_components];
   for (int direction = 0; direction < 3; ++direction) {
-    const auto flux = hybrid::engine::physical_flux(direction, fluid, field, background, params);
+    hybrid::engine::physical_flux(direction, fluid, field, params, flux);
     for (int component = 0; component < hybrid::num_conserved_components; ++component) {
       REQUIRE(flux[component] == Catch::Approx(expected[direction][component]).epsilon(tolerance));
     }
   }
 
-  const hybrid::engine::VectorState zero = {};
-  const auto no_background = hybrid::engine::physical_flux(0, fluid, field, zero, params);
-  REQUIRE(no_background[0] ==
-          Catch::Approx(fluid[5] * fluid[6] + fluid[0] * fluid[1]).margin(1.0e-14));
-  REQUIRE_THROWS_AS(hybrid::engine::physical_flux(3, fluid, field, zero, params),
+  hybrid::engine::physical_flux(0, fluid, field, params, flux);
+  REQUIRE(flux[0] == Catch::Approx(fluid[5] * fluid[6] + fluid[0] * fluid[1]).margin(1.0e-14));
+  REQUIRE_THROWS_AS(hybrid::engine::physical_flux(3, fluid, field, params, flux),
                     std::out_of_range);
 }
