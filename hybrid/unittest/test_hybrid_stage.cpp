@@ -1,5 +1,5 @@
 // -*- C++ -*-
-#include "engine/fluid.hpp"
+#include "engine/fluid_primitives.hpp"
 #include "engine/mc2.hpp"
 
 #include <catch2/catch_approx.hpp>

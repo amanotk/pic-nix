@@ -1,5 +1,5 @@
 // -*- C++ -*-
-#include "engine/fluid.hpp"
+#include "engine/fluid_primitives.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

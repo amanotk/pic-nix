@@ -2,7 +2,7 @@
 #ifndef _HYBRID_ENGINE_PHASESPEED_HPP_
 #define _HYBRID_ENGINE_PHASESPEED_HPP_
 
-#include "engine/fluid.hpp"
+#include "engine/fluid_primitives.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,7 @@ namespace hybrid::engine
 /// Phase speeds of one cell (legacy PhaseSpeed). The result phase[num_phase_directions *
 /// num_phase_branches] holds, for each direction d, the maximum signal speed in the positive and
 /// negative directions (phase[3 d], phase[3 d + 1]) and the fast-mode speed in the rest frame
-/// (phase[3 d + 2]). The fluid and field arrays are those of engine/fluid.hpp.
+/// (phase[3 d + 2]). The fluid and field arrays are those of engine/fluid_primitives.hpp.
 ///
 struct PhaseSpeedParameters {
   float64 light_speed;

@@ -4,7 +4,7 @@
 
 #include "hybrid.hpp"
 
-#include "engine/fluid.hpp"
+#include "engine/fluid_primitives.hpp"
 #include "engine/mc2.hpp"
 #include "engine/phasespeed.hpp"
 #include "engine/rk3.hpp"

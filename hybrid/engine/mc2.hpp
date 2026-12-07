@@ -2,7 +2,7 @@
 #ifndef _HYBRID_ENGINE_MC2_HPP_
 #define _HYBRID_ENGINE_MC2_HPP_
 
-#include "engine/fluid.hpp"
+#include "engine/fluid_primitives.hpp"
 #include "engine/rk3.hpp"
 #include "hybrid.hpp"
 
@@ -126,7 +126,7 @@ inline float64 reciprocal_hll_speed(float64 phase_max, float64 phase_min)
 
 ///
 /// HLL flux of the conservative variables (times the time step) and HLL field at a face along
-/// direction, from the reconstructed left and right states (arrays of engine/fluid.hpp)
+/// direction, from the reconstructed left and right states (arrays of engine/fluid_primitives.hpp)
 ///
 inline void hll_fluid_flux(int direction, const float64 left_fluid[num_fluid_components],
                            const float64 left_field[num_field_components],

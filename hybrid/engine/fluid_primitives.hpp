@@ -1,6 +1,6 @@
 // -*- C++ -*-
-#ifndef _HYBRID_ENGINE_FLUID_HPP_
-#define _HYBRID_ENGINE_FLUID_HPP_
+#ifndef _HYBRID_ENGINE_FLUID_PRIMITIVES_HPP_
+#define _HYBRID_ENGINE_FLUID_PRIMITIVES_HPP_
 
 #include "engine/rk3.hpp"
 #include "hybrid.hpp"

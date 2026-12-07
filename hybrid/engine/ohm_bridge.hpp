@@ -2,7 +2,7 @@
 #ifndef _HYBRID_ENGINE_OHM_BRIDGE_HPP_
 #define _HYBRID_ENGINE_OHM_BRIDGE_HPP_
 
-#include "engine/fluid.hpp"
+#include "engine/fluid_primitives.hpp"
 #include "engine/ohm_source.hpp"
 #include "engine/ssor2.hpp"
 
