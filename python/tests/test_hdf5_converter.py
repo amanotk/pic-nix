@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from picnix import hdf5_converter
+from picnix.diag_storage import JsonDiagStorage
 
 
 def write_json(path, obj):
@@ -15,20 +16,23 @@ def write_json(path, obj):
         json.dump(obj, fp)
 
 
-def write_step(path, prefix, stem, dataset_name, array):
+def write_step(path, prefix, stem, dataset_name, array, diagnostic=None):
     path.mkdir(parents=True, exist_ok=True)
     raw_path = path / f"{stem}.data"
     raw_path.write_bytes(array.tobytes())
+    meta = {
+        "endian": 1,
+        "rawfile": raw_path.name,
+        "layout": 1,
+        "time": 0.0,
+        "step": int(stem),
+    }
+    if diagnostic is not None:
+        meta["diagnostic"] = diagnostic
     write_json(
         path / f"{stem}.json",
         {
-            "meta": {
-                "endian": 1,
-                "rawfile": raw_path.name,
-                "layout": 1,
-                "time": 0.0,
-                "step": int(stem),
-            },
+            "meta": meta,
             "dataset": {
                 dataset_name: {
                     "datatype": "f8",
@@ -321,9 +325,7 @@ def test_overwrite_no_vds_removes_stale_vds(tmp_path, monkeypatch):
     assert not (input_dir / "hdf5" / "field.vds.h5").exists()
 
 
-@pytest.mark.parametrize("prefix", ["tracker", "tracer"])
-def test_tracker_keeps_particle_id_column(tmp_path, monkeypatch, prefix):
-    input_dir = make_posix_fixture(tmp_path)
+def add_tracker_steps(input_dir, prefix, diagnostic=None, stem="00000000"):
     for node_index in range(2):
         tracker = np.array(
             [
@@ -337,20 +339,117 @@ def test_tracker_keeps_particle_id_column(tmp_path, monkeypatch, prefix):
         write_step(
             input_dir / f"node{node_index:06d}" / prefix,
             prefix,
-            "00000000",
+            stem,
             "up00",
             tracker,
+            diagnostic=diagnostic,
         )
 
-    run_converter(monkeypatch, "--input-dir", input_dir, "--prefix", prefix)
 
+def assert_tracker_vds(input_dir, prefix):
     with h5py.File(input_dir / "hdf5" / f"{prefix}.vds.h5", "r") as h5fp:
         data = h5fp[f"{prefix}/00000000/up00"][...]
         assert "up00_id" not in h5fp[f"{prefix}/00000000"]
+        assert h5fp[prefix].attrs["kind"] == "tracker"
     assert data.shape == (4, 7)
     assert data.dtype == np.dtype("float64")
     ids = np.frombuffer(data.tobytes(), dtype=np.uint64).reshape(data.shape)[:, -1]
     assert ids.tolist() == [200, 201, 210, 211]
+
+
+@pytest.mark.parametrize("prefix", ["tracker", "tracer"])
+def test_tracker_keeps_particle_id_column(tmp_path, monkeypatch, prefix):
+    input_dir = make_posix_fixture(tmp_path)
+    add_tracker_steps(input_dir, prefix)
+
+    run_converter(monkeypatch, "--input-dir", input_dir, "--prefix", prefix)
+
+    assert_tracker_vds(input_dir, prefix)
+
+
+def test_custom_tracker_prefix_uses_diagnostic_metadata(tmp_path, monkeypatch):
+    input_dir = make_posix_fixture(tmp_path)
+    add_tracker_steps(input_dir, "orbit", diagnostic="tracker")
+
+    # convert every prefix, with full verification against the raw files
+    run_converter(monkeypatch, "--input-dir", input_dir, "--verify-level", "full")
+
+    assert_tracker_vds(input_dir, "orbit")
+    assert hdf5_converter.discover_bbox_prefixes(input_dir / "hdf5") == ["particle"]
+
+
+def test_restarted_run_converts_older_steps_by_newest_metadata(tmp_path, monkeypatch):
+    input_dir = make_posix_fixture(tmp_path)
+    # step 0 from an older binary, step 2 from a restart with a newer one
+    add_tracker_steps(input_dir, "orbit")
+    add_tracker_steps(input_dir, "orbit", diagnostic="tracker", stem="00000002")
+
+    run_converter(
+        monkeypatch,
+        "--input-dir",
+        input_dir,
+        "--prefix",
+        "orbit",
+        "--verify-level",
+        "full",
+    )
+
+    with h5py.File(input_dir / "hdf5" / "orbit.vds.h5", "r") as h5fp:
+        assert h5fp["orbit"].attrs["kind"] == "tracker"
+        for stem in ("00000000", "00000002"):
+            assert sorted(h5fp[f"orbit/{stem}"]) == ["up00"]
+            assert h5fp[f"orbit/{stem}/up00"].shape == (4, 7)
+
+
+def test_resume_rejects_steps_converted_as_another_kind(tmp_path, monkeypatch):
+    input_dir = make_posix_fixture(tmp_path)
+    add_tracker_steps(input_dir, "orbit")
+    run_converter(monkeypatch, "--input-dir", input_dir, "--prefix", "orbit")
+
+    # a restart adds a step with metadata; step 0 was converted as particle data
+    add_tracker_steps(input_dir, "orbit", diagnostic="tracker", stem="00000002")
+    with pytest.raises(ValueError, match="converted as different kinds"):
+        run_converter(
+            monkeypatch, "--input-dir", input_dir, "--prefix", "orbit", "--resume"
+        )
+
+    run_converter(
+        monkeypatch, "--input-dir", input_dir, "--prefix", "orbit", "--overwrite"
+    )
+    with h5py.File(input_dir / "hdf5" / "orbit.vds.h5", "r") as h5fp:
+        assert h5fp["orbit"].attrs["kind"] == "tracker"
+        assert "up00_id" not in h5fp["orbit/00000000"]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "names", "meta", "expected"),
+    [
+        # the recorded diagnostic decides, whatever the prefix
+        ("orbit", ["up00"], {"diagnostic": "tracker"}, "tracker"),
+        ("tracker_sample", ["up00"], {"diagnostic": "particle"}, "particle"),
+        ("tracker_load", ["load", "rank"], {"diagnostic": "load"}, "field"),
+        ("emf", ["uf", "um"], {"diagnostic": "field"}, "field"),
+        # files without it fall back to the prefix and dataset names
+        ("orbit", ["up00"], {}, "particle"),
+        ("tracer", ["up00"], None, "tracker"),
+        ("emf", ["uf", "um"], {"step": 0}, "field"),
+    ],
+)
+def test_detect_kind(prefix, names, meta, expected):
+    assert hdf5_converter.detect_kind(prefix, names, meta) == expected
+
+
+def test_index_bbox_discovers_particle_prefixes_in_older_vds(tmp_path, monkeypatch):
+    input_dir = make_posix_fixture(tmp_path)
+    add_tracker_steps(input_dir, "orbit", diagnostic="tracker")
+    run_converter(monkeypatch, "--input-dir", input_dir, "--no-verify")
+
+    # VDS files written before the kind attribute existed
+    for prefix in ("field", "particle", "orbit"):
+        with h5py.File(input_dir / "hdf5" / f"{prefix}.vds.h5", "r+") as h5fp:
+            del h5fp[prefix].attrs["kind"]
+
+    assert hdf5_converter.discover_bbox_prefixes(input_dir / "hdf5") == ["particle"]
 
 
 def test_standalone_verify_and_remove_original(tmp_path, monkeypatch):
@@ -616,3 +715,30 @@ def test_remove_original_preserves_unreferenced_data(tmp_path, monkeypatch):
     assert not (input_dir / "node000000" / "field" / "00000000.json").exists()
     assert not (input_dir / "node000000" / "field" / "00000000.data").exists()
     assert stale_path.read_bytes() == b"not referenced by json metadata"
+
+
+def make_interrupted_posix_step(tmp_path):
+    # step 1 was interrupted after node 0 committed its JSON file but before node 1 did
+    input_dir = make_posix_fixture(tmp_path)
+    add_field_step(input_dir, "00000001")
+    (input_dir / "node000001" / "field" / "00000001.json").unlink()
+    return input_dir
+
+
+def test_posix_conversion_skips_steps_missing_on_a_node(tmp_path, monkeypatch):
+    input_dir = make_interrupted_posix_step(tmp_path)
+
+    run_converter(monkeypatch, "--input-dir", input_dir, "--prefix", "field")
+
+    with h5py.File(input_dir / "hdf5" / "field.vds.h5", "r") as h5fp:
+        assert h5fp["field/step"][...].tolist() == [0]
+
+
+def test_posix_json_storage_skips_steps_missing_on_a_node(tmp_path):
+    input_dir = make_interrupted_posix_step(tmp_path)
+
+    storage = JsonDiagStorage("field", "field", input_dir, "posix")
+    storage.setup()
+
+    assert storage.get_step().tolist() == [0]
+    assert storage.file.shape == (2, 1)

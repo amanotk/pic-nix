@@ -71,6 +71,12 @@ layout, while `"adios"` additionally requires an ADIOS2-enabled build. See
 [Diagnostics and I/O](diagnostics.md#output-location-and-io-mode) for the
 resulting paths and backend details.  
 
+When `iomode = "adios"`, `[application.adios]` accepts `steps_per_segment`,  
+which defaults to `100`. A value of `0` disables rotation; otherwise each BP5  
+segment is finalized after that many completed diagnostic steps, preserving  
+finalized `.bp` datasets if a run is interrupted. See [ADIOS2 output](diagnostics.md#adios2-output)  
+for restart and temporary-segment behavior.  
+
 ## Application options
 
 `application.option` controls simulation implementation choices. Common keys
@@ -121,3 +127,6 @@ mpiexec -n 8 ./main.out -c config.toml -l checkpoint
 Use `-s PREFIX` to save a checkpoint at normal termination. When periodic
 checkpointing is enabled, the final prefix must differ from the periodic prefix
 and both rotating slot names.  
+
+A restarted run appends to the existing diagnostic output and marks where it
+restarted; see [Restarts](diagnostics.md#restarts).  

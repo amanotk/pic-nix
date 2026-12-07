@@ -255,6 +255,52 @@ TEST_CASE("diagnostic handlers complete writes before returning")
   std::filesystem::remove_all(basedir);
 }
 
+TEST_CASE("raw JSON files are replaced only by complete steps")
+{
+  int size = 0;
+  MPI_Comm_size(MPI_COMM_WORLD, &size);
+  if (size != 1) {
+    SUCCEED("Skipping test because it requires one MPI rank");
+    return;
+  }
+
+  namespace fs = std::filesystem;
+
+  const fs::path basedir = "diag_json_commit";
+  fs::remove_all(basedir);
+  fs::create_directories(basedir);
+
+  auto read = [](const fs::path& path) {
+    std::ifstream ifs(path);
+    return json::parse(ifs);
+  };
+
+  for (const std::string mode : {"mpiio", "posix"}) {
+    Diag::initialize(basedir.string(), mode, "");
+    {
+      HandlerTestDiag diag;
+      const fs::path  filename = basedir / (mode + ".json");
+      const fs::path  tmpname  = basedir / (mode + ".json.tmp");
+
+      // a complete step of an earlier run and a temporary file of an interrupted one
+      std::ofstream(filename) << json({{"run", "old"}});
+      std::ofstream(tmpname) << "{";
+
+      // rewriting the step first removes the JSON file describing the old data
+      diag.invalidate_json(filename.string());
+      CHECK(fs::exists(filename) == false);
+      CHECK(fs::exists(tmpname) == false);
+
+      diag.commit_json(filename.string(), {{"run", "new"}});
+      CHECK(read(filename) == json({{"run", "new"}}));
+      CHECK(fs::exists(tmpname) == false);
+    }
+    Diag::finalize();
+  }
+
+  fs::remove_all(basedir);
+}
+
 TEST_CASE("test_main")
 {
   std::vector<std::string> args = {"./test_application", "-c", config_filename, "--emax", "1"};

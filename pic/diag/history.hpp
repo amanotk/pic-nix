@@ -11,6 +11,9 @@
 ///
 class HistoryDiag : public PicDiag
 {
+protected:
+  bool restart_marked = false; ///< restart marker written in this run
+
 public:
   static constexpr const char* diag_name = "history";
 
@@ -92,9 +95,13 @@ public:
                        ? std::sqrt(history[1] / static_cast<float64>(div_b_count_global))
                        : std::numeric_limits<float64>::quiet_NaN();
 
-      // initial call
-      if (this->is_initial_step(data.curstep, config) == true) {
-        // header
+      // only a fresh run starts a new file; a restarted run keeps appending
+      if (this->is_restart_run() == false && this->is_initial_step(data.curstep, config) == true) {
+        std::filesystem::remove(filename);
+      }
+
+      // header for a new file
+      if (std::filesystem::exists(filename) == false || std::filesystem::is_empty(filename)) {
         msg += fmt::format("# {:>8} {:>13}", "step", "time");
         msg += fmt::format(" {:>13}", "div(E)");
         msg += fmt::format(" {:>13}", "div(B)");
@@ -105,9 +112,12 @@ public:
           msg += fmt::format(" {:>13}", label);
         }
         msg += "\n";
+      }
 
-        // clear file
-        std::filesystem::remove(filename);
+      // a restarted run marks where it restarted from before its first record
+      if (this->is_restart_run() == true && restart_marked == false) {
+        msg += fmt::format("# restart_step = {}\n", this->get_restart_step());
+        restart_marked = true;
       }
 
       msg += fmt::format("  {:>8} {:13.6e}", nix::format_step(data.curstep), data.curtime);

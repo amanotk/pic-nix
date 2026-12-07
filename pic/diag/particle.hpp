@@ -4,6 +4,7 @@
 
 #include "chunk_writer.hpp"
 #include "nix/diag/adios.hpp"
+#include "nix/diag/metadata.hpp"
 
 #include <map>
 
@@ -159,6 +160,7 @@ protected:
     std::string fn_json = this->format_filename("", ".json", data.curstep);
 
     this->make_sure_directory_exists(dirname + fn_data);
+    this->invalidate_json(dirname + fn_json);
     this->open_file(dirname + fn_data, &disp, "w");
 
     //
@@ -191,23 +193,14 @@ protected:
     //
     // output json file
     //
+    json root;
     if (this->is_json_required() == true) {
-      json root;
-
       // meta data
-      root["meta"] = {{"endian", nix::get_endian_flag()},
-                      {"rawfile", fn_data},
-                      {"layout", nix::ARRAY_LAYOUT},
-                      {"time", data.curtime},
-                      {"step", data.curstep}};
+      root["meta"] = nix::make_metadata(diag_name, fn_data, data.curtime, data.curstep);
       // dataset
       root["dataset"] = dataset;
-
-      std::ofstream ofs(dirname + fn_json);
-      ofs << std::setw(2) << root;
-      ofs.flush();
-      ofs.close();
     }
+    this->commit_json(dirname + fn_json, root);
 
     MPI_Barrier(MPI_COMM_WORLD);
   }

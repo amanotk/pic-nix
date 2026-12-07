@@ -28,10 +28,10 @@ public:
 
   void test_log()
   {
-    config["path"]   = ".";
-    config["prefix"] = "test_logger";
+    config["path"]     = ".";
+    config["prefix"]   = "test_logger";
     config["interval"] = 10;
-    config["flush"] = 0.0;
+    config["flush"]    = 0.0;
 
     // step is satisfied, but flush is not satisfied
     std::filesystem::remove(get_filename());
@@ -81,6 +81,32 @@ public:
     append(2, "test3", object);
     result = {{"rank", thisrank}, {"step", 2}, {"test3", object}};
     REQUIRE(content.back() == result);
+  }
+
+  void test_mark_restart()
+  {
+    json object  = {{"foo", "bar"}};
+    json restart = {{"restart_step", 4}};
+
+    initialize_content();
+
+    // the marker is a record of its own, even when records of its step follow
+    mark_restart(4, restart);
+    append(4, "test1", object);
+    append(5, "test2", object);
+    REQUIRE(content.size() == 3);
+    REQUIRE(content[0] == json({{"rank", thisrank}, {"step", 4}, {"restart", restart}}));
+    REQUIRE(content[1] == json({{"rank", thisrank}, {"step", 4}, {"test1", object}}));
+    REQUIRE(content[2] == json({{"rank", thisrank}, {"step", 5}, {"test2", object}}));
+
+    // a marker after pending records keeps them
+    initialize_content();
+    append(3, "test1", object);
+    mark_restart(4, restart);
+    REQUIRE(content.size() == 3);
+    REQUIRE(content[0] == json({{"rank", thisrank}, {"step", 3}, {"test1", object}}));
+    REQUIRE(content[1] == json({{"rank", thisrank}, {"step", 4}, {"restart", restart}}));
+    REQUIRE(content[2].is_null());
   }
 
   void test_flush()
@@ -187,6 +213,15 @@ TEST_CASE("test_append")
   logger.test_append();
 }
 
+TEST_CASE("test_mark_restart")
+{
+  json object = {};
+
+  TestLogger logger(object);
+
+  logger.test_mark_restart();
+}
+
 TEST_CASE("test_flush")
 {
   json object = {};
@@ -195,4 +230,3 @@ TEST_CASE("test_flush")
 
   logger.test_flush();
 }
-

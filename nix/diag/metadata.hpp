@@ -8,22 +8,26 @@
 NIX_NAMESPACE_BEGIN
 
 /// make common diagnostic metadata
-inline json make_metadata(std::string rawfile, float64 time, int step)
+///
+/// `diagnostic` is the name of the diagnostic that wrote the file (e.g. "field" or
+/// "tracker"); readers use it instead of guessing from the output prefix.
+inline json make_metadata(std::string diagnostic, std::string rawfile, float64 time, int step)
 {
-  json meta       = {};
-  meta["endian"]  = nix::get_endian_flag();
-  meta["rawfile"] = rawfile;
-  meta["layout"]  = nix::ARRAY_LAYOUT;
-  meta["time"]    = time;
-  meta["step"]    = step;
+  json meta          = {};
+  meta["diagnostic"] = diagnostic;
+  meta["endian"]     = nix::get_endian_flag();
+  meta["rawfile"]    = rawfile;
+  meta["layout"]     = nix::ARRAY_LAYOUT;
+  meta["time"]       = time;
+  meta["step"]       = step;
   return meta;
 }
 
 /// make common diagnostic metadata with chunk id range
-inline json make_metadata(std::string rawfile, float64 time, int step,
+inline json make_metadata(std::string diagnostic, std::string rawfile, float64 time, int step,
                           const std::vector<int>& chunk_id_range)
 {
-  json meta              = make_metadata(rawfile, time, step);
+  json meta              = make_metadata(diagnostic, rawfile, time, step);
   meta["chunk_id_range"] = chunk_id_range;
   return meta;
 }
