@@ -69,29 +69,46 @@ int64_t particle_id(const float64& slot)
 
 TEST_CASE("second-order particle shape has compact normalized support")
 {
-  using hybrid::engine::shape2;
-  REQUIRE(shape2(0.0, 0.0, 1.0) == 0.75);
-  REQUIRE(shape2(0.0, 0.5, 1.0) == 0.5);
-  REQUIRE(shape2(0.0, 1.0, 1.0) == 0.125);
-  REQUIRE(shape2(0.0, 1.5, 1.0) == 0.0);
-  REQUIRE(shape2(0.0, 1.5001, 1.0) == 0.0);
+  auto  chunk    = make_particle_chunk();
+  auto  data     = chunk.get_internal_data();
+  auto& particle = *data.particles[0];
 
-  for (double position : {-0.49, 0.0, 0.23, 0.5, 0.91}) {
-    double sum = 0;
-    for (int grid = -3; grid <= 3; ++grid) {
-      sum += shape2(position, static_cast<double>(grid), 1.0);
+  // the stencil is the nearest cell center and its two neighbors
+  const float64 at_center[3] = {1.5, 1.5, 1.5};
+  const auto    center       = hybrid::engine::particle_shape(particle, at_center);
+  REQUIRE(center.ix0 == particle.Lbx);
+  REQUIRE(center.sx == 3);
+  REQUIRE(center.wx[0] == 0.125);
+  REQUIRE(center.wx[1] == 0.75);
+  REQUIRE(center.wx[2] == 0.125);
+
+  const float64 at_face[3] = {1.0, 1.0, 1.0};
+  const auto    face       = hybrid::engine::particle_shape(particle, at_face);
+  REQUIRE(face.ix0 == particle.Lbx);
+  REQUIRE(face.wx[0] == 0.5);
+  REQUIRE(face.wx[1] == 0.5);
+  REQUIRE(face.wx[2] == 0.0);
+
+  for (double x : {0.51, 1.0, 1.23, 1.5, 1.91}) {
+    const float64 position[3] = {x, x, x};
+    const auto    shape       = hybrid::engine::particle_shape(particle, position);
+    REQUIRE(shape.wx[0] + shape.wx[1] + shape.wx[2] == Catch::Approx(1.0).margin(1.0e-14));
+    // first moment: the weighted cell centers reproduce the position
+    double mean = 0;
+    for (int j = 0; j < 3; ++j) {
+      mean += shape.wx[j] * (particle.xmin + particle.delx * (shape.ix0 + j - particle.Lbx + 0.5));
     }
-    REQUIRE(sum == Catch::Approx(1.0).margin(1.0e-14));
+    REQUIRE(mean == Catch::Approx(x).margin(1.0e-14));
   }
 }
 
 TEST_CASE("collocated interpolation reproduces uniform and linear fields")
 {
-  auto                           chunk    = make_particle_chunk();
-  auto                           data     = chunk.get_internal_data();
-  auto&                          particle = *data.particles[0];
-  const hybrid::engine::Position position = {1.2, 1.7, 2.1};
-  const auto                     anchor   = hybrid::engine::particle_cell(particle, position);
+  auto          chunk       = make_particle_chunk();
+  auto          data        = chunk.get_internal_data();
+  auto&         particle    = *data.particles[0];
+  const float64 position[3] = {1.2, 1.7, 2.1};
+  const auto    shape       = hybrid::engine::particle_shape(particle, position);
 
   for (int component = 0; component < hybrid::num_field_components; ++component) {
     for (int iz = 0; iz < static_cast<int>(data.field_cell.shape()[0]); ++iz) {
@@ -106,8 +123,8 @@ TEST_CASE("collocated interpolation reproduces uniform and linear fields")
     }
   }
 
-  const auto field =
-      hybrid::engine::interpolate_collocated(data.field_cell, particle, anchor, position);
+  float64 field[hybrid::num_field_components];
+  hybrid::engine::interpolate_field(data.field_cell, shape, field);
   const double linear_value = 2.0 * position[0] + 3.0 * position[1] + 5.0 * position[2];
   for (int component = 0; component < 3; ++component) {
     REQUIRE(field[component] == Catch::Approx(component + linear_value).margin(1.0e-13));
@@ -133,8 +150,8 @@ TEST_CASE("particle push samples a nonuniform field after the first half drift")
     }
   }
 
-  const hybrid::engine::Position initial = {1.8, 1.5, 1.5};
-  REQUIRE(hybrid::engine::particle_cell(particle, initial)[2] == particle.Lbx + 1);
+  const float64 initial[3] = {1.8, 1.5, 1.5};
+  REQUIRE(hybrid::engine::particle_shape(particle, initial).ix0 == particle.Lbx);
   const double cfl = hybrid::engine::push_particles(data, data.field_cell, 0.4);
   REQUIRE(particle.xu(0, 3) == Catch::Approx(1.4).margin(1.0e-14));
   REQUIRE(particle.xu(0, 0) == Catch::Approx(2.28).margin(1.0e-14));
@@ -300,12 +317,14 @@ TEST_CASE("inactive axes use the center field plane but retain transverse drift 
     }
   }
 
-  const hybrid::engine::Position position = {1.2, 17.0, -23.0};
-  const auto                     anchor   = hybrid::engine::particle_cell(particle, position);
-  REQUIRE(anchor[0] == data.Lbz);
-  REQUIRE(anchor[1] == data.Lby);
-  const auto field =
-      hybrid::engine::interpolate_collocated(data.field_cell, particle, anchor, position);
+  const float64 position[3] = {1.2, 17.0, -23.0};
+  const auto    shape       = hybrid::engine::particle_shape(particle, position);
+  REQUIRE(shape.iz0 == data.Lbz);
+  REQUIRE(shape.iy0 == data.Lby);
+  REQUIRE(shape.sz == 1);
+  REQUIRE(shape.sy == 1);
+  float64 field[hybrid::num_field_components];
+  hybrid::engine::interpolate_field(data.field_cell, shape, field);
   for (int component = 0; component < hybrid::num_field_components; ++component) {
     REQUIRE(field[component] == Catch::Approx(component + 1).margin(1.0e-14));
   }

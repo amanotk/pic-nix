@@ -15,8 +15,6 @@
 
 namespace hybrid::engine
 {
-using Velocity = std::array<float64, 3>;
-
 inline float64 particle_cfl(const HybridChunk::DataContainer& data, float64 time_step)
 {
   float64 result = 0;
@@ -62,23 +60,23 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
   float64 max_cfl = 0;
   try {
     for (auto& particle : data.particles) {
-      const float64 charge_impulse = 0.5 * time_step * particle->q / particle->m;
+      const float64 charge_impulse   = 0.5 * time_step * particle->q / particle->m;
+      const float64 magnetic_impulse = charge_impulse / data.light_speed;
       for (int ip = 0; ip < particle->Np; ++ip) {
-        Position        position = {particle->xu(ip, 0), particle->xu(ip, 1), particle->xu(ip, 2)};
-        Velocity        velocity = {particle->xu(ip, 3), particle->xu(ip, 4), particle->xu(ip, 5)};
-        const GridIndex anchor   = particle_cell(*particle, position);
+        float64 position[3] = {particle->xu(ip, 0), particle->xu(ip, 1), particle->xu(ip, 2)};
+        float64 velocity[3] = {particle->xu(ip, 3), particle->xu(ip, 4), particle->xu(ip, 5)};
 
+        // field at the half-step position
         for (int component = 0; component < 3; ++component) {
           position[component] += 0.5 * time_step * velocity[component];
         }
-        FieldValue impulse = interpolate_collocated(field, *particle, anchor, position);
-        for (int component = 0; component < 3; ++component) {
-          impulse[component] *= charge_impulse;
-          impulse[component + 3] *= charge_impulse / data.light_speed;
-        }
-        nix::primitives::push_boris_nonrelativistic(velocity[0], velocity[1], velocity[2],
-                                                    impulse[0], impulse[1], impulse[2], impulse[3],
-                                                    impulse[4], impulse[5]);
+        float64 eb[num_field_components];
+        interpolate_field(field, particle_shape(*particle, position), eb);
+
+        nix::primitives::push_boris_nonrelativistic(
+            velocity[0], velocity[1], velocity[2], eb[0] * charge_impulse, eb[1] * charge_impulse,
+            eb[2] * charge_impulse, eb[3] * magnetic_impulse, eb[4] * magnetic_impulse,
+            eb[5] * magnetic_impulse);
         for (int component = 0; component < 3; ++component) {
           position[component] += 0.5 * time_step * velocity[component];
           particle->xu(ip, component)     = position[component];
