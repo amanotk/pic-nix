@@ -45,3 +45,7 @@ graphify-out/
 docs/**/*.html
 docs/**/_files
 docs/**/*_files
+
+# Local Python tooling (uv)
+.python-version
+python/uv.lock

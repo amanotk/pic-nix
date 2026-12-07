@@ -189,6 +189,7 @@ protected:
     std::string fn_json = this->format_filename("", ".json", data.curstep);
 
     this->make_sure_directory_exists(dirname + fn_data);
+    this->invalidate_json(dirname + fn_json);
     this->open_file(dirname + fn_data, &disp, "w");
 
     //
@@ -245,19 +246,14 @@ protected:
     //
     auto chunk_id_range = this->get_chunk_id_range(data);
 
+    json root;
     if (this->is_json_required() == true) {
-      json root;
-
       // meta data
       root["meta"] = make_metadata(diag_name, fn_data, data.curtime, data.curstep, chunk_id_range);
       // dataset
       root["dataset"] = dataset;
-
-      std::ofstream ofs(dirname + fn_json);
-      ofs << std::setw(2) << root;
-      ofs.flush();
-      ofs.close();
     }
+    this->commit_json(dirname + fn_json, root);
 
     MPI_Barrier(MPI_COMM_WORLD);
   }

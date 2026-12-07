@@ -4,6 +4,9 @@
 
 #include "nix.hpp"
 
+#include <fstream>
+#include <iomanip>
+
 NIX_NAMESPACE_BEGIN
 
 class Diag
@@ -124,6 +127,54 @@ public:
     return is_json_required_mpiio || is_json_required_posix;
   }
 
+  ///
+  /// The JSON file of a raw output step marks the step as complete: readers find steps by
+  /// their JSON files and ignore anything else. Call invalidate_json() on all ranks before
+  /// writing the data file and commit_json() on all ranks after closing it.
+  ///
+
+  /// remove the JSON file of a step about to be (re)written
+  void invalidate_json(std::string filename)
+  {
+    if (is_json_required() == true) {
+      std::error_code ec;
+      std::filesystem::remove(filename, ec);
+      std::filesystem::remove(filename + ".tmp", ec);
+    }
+
+    // no rank writes data while an old JSON file still describes it
+    MPI_Barrier(MPI_COMM_WORLD);
+  }
+
+  /// write the JSON file of a step once every rank has written its data
+  void commit_json(std::string filename, const json& root)
+  {
+    std::string tmpname = filename + ".tmp";
+    bool        written = false;
+
+    if (is_json_required() == true) {
+      std::ofstream ofs(tmpname);
+      ofs << std::setw(2) << root;
+      ofs.close();
+      written = ofs.good();
+    }
+
+    // every rank has closed its data file
+    MPI_Barrier(MPI_COMM_WORLD);
+
+    // a failure loses this step's JSON file only; it must not throw on one rank
+    if (is_json_required() == true) {
+      std::error_code ec;
+      if (written == true) {
+        std::filesystem::rename(tmpname, filename, ec);
+      }
+      if (written == false || ec) {
+        ERROR << fmt::format("Failed to write JSON file: {}", filename);
+        std::filesystem::remove(tmpname, ec);
+      }
+    }
+  }
+
   // check if the given step is the initial step
   virtual bool is_initial_step(int curstep, json& config)
   {
@@ -204,7 +255,8 @@ public:
       fs::path filepath(path);
       fs::path dirpath = filepath.parent_path();
 
-      if (fs::exists(dirpath) == true) {
+      // a file directly in the current directory (empty basedir) needs no directory
+      if (dirpath.empty() == true || fs::exists(dirpath) == true) {
         return true;
       }
 

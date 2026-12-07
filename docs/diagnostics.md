@@ -182,6 +182,18 @@ Each `<prefix>` directory contains BP5 dataset directories managed by ADIOS2.
 The PIC-NIX reader combines the numbered datasets into one logical time series  
 and hides steps abandoned by a restart (see [Restarts](#restarts)).  
 
+In `mpiio` and `posix` modes each output step is a `.data` file described by a  
+`.json` file of the same number. The `.json` file is written last: under a  
+temporary `.json.tmp` name, renamed once every rank has written its data, and  
+removed before a later run rewrites the step. In `mpiio` mode a step is  
+therefore complete when its `.json` file exists. In `posix` mode each node  
+writes its own `.json` file, so readers use only steps whose `.json` file  
+exists in every `nodeXXXXXX/` directory. Readers ignore `.json.tmp` files left  
+by an interrupted run.  
+
+A restart with fewer nodes in `posix` mode does not remove the files of the  
+unused `nodeXXXXXX/` directories; remove them before reading the output.  
+
 Every new run writes `<basedir>/profile.msgpack`. It contains the configuration,
 process count, chunk mapping, and metadata used by `picnix.Run` to discover the
 other outputs. Runtime logging defaults to `<basedir>/log.msgpack` and can be
