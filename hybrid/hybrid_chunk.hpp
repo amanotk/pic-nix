@@ -4,6 +4,10 @@
 
 #include "hybrid.hpp"
 
+#include "engine/field.hpp"
+#include "engine/fluid.hpp"
+#include "engine/phasespeed.hpp"
+
 #include "nix/array_types.hpp"
 #include "nix/chunk.hpp"
 #include "nix/xtensor/xtensor_particle.hpp"
@@ -165,6 +169,76 @@ public:
   void particle_boundary_end();
 
   bool particle_boundary_probe(bool wait = true);
+
+  void halo_pack(HaloTarget target);
+
+  void halo_begin(HaloTarget target);
+
+  void halo_end(HaloTarget target);
+
+  void halo_unpack(HaloTarget target);
+
+  static BoundaryMode get_halo_mode(HaloTarget target);
+
+  //
+  // Time integration kernels. They work on this chunk only; the application exchanges halos
+  // between them.
+  //
+
+  /// copy the accepted state (fluid, field_cell, field_staggered) to the work arrays
+  void copy_state_to_work();
+
+  /// copy the work arrays back to the accepted state
+  void commit_work_to_state();
+
+  /// maximum phase speeds at cell centers from the accepted state
+  void compute_phase_speed_cell(const engine::PhaseSpeedParameters& parameters);
+
+  /// maximum phase speeds at faces from the cell values (needs the phase_cell halo)
+  void compute_phase_speed_face();
+
+  /// MC2 fluid fluxes at faces and HLL electric fields at edges from the work state
+  void compute_mc2_flux(nix::float64 delt, const engine::FluidParameters& parameters);
+
+  /// constrained-transport update of the staggered magnetic field (needs the field_flux halo)
+  void advance_magnetic(nix::float64 delt, const engine::GridSpacing& spacing);
+
+  /// interpolate the staggered magnetic field to cell centers (needs its halo)
+  void magnetic_face_to_cell();
+
+  /// advance the fluid from the accepted state with the MC2 fluxes
+  void advance_fluid(nix::float64 delt, const engine::FluidParameters& parameters,
+                     const engine::GridSpacing& spacing, const engine::FluxSpacing& flux_spacing);
+
+  /// fluid and kinetic moments entering Ohm's law
+  void compute_ohm_moment(nix::float64 ion_charge_to_mass, nix::float64 electron_charge_to_mass);
+
+  /// source term of Ohm's law (needs the ohm_moment halo)
+  void compute_ohm_source(const engine::GridSpacing& spacing);
+
+  /// one pass of the electric field filter (needs the work_field_cell halo)
+  void filter_electric();
+
+  /// average the work state with the accepted state
+  void average_work_state();
+
+  /// push particles with the work electromagnetic field
+  void push_particle(nix::float64 delt);
+
+  /// restore particles to their positions and velocities before the push
+  void rollback_particle();
+
+  /// deposit kinetic moments
+  void deposit_moment();
+
+  /// add the periodic halo of the kinetic moments in place (single chunk on a single rank)
+  void append_periodic_moment();
+
+  /// one pass of the kinetic moment filter (needs the moment_kinetic halo)
+  void filter_moment();
+
+  /// kinetic charge and current densities from the moments
+  void compute_current();
 
   ParticleDisplacement get_max_particle_displacement() const;
 
