@@ -8,8 +8,10 @@
 #include "diag/history.hpp"
 #include "diag/hybrid_diag.hpp"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
@@ -133,15 +135,69 @@ void HybridApplication::restore_accepted_halos()
   exchange_halo({HaloFluid});
   exchange_halo({HaloFieldCell});
   exchange_halo({HaloFieldStaggered});
-  exchange_halo({HaloMoment});
+  if (num_species_ > 0) {
+    exchange_halo({HaloMoment});
+  }
 }
 
 void HybridApplication::setup_chunks()
 {
   base_type::setup_chunks();
   num_species_ = cfgparser->get_parameter().value("Ns", 0);
+  read_push_configuration();
   set_chunk_communicators();
   restore_accepted_halos();
+}
+
+void HybridApplication::read_push_configuration()
+{
+  auto parameter = cfgparser->get_parameter();
+
+  // integrator: kinetic ions need PCC2, the fluid-only (QNTF) model RK3
+  const std::string integrator = parameter.value("integrator", num_species_ > 0 ? "pcc2" : "rk3");
+  if (integrator == "pcc2") {
+    integrator_ = Integrator::Pcc2;
+  } else if (integrator == "rk3") {
+    integrator_ = Integrator::Rk3;
+  } else {
+    throw std::invalid_argument("Hybrid integrator must be \"pcc2\" or \"rk3\": " + integrator);
+  }
+  if (integrator_ == Integrator::Pcc2 && num_species_ == 0) {
+    throw std::invalid_argument("Hybrid integrator \"pcc2\" requires kinetic species (Ns > 0)");
+  }
+  if (integrator_ == Integrator::Rk3 && num_species_ > 0) {
+    throw std::invalid_argument("Hybrid integrator \"rk3\" requires no kinetic species (Ns = 0)");
+  }
+
+  // Ohm's law solver and CFL limit
+  ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
+  ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
+  cfl_limit_                 = parameter.value("cfl", 1.0);
+  if (ohm_config_.max_iterations <= 0) {
+    throw std::invalid_argument("Hybrid ohm_max_iterations must be positive");
+  }
+  if (!std::isfinite(ohm_config_.tolerance) || ohm_config_.tolerance <= 0) {
+    throw std::invalid_argument("Hybrid ohm_tolerance must be positive and finite");
+  }
+  if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
+    throw std::invalid_argument("Hybrid cfl must be positive and finite");
+  }
+
+  // the electron entropy is a constant of the run and must agree on all chunks
+  // entropy = {min(value), -max(value)} over all chunks
+  nix::float64 entropy[2] = {std::numeric_limits<nix::float64>::max(),
+                             std::numeric_limits<nix::float64>::max()};
+  for (const auto& chunk_ptr : chunkvec) {
+    const auto value = static_cast<const HybridChunk&>(*chunk_ptr).get_electron_entropy();
+    entropy[0]       = std::min(entropy[0], value);
+    entropy[1]       = std::min(entropy[1], -value);
+  }
+  MPI_Allreduce(MPI_IN_PLACE, entropy, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+  if (entropy[0] != -entropy[1] || !std::isfinite(entropy[0]) || entropy[0] < 0) {
+    throw std::invalid_argument("Hybrid electron entropy must be the same nonnegative finite "
+                                "value on all chunks");
+  }
+  electron_entropy_ = entropy[0];
 }
 
 bool HybridApplication::rebalance()
@@ -201,6 +257,10 @@ void HybridApplication::migrate_particles()
 
 void HybridApplication::update_kinetic_moments()
 {
+  if (num_species_ == 0) {
+    return;
+  }
+
   if (nprocess == 1 && chunkvec.size() == 1) {
     // legacy periodic accumulation for a single chunk
     auto& chunk = static_cast<HybridChunk&>(*chunkvec.front());
@@ -267,27 +327,21 @@ HybridApplication::PushParameters HybridApplication::make_push_parameters()
   const nix::float64 dely            = first_chunk.get_dely();
   const nix::float64 delz            = first_chunk.get_delz();
 
-  // Charge-to-mass ratios: legacy beam sets qmi=0 (ion fluid inactive) and
-  // qme = qe/me = -cc * mie / sqrt(4*pi).
+  // Charge-to-mass ratios in units where the ion cyclotron frequency is one for the unit
+  // magnetic field sqrt(4*pi): qmi = c / sqrt(4*pi) and qme = -mie * qmi. With kinetic ions the
+  // ion fluid is inactive (qmi = 0), as in the legacy beam.
   const nix::float64 mie = cfgparser->get_parameter().value("mie", 100.0);
+  const nix::float64 qmi = num_species_ > 0 ? 0.0 : light_speed / std::sqrt(nix::math::pi4);
   const nix::float64 qme = -light_speed * mie / std::sqrt(nix::math::pi4);
-
-  // TODO: the electron entropy is taken from the first cell of the first local chunk
-  const nix::float64 electron_entropy =
-      first_data.fluid(first_data.Lbz, first_data.Lby, first_data.Lbx,
-                       fluid_component::electron_pressure) /
-      std::pow(first_data.fluid(first_data.Lbz, first_data.Lby, first_data.Lbx,
-                                fluid_component::electron_density),
-               adiabatic_index);
 
   PushParameters param{
       cfgparser->get_delt(),
-      {light_speed, adiabatic_index, 0.0, qme, delx, dely, delz},
-      {light_speed, adiabatic_index, qme, 0.0, electron_entropy},
+      {light_speed, adiabatic_index, qmi, qme, delx, dely, delz},
+      {light_speed, adiabatic_index, qme, qmi, electron_entropy_},
       {delx, dely, delz},
       {delx, dely, delz},
       engine::compute_ssor2_coefficients(light_speed, delx, dely, delz),
-      {100, 1.0e-5},
+      ohm_config_,
   };
   return param;
 }
@@ -300,6 +354,21 @@ void HybridApplication::compute_phase_speed(const PushParameters& param)
   exchange_halo({HaloPhaseCell});
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_phase_speed_face();
+  }
+}
+
+void HybridApplication::check_courant_number(const PushParameters& param)
+{
+  nix::float64 courant = 0;
+  for (const auto& chunk_ptr : chunkvec) {
+    courant = std::max(
+        courant, static_cast<const HybridChunk&>(*chunk_ptr).get_max_courant_number(param.delt));
+  }
+  MPI_Allreduce(MPI_IN_PLACE, &courant, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+  if (!(courant <= cfl_limit_)) {
+    throw std::runtime_error(fmt::format("Hybrid time step {} violates the CFL condition at step "
+                                         "{}: Courant number {} exceeds cfl = {}",
+                                         param.delt, curstep, courant, cfl_limit_));
   }
 }
 
@@ -326,7 +395,8 @@ void HybridApplication::advance_field_fluid(const PushParameters& param)
   exchange_halo({HaloWorkFluid, HaloWorkFieldCell});
 }
 
-void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, std::ostream& log)
+void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, int filter_passes,
+                                  std::ostream& log)
 {
   // moments and source term
   for (auto& chunk_ptr : chunkvec) {
@@ -369,14 +439,17 @@ void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, 
   const auto          stats = solver.solve(context);
   log << "# Ohm stage " << stage_index << ": iterations=" << stats.iterations
       << " converged=" << (stats.converged ? "true" : "false") << "\n";
-  if (!stats.converged) {
-    throw std::runtime_error("Hybrid SSOR2 failed to converge at Ohm stage " +
-                             std::to_string(stage_index));
+  if (!stats.converged && thisrank == 0) {
+    // as in the legacy code, the last iterate is used
+    std::cerr << fmt::format("warning: Hybrid SSOR2 did not converge at step {} Ohm stage {}: "
+                             "iterations={}, error={}",
+                             curstep, stage_index, stats.iterations, stats.relative_residual)
+              << std::endl;
   }
 
-  // final E-field halo after the solve (width 2 per legacy), then two filter passes
+  // final E-field halo after the solve (width 2 per legacy), then the filter passes
   exchange_halo({HaloWorkFieldCell});
-  for (int pass = 0; pass < 2; ++pass) {
+  for (int pass = 0; pass < filter_passes; ++pass) {
     for (auto& chunk_ptr : chunkvec) {
       static_cast<HybridChunk&>(*chunk_ptr).filter_electric();
     }
@@ -418,7 +491,7 @@ void HybridApplication::push_pcc2(const PushParameters& param, std::ostream& log
   // predictor
   advance_field_fluid(param);
   pcc2_stage_completed(Stage::PredictorField);
-  solve_ohm(param, 1, log);
+  solve_ohm(param, 1, 2, log);
   pcc2_stage_completed(Stage::PredictorOhm);
   average_work_state();
   pcc2_stage_completed(Stage::PredictorAverage);
@@ -429,7 +502,7 @@ void HybridApplication::push_pcc2(const PushParameters& param, std::ostream& log
   pcc2_stage_completed(Stage::FirstCorrectorMoment);
   advance_field_fluid(param);
   pcc2_stage_completed(Stage::FirstCorrectorField);
-  solve_ohm(param, 2, log);
+  solve_ohm(param, 2, 2, log);
   pcc2_stage_completed(Stage::FirstCorrectorOhm);
   average_work_state();
   pcc2_stage_completed(Stage::FirstCorrectorAverage);
@@ -440,17 +513,55 @@ void HybridApplication::push_pcc2(const PushParameters& param, std::ostream& log
   pcc2_stage_completed(Stage::SecondCorrectorMoment);
   advance_field_fluid(param);
   pcc2_stage_completed(Stage::SecondCorrectorField);
-  solve_ohm(param, 3, log);
+  solve_ohm(param, 3, 2, log);
   pcc2_stage_completed(Stage::SecondCorrectorOhm);
 
   pcc2_stage_completed(Stage::Commit);
+}
+
+void HybridApplication::advance_field_fluid_rk3(const PushParameters&          param,
+                                                const engine::Rk3Coefficients& coefficients)
+{
+  // MC2 fluxes; edge electric values need two ghost cells for the Lb-1 CT update
+  for (auto& chunk_ptr : chunkvec) {
+    static_cast<HybridChunk&>(*chunk_ptr).compute_mc2_flux(param.delt, param.fluid);
+  }
+  exchange_halo({HaloFieldFlux});
+
+  // magnetic field
+  for (auto& chunk_ptr : chunkvec) {
+    static_cast<HybridChunk&>(*chunk_ptr)
+        .advance_magnetic_rk3(param.delt, param.grid_spacing, coefficients);
+  }
+  exchange_halo({HaloWorkFieldStaggered});
+
+  // fluid: the conservative update uses the cell field of the stage, before the new magnetic
+  // field is interpolated to the cells
+  for (auto& chunk_ptr : chunkvec) {
+    auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
+    chunk.advance_conserved_rk3(param.delt, coefficients, param.fluid, param.flux_spacing);
+    chunk.magnetic_face_to_cell();
+    chunk.recover_primitive(param.fluid, param.grid_spacing);
+  }
+  exchange_halo({HaloWorkFluid, HaloWorkFieldCell});
+}
+
+void HybridApplication::push_rk3(const PushParameters& param, std::ostream& log)
+{
+  // legacy RK3::push: each stage solves Ohm's law (no filter) for the state of the stage
+  for (int stage = 0; stage < static_cast<int>(engine::tvd_rk3_stages.size()); ++stage) {
+    solve_ohm(param, stage + 1, 0, log);
+    advance_field_fluid_rk3(param, engine::tvd_rk3_stages[stage]);
+  }
 }
 
 void HybridApplication::push()
 {
   try {
     PushParameters param = make_push_parameters();
-    require_kinetic_particles();
+    if (integrator_ == Integrator::Pcc2) {
+      require_kinetic_particles();
+    }
 
     std::ostringstream ssor_log;
 
@@ -462,8 +573,16 @@ void HybridApplication::push()
     // reused by all stages
     update_kinetic_moments();
     compute_phase_speed(param);
+    check_courant_number(param);
 
-    push_pcc2(param, ssor_log);
+    switch (integrator_) {
+    case Integrator::Pcc2:
+      push_pcc2(param, ssor_log);
+      break;
+    case Integrator::Rk3:
+      push_rk3(param, ssor_log);
+      break;
+    }
 
     for (auto& chunk_ptr : chunkvec) {
       static_cast<HybridChunk&>(*chunk_ptr).commit_work_to_state();

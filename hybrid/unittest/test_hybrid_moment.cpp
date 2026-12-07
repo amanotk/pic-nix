@@ -159,10 +159,10 @@ TEST_CASE("binomial moment filter has the legacy one- and two-pass impulse respo
   const int ix                          = data.Lbx + 2;
   data.moment_kinetic(iz, iy, ix, 0, 0) = 1;
 
-  hybrid::engine::filter_moments_once(data);
+  hybrid::engine::filter_moments_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.moment_kinetic(iz, iy, ix, 0, 0) == 0.125);
   REQUIRE(data.moment_kinetic(iz, iy, ix + 1, 0, 0) == 0.0625);
-  hybrid::engine::filter_moments_once(data);
+  hybrid::engine::filter_moments_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.moment_kinetic(iz, iy, ix, 0, 0) ==
           Catch::Approx(0.375 * 0.375 * 0.375).margin(1.0e-15));
 }
@@ -175,7 +175,7 @@ TEST_CASE("binomial filter collapses inactive dimensions")
   const int ix                                      = data.Lbx + 2;
   data.moment_kinetic(data.Lbz, data.Lby, ix, 0, 0) = 1;
 
-  hybrid::engine::filter_moments_once(data);
+  hybrid::engine::filter_moments_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.moment_kinetic(data.Lbz, data.Lby, ix, 0, 0) == 0.5);
   REQUIRE(data.moment_kinetic(data.Lbz, data.Lby, ix + 1, 0, 0) == 0.25);
 }
@@ -193,10 +193,10 @@ TEST_CASE("electric filter has the legacy two-pass response and preserves magnet
            hybrid::field_component::magnetic_x)
       .fill(7);
 
-  hybrid::engine::filter_electric_once(data);
+  hybrid::engine::filter_electric_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.work_field_cell(iz, iy, ix, hybrid::field_component::electric_x) == 0.125);
   REQUIRE(data.work_field_cell(iz, iy, ix + 1, hybrid::field_component::electric_x) == 0.0625);
-  hybrid::engine::filter_electric_once(data);
+  hybrid::engine::filter_electric_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.work_field_cell(iz, iy, ix, hybrid::field_component::electric_x) ==
           Catch::Approx(0.375 * 0.375 * 0.375).margin(1.0e-15));
   REQUIRE(xt::all(xt::equal(xt::view(data.work_field_cell, xt::all(), xt::all(), xt::all(),

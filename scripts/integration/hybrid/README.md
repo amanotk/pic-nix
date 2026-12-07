@@ -51,3 +51,32 @@ Important Hybrid acceptance checks include:
 - `test_hybrid_beam_rebalance_restart_np2_*` proves a forced chunk ownership change, compares fixed versus rebalanced output, and verifies restart after migration.  
 
 The current faithful backend is the legacy SSOR2 Ohm solver. The optional elliptic/PETSc backend is intentionally deferred and must preserve the same discrete Ohm system when implemented.  
+
+## Circular Wave (Quasi-Neutral Two-Fluid Model)  
+
+`circular_compare.py` compares the `hybrid/example/circular` output with a legacy Hybrid3D `fluid/circular` run, output by output.  
+It needs NumPy, h5py, and msgpack.  
+
+The legacy driver never initializes the electron entropy, so its electron pressure is undefined.  
+Before building `fluid/circular`, set the entropy from the initial state in `Circular::init()`, just before `int_c2f<2>(ebc, ebh)`:  
+
+```cpp
+entropy = ufp(Lbz,Lby,Lbx,4) / std::pow(ufp(Lbz,Lby,Lbx,0), gam);
+```
+
+Run both codes with one MPI rank, the port with a single chunk:  
+
+```bash
+# legacy, with fluid/circular.cfg (writes circular.h5)
+mpiexec -n 1 /path/to/hybrid3d-build/fluid/circular -c circular.cfg
+
+# port, with Cx = Cy = 1 in a copy of hybrid/example/circular/config.toml
+mpiexec -n 1 <build>/hybrid/example/circular/main.out -c config.toml -t 6.65
+
+python3 -I scripts/integration/hybrid/circular_compare.py \
+  --legacy circular.h5 --port data --stride 4 --rtol 1e-9
+```
+
+The legacy run writes 50 outputs of 4 steps each; `--stride` is the number of port steps per legacy output.  
+The maximum relative difference stays near $10^{-11}$ over the five wave periods.  
+

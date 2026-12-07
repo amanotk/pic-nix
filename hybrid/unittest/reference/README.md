@@ -1,12 +1,13 @@
 # Hybrid regression reference
 
 This directory holds the field diagnostic output that the `test_hybrid_*_regression_*` tests compare against.  
-Each subdirectory is step 20 of a beam run (`<step>.json` plus its raw `<step>.data`):
+Each subdirectory is step 20 of a run (`<step>.json` plus its raw `<step>.data`):
 
 | Directory | Configuration |
 |---|---|
 | `beam/` | `hybrid/example/beam/config.toml` |
 | `beam_np4/` | `hybrid/example/beam/config_np4.toml` |
+| `circular/` | `hybrid/example/circular/config_test.toml` |
 
 The tests compare every dataset with `hybrid_compare_field`.  
 Each element must satisfy $`|a - b| \le r_{tol} \max |a|`$, where the maximum runs over the dataset and $`r_{tol}`$ is `HYBRID_REFERENCE_RTOL` (`1.0e-12`) in `hybrid/unittest/CMakeLists.txt`.  
@@ -39,3 +40,6 @@ command cp -f data/field/00000020.json data/field/00000020.data <src>/hybrid/uni
 
 Repeat with `config_np4.toml` for `beam_np4/`.  
 Diagnostics run before each push, so `-t 0.205` writes steps 0 to 20.
+
+For `circular/`, run `<build>/hybrid/example/circular/main.out -c <src>/hybrid/example/circular/config_test.toml -t 0.68` and copy the same two files.  
+The circular example has no random initialization, so its reference does not depend on the standard library.

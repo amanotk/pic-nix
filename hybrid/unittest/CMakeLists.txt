@@ -452,3 +452,60 @@ if(TARGET hybrid_beam)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np4 4 ${beam_np4_config} beam_np4)
 endif()
+
+#
+# --- Quasi-neutral two-fluid model (circular example, RK3) ---
+#
+# The runs write steps 0 to 20 every 4 steps; the restart saves after step 10.
+#
+if(TARGET hybrid_circular)
+  set(circular_config ${CMAKE_CURRENT_LIST_DIR}/../example/circular/config_test.toml)
+  set(circular_tmax 0.68)
+
+  # run <name> on <nproc> ranks in <rundir> after <depends> with the extra arguments ARGN
+  function(add_hybrid_circular_run name nproc rundir depends)
+    add_test(
+      NAME ${name}
+      COMMAND
+        ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_circular> -c ${circular_config} ${ARGN}
+    )
+    set_tests_properties(${name}
+      PROPERTIES
+        DEPENDS "${depends}"
+        LABELS MPI
+        PROCESSORS ${nproc}
+        TIMEOUT 120
+        WORKING_DIRECTORY ${rundir}
+    )
+  endfunction()
+
+  foreach(nproc IN ITEMS 1 2 4)
+    set(name test_hybrid_circular_run_np${nproc})
+    set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+    add_hybrid_circular_run(${name} ${nproc} ${tmpdir} ${name}_prepare -t ${circular_tmax})
+  endforeach()
+
+  set(restart test_hybrid_circular_restart_np2)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${restart})
+  add_test(NAME ${restart}_prepare
+    COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -DSUBDIRS=save,resume -P ${HYBRID_RESET_DIR})
+  add_hybrid_circular_run(${restart}_save 2 ${tmpdir}/save ${restart}_prepare
+    -t 0.34 --save ${tmpdir}/checkpoint)
+  add_hybrid_circular_run(${restart}_resume 2 ${tmpdir}/resume ${restart}_save
+    -t ${circular_tmax} --load ${tmpdir}/checkpoint)
+
+  set(bindir ${CMAKE_CURRENT_BINARY_DIR})
+  set(run_np1 test_hybrid_circular_run_np1)
+  foreach(nproc IN ITEMS 2 4)
+    set(run test_hybrid_circular_run_np${nproc})
+    add_hybrid_compare_test(test_hybrid_circular_compare_decomposition_np${nproc}
+      ${bindir}/${run_np1}/data/field ${bindir}/${run}/data/field 20 "${run_np1};${run}")
+  endforeach()
+  add_hybrid_compare_test(${restart}_compare
+    ${bindir}/test_hybrid_circular_run_np2/data/field ${tmpdir}/resume/data/field 20
+    "test_hybrid_circular_run_np2;${restart}_resume")
+  add_hybrid_compare_test(test_hybrid_circular_regression_np1
+    ${HYBRID_REFERENCE_DIR}/circular ${bindir}/${run_np1}/data/field 20 ${run_np1}
+    ${HYBRID_REFERENCE_RTOL})
+endif()

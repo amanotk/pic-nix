@@ -9,6 +9,7 @@
 #include "engine/ohm_solver.hpp"
 #include "engine/pcc2.hpp"
 #include "engine/phasespeed.hpp"
+#include "engine/rk3.hpp"
 #include "engine/ssor2.hpp"
 #include "nix/application.hpp"
 #include "nix/chunk.hpp"
@@ -41,6 +42,12 @@ public:
   int get_num_species() const;
 
 protected:
+  /// time integration scheme
+  enum class Integrator {
+    Pcc2, ///< predictor-corrector-corrector for kinetic ions (hybrid)
+    Rk3,  ///< TVD third-order Runge-Kutta for fluid ions (quasi-neutral two-fluid)
+  };
+
   /// parameters of a time step, shared by all chunks
   struct PushParameters {
     nix::float64                  delt;
@@ -52,9 +59,13 @@ protected:
     engine::Ssor2Config           ssor2_config;
   };
 
-  MpiCommVec mpicommvec;
-  bool       communicators_initialized = false;
-  int        num_species_              = 0;
+  MpiCommVec          mpicommvec;
+  bool                communicators_initialized = false;
+  int                 num_species_              = 0;
+  Integrator          integrator_               = Integrator::Pcc2;
+  engine::Ssor2Config ohm_config_               = {100, 1.0e-5};
+  nix::float64        cfl_limit_                = 1.0;
+  nix::float64        electron_entropy_         = 0;
 
   void initialize(int argc, char** argv) override;
 
@@ -67,6 +78,9 @@ protected:
   bool rebalance() override;
 
   void set_chunk_communicators();
+
+  /// read the time integration parameters and check them against the chunks
+  void read_push_configuration();
 
   void restore_accepted_halos();
 
@@ -88,11 +102,15 @@ protected:
   /// maximum phase speeds at cells and faces from the accepted state
   void compute_phase_speed(const PushParameters& param);
 
+  /// abort if the time step exceeds the CFL limit of the phase speeds
+  void check_courant_number(const PushParameters& param);
+
   /// advance the magnetic field and the fluid from the accepted to the work state
   void advance_field_fluid(const PushParameters& param);
 
-  /// solve Ohm's law for the electric field of the work state
-  void solve_ohm(const PushParameters& param, int stage_index, std::ostream& log);
+  /// solve Ohm's law for the electric field of the work state, then filter it
+  void solve_ohm(const PushParameters& param, int stage_index, int filter_passes,
+                 std::ostream& log);
 
   /// average the work state with the accepted state
   void average_work_state();
@@ -102,6 +120,13 @@ protected:
 
   /// second-order predictor-corrector-corrector step (Kunz et al., J. Comput. Phys., 2014)
   void push_pcc2(const PushParameters& param, std::ostream& log);
+
+  /// one RK3 stage of the magnetic field and the fluid in the work state
+  void advance_field_fluid_rk3(const PushParameters&          param,
+                               const engine::Rk3Coefficients& coefficients);
+
+  /// third-order TVD Runge-Kutta step for the quasi-neutral two-fluid model
+  void push_rk3(const PushParameters& param, std::ostream& log);
 
   void push() override;
 };

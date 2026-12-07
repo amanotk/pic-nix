@@ -108,9 +108,9 @@ public:
     }
 
     //
-    // kinetic moment
+    // kinetic moment (none for the fluid-only model)
     //
-    {
+    if (Ns > 0) {
       auto   packer = MomentPacker();
       size_t disp0  = disp;
       size_t esize  = static_cast<size_t>(nz) * ny * nx * Ns * ncM * sizeof(nix::float64);
