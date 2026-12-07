@@ -31,6 +31,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # the stack prefers the system python3; the runner's may be too new for
+      # binary wheels of picnix's dependencies (e.g. h5py)
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install MPI
         run: |
           brew install open-mpi
