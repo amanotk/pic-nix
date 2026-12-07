@@ -249,7 +249,7 @@ protected:
       json root;
 
       // meta data
-      root["meta"] = make_metadata(fn_data, data.curtime, data.curstep, chunk_id_range);
+      root["meta"] = make_metadata(diag_name, fn_data, data.curtime, data.curstep, chunk_id_range);
       // dataset
       root["dataset"] = dataset;
 

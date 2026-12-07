@@ -409,12 +409,56 @@ def selected_dataset_names(dataset):
     return sorted(dataset)
 
 
-def detect_kind(prefix, dataset_names):
+# converter kind for each diagnostic name recorded in raw JSON metadata
+DIAGNOSTIC_KINDS = {
+    "particle": "particle",
+    "tracker": "tracker",
+    "tracer": "tracker",
+}
+
+
+def detect_kind(prefix, dataset_names, meta=None):
+    # files written by newer versions record the diagnostic that wrote them
+    diagnostic = (meta or {}).get("diagnostic")
+    if diagnostic is not None:
+        return DIAGNOSTIC_KINDS.get(diagnostic, "field")
+
+    # guess from the prefix and dataset names for older files
     if "tracker" in prefix or "tracer" in prefix:
         return "tracker"
     if "particle" in prefix or all(name.startswith("up") for name in dataset_names):
         return "particle"
     return "field"
+
+
+def prefix_metadata(input_dir, prefix, iomode, nodes):
+    """Return the metadata of the newest step of a prefix.
+
+    The newest step is written by the newest binary, so its ``diagnostic`` also
+    applies to older steps of a restarted run that predate the key.
+    """
+    stem = discover_steps(input_dir, prefix, iomode, nodes, None, None)[-1]
+    if iomode == "posix":
+        json_path = posix_json_path(nodes[0], prefix, stem)
+    else:
+        json_path = mpiio_json_path(input_dir, prefix, stem)
+    return load_json(json_path)["meta"]
+
+
+def kind_metadata(meta, prefix_meta):
+    """Prefer a step's own ``diagnostic`` and fall back to the prefix's."""
+    if meta.get("diagnostic") is not None or prefix_meta is None:
+        return meta
+    return prefix_meta
+
+
+def check_consistent_kinds(prefix, step_infos):
+    kinds = {info.get("kind") for info in step_infos} - {None, "unknown"}
+    if len(kinds) > 1:
+        raise ValueError(
+            f"steps of prefix {prefix} were converted as different kinds "
+            f"({', '.join(sorted(kinds))}); rerun with --overwrite"
+        )
 
 
 def direct_dtype_for_kind(args, kind, source_dtype):
@@ -874,7 +918,7 @@ def read_existing_step_info(path, stem):
         }
 
 
-def write_step_file(args, stem, iomode, nodes):
+def write_step_file(args, stem, iomode, nodes, prefix_meta=None):
     max_buffer_bytes = max(1, int(args.max_buffer_mib * 1024 * 1024))
     output_path = args.output_dir / args.prefix / f"{stem}.h5"
     tmp_path = args.output_dir / args.prefix / f"{stem}.h5.tmp"
@@ -914,7 +958,7 @@ def write_step_file(args, stem, iomode, nodes):
         }
     add_timing(timing, "metadata", time.perf_counter() - t0)
 
-    kind = detect_kind(args.prefix, names)
+    kind = detect_kind(args.prefix, names, kind_metadata(first_meta, prefix_meta))
     if kind == "particle":
         id_dtype = dtype_choice(args.particle_id_dtype)
         bbox_indices = {}
@@ -1005,6 +1049,9 @@ def create_prefix_vds(args, step_infos):
         h5fp.attrs["picnix_hdf5_layout"] = "prefix-vds-v1"
         h5fp.attrs["prefix"] = args.prefix
         root = h5fp.create_group(args.prefix)
+        kinds = {info.get("kind") for info in step_infos} - {None, "unknown"}
+        if len(kinds) == 1:
+            root.attrs["kind"] = kinds.pop()
         root.create_dataset(
             "step", data=np.array([item["step"] for item in step_infos], dtype=np.int64)
         )
@@ -1193,19 +1240,21 @@ def fingerprint_fast(args, prefixes, manifest=None):
     }
 
 
-def expected_output_datasets(args, prefix, stem, iomode, nodes):
+def expected_output_datasets(args, prefix, stem, iomode, nodes, prefix_meta=None):
     if iomode == "posix":
         entries, names = collect_posix_metadata(nodes, prefix, stem)
+        meta = entries[0]["meta"]
         shape_dtype = {
             name: dataset_shape_dtype_from_posix(entries, name) for name in names
         }
     else:
         entry, names = collect_mpiio_metadata(args.input_dir, prefix, stem)
+        meta = entry["meta"]
         shape_dtype = {
             name: dataset_shape_dtype_from_mpiio(entry, name) for name in names
         }
 
-    kind = detect_kind(prefix, names)
+    kind = detect_kind(prefix, names, kind_metadata(meta, prefix_meta))
     if kind == "particle":
         id_dtype = dtype_choice(args.particle_id_dtype)
         datasets = {}
@@ -1325,6 +1374,7 @@ def verify_prefix(args, prefix):
     steps = discover_steps(
         args.input_dir, prefix, iomode, nodes, selected_steps, args.step_limit
     )
+    prefix_meta = prefix_metadata(args.input_dir, prefix, iomode, nodes)
     vds_path = args.output_dir / f"{prefix}.vds.h5"
     if not vds_path.exists():
         raise FileNotFoundError(f"VDS file not found: {vds_path}")
@@ -1346,7 +1396,7 @@ def verify_prefix(args, prefix):
                 raise FileNotFoundError(f"step file not found: {step_path}")
             if args.verify_level == "full" or stem in sample_set:
                 kind, expected, shape_dtype = expected_output_datasets(
-                    args, prefix, stem, iomode, nodes
+                    args, prefix, stem, iomode, nodes, prefix_meta
                 )
             else:
                 kind = None
@@ -1532,11 +1582,17 @@ def convert_prefix(args, prefix, comm):
         args.input_dir, prefix, iomode, nodes, selected_steps, args.step_limit
     )
 
+    prefix_meta = prefix_metadata(args.input_dir, prefix, iomode, nodes)
+
     prepare_output(args, comm)
     local_steps = steps[rank::size]
-    local_infos = [write_step_file(args, stem, iomode, nodes) for stem in local_steps]
+    local_infos = [
+        write_step_file(args, stem, iomode, nodes, prefix_meta) for stem in local_steps
+    ]
     gathered = comm.allgather(local_infos)
     step_infos = [item for sublist in gathered for item in sublist]
+    # every rank raises together rather than leaving the others at a barrier
+    check_consistent_kinds(prefix, step_infos)
     comm.barrier()
 
     vds_path = None
@@ -1956,11 +2012,16 @@ def discover_bbox_prefixes(hdf5_dir):
             if h5fp.attrs.get("prefix") != prefix or prefix not in h5fp:
                 continue
             root = h5fp[prefix]
+            if "kind" in root.attrs:
+                if root.attrs["kind"] == "particle":
+                    prefixes.append(prefix)
+                continue
+            # older VDS files: only particle conversion splits off <name>_id
             for item in root.values():
                 if not isinstance(item, h5py.Group):
                     continue
                 names = [name for name in item if not name.endswith("_id")]
-                if names and detect_kind(prefix, names) == "particle":
+                if names and all(f"{name}_id" in item for name in names):
                     prefixes.append(prefix)
                 break
     return prefixes
