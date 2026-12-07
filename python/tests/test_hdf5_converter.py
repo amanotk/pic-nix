@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from picnix import hdf5_converter
+from picnix.diag_storage import JsonDiagStorage
 
 
 def write_json(path, obj):
@@ -714,3 +715,30 @@ def test_remove_original_preserves_unreferenced_data(tmp_path, monkeypatch):
     assert not (input_dir / "node000000" / "field" / "00000000.json").exists()
     assert not (input_dir / "node000000" / "field" / "00000000.data").exists()
     assert stale_path.read_bytes() == b"not referenced by json metadata"
+
+
+def make_interrupted_posix_step(tmp_path):
+    # step 1 was interrupted after node 0 committed its JSON file but before node 1 did
+    input_dir = make_posix_fixture(tmp_path)
+    add_field_step(input_dir, "00000001")
+    (input_dir / "node000001" / "field" / "00000001.json").unlink()
+    return input_dir
+
+
+def test_posix_conversion_skips_steps_missing_on_a_node(tmp_path, monkeypatch):
+    input_dir = make_interrupted_posix_step(tmp_path)
+
+    run_converter(monkeypatch, "--input-dir", input_dir, "--prefix", "field")
+
+    with h5py.File(input_dir / "hdf5" / "field.vds.h5", "r") as h5fp:
+        assert h5fp["field/step"][...].tolist() == [0]
+
+
+def test_posix_json_storage_skips_steps_missing_on_a_node(tmp_path):
+    input_dir = make_interrupted_posix_step(tmp_path)
+
+    storage = JsonDiagStorage("field", "field", input_dir, "posix")
+    storage.setup()
+
+    assert storage.get_step().tolist() == [0]
+    assert storage.file.shape == (2, 1)

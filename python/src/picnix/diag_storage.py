@@ -86,6 +86,13 @@ class JsonDiagStorage(DiagStorage):
         if self.iomode == "posix":
             nodes = self.get_matching_nodes()
             files = [self.get_matching_jsons(node / self.prefix) for node in nodes]
+            # a step is complete only when every node has written its JSON file
+            names = [{Path(name).name for name in node_files} for node_files in files]
+            common = set.intersection(*names) if names else set()
+            files = [
+                [name for name in node_files if Path(name).name in common]
+                for node_files in files
+            ]
             return np.array(files)
         raise ValueError(f"unsupported iomode: {self.iomode}")
 

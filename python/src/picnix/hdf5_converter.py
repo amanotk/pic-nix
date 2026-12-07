@@ -269,18 +269,19 @@ def discover_nodes(input_dir):
     return nodes
 
 
-def discover_steps(input_dir, prefix, iomode, nodes, selected, limit):
-    if iomode == "posix":
-        dirname = nodes[0] / prefix
-    else:
-        dirname = input_dir / prefix
-
+def list_step_stems(dirname):
     if not dirname.is_dir():
         raise FileNotFoundError(f"diagnostic directory not found: {dirname}")
+    return {path.stem for path in dirname.iterdir() if JSON_RE.match(path.name)}
 
-    discovered = sorted(
-        path.stem for path in dirname.iterdir() if JSON_RE.match(path.name)
-    )
+
+def discover_steps(input_dir, prefix, iomode, nodes, selected, limit):
+    if iomode == "posix":
+        # a step is complete only when every node has written its JSON file
+        stems = [list_step_stems(node / prefix) for node in nodes]
+        discovered = sorted(set.intersection(*stems))
+    else:
+        discovered = sorted(list_step_stems(input_dir / prefix))
     if selected is not None:
         available = set(discovered)
         missing = [stem for stem in selected if stem not in available]

@@ -955,6 +955,78 @@ TEST_CASE("restarted runs append to history, resource, and log streams", "[np=1]
   }
 }
 
+TEST_CASE("runs without basedir write to the current directory", "[np=1][np=8]")
+{
+  int nprocess = get_mpi_size();
+  int rank     = get_mpi_rank();
+
+  if (nprocess != 1 && nprocess != 8) {
+    SUCCEED("Skipping test: only np=1 or np=8 are supported.");
+    return;
+  }
+
+  namespace fs = std::filesystem;
+
+  const auto diagnostics = std::string("\n[[diagnostic]]\n  name = 'history'\n"
+                                       "  begin = 0\n  interval = 1\n");
+
+  const GridConfig grid_config = GridConfig{8, 8, 8, 2, 2, 2};
+  const char*      tmpdir_env  = std::getenv("PICNIX_TMPDIR");
+  const fs::path   workdir = fs::absolute(tmpdir_env != nullptr ? tmpdir_env : ".") / "nobasedir";
+  const fs::path   cwd     = fs::current_path();
+
+  // the default configuration leaves application.basedir unset
+  auto config_path =
+      fs::absolute(write_config_for_grid(grid_config, rank, false, "auto", diagnostics));
+
+  if (rank == 0) {
+    fs::remove_all(workdir);
+    fs::create_directories(workdir);
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  int status = -1;
+  {
+    // PicApplication prepends PICNIX_TMPDIR to basedir, so run without it; the guard restores
+    // the environment and working directory even if the run throws
+    struct Guard {
+      fs::path    cwd;
+      bool        has_tmpdir;
+      std::string tmpdir;
+      ~Guard()
+      {
+        fs::current_path(cwd);
+        if (has_tmpdir == true) {
+          setenv("PICNIX_TMPDIR", tmpdir.c_str(), 1);
+        }
+      }
+    } guard{cwd, tmpdir_env != nullptr, tmpdir_env != nullptr ? tmpdir_env : ""};
+
+    unsetenv("PICNIX_TMPDIR");
+    fs::current_path(workdir);
+    status = run_test_application(config_path, {}, 2);
+  }
+
+  bool has_history = false;
+  bool has_profile = false;
+  if (rank == 0) {
+    has_history = fs::exists(workdir / "history.txt");
+    has_profile = fs::exists(workdir / "profile.msgpack");
+  }
+
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (rank == 0) {
+    fs::remove_all(workdir);
+  }
+  cleanup_config_and_tmpdir(config_path, rank);
+
+  CHECK(status == 0);
+  if (rank == 0) {
+    CHECK(has_history);
+    CHECK(has_profile);
+  }
+}
+
 TEST_CASE("raw JSON metadata records the diagnostic that wrote it", "[np=1][np=8]")
 {
   int nprocess = get_mpi_size();
@@ -991,6 +1063,7 @@ TEST_CASE("raw JSON metadata records the diagnostic that wrote it", "[np=1][np=8
   REQUIRE(run_test_application(config_path, {}, 1) == 0);
 
   std::map<std::string, std::string> recorded;
+  int                                tmp_files = 0;
   if (rank == 0) {
     for (const auto& [name, prefix] : prefixes) {
       std::ifstream ifs(basedir / prefix / fmt::format("{}.json", nix::format_step(0)));
@@ -999,6 +1072,12 @@ TEST_CASE("raw JSON metadata records the diagnostic that wrote it", "[np=1][np=8
       }
       json root        = json::parse(ifs);
       recorded[prefix] = root["meta"].value("diagnostic", std::string{});
+    }
+    // every JSON file was committed under its final name
+    for (const auto& entry : fs::recursive_directory_iterator(basedir)) {
+      if (entry.path().extension() == ".tmp") {
+        tmp_files++;
+      }
     }
   }
 
@@ -1012,6 +1091,7 @@ TEST_CASE("raw JSON metadata records the diagnostic that wrote it", "[np=1][np=8
     for (const auto& [name, prefix] : prefixes) {
       CHECK(recorded[prefix] == name);
     }
+    CHECK(tmp_files == 0);
   }
 }
 
