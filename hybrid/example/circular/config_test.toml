@@ -1,0 +1,41 @@
+# Small circularly polarized wave problem for the CTest suite (see config.toml)
+#
+# The coarse grid keeps the regression reference small; the tight Ohm tolerance makes the
+# result insensitive to round-off in the iteration count.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[parameter]
+  Nx = 16
+  Ny = 8
+  Nz = 1
+  Cx = 2
+  Cy = 2
+  Cz = 1
+  Ns = 0
+  integrator = 'rk3'
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.03324820682908495
+  delh = 0.39269908169872414
+  cfl = 0.5
+  ohm_max_iterations = 1000
+  ohm_tolerance = 1.0e-10
+  mie = 25.0
+  bp = 0.1
+  beta = 0.1

@@ -452,3 +452,72 @@ if(TARGET hybrid_beam)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np4 4 ${beam_np4_config} beam_np4)
 endif()
+
+#
+# --- Quasi-neutral two-fluid model (RK3 examples) ---
+#
+# Each example runs steps 0 to 20 with outputs every 4 steps on 1, 2 and 4 ranks; the restart
+# saves midway at <tsave> and resumes to <tmax>. The runs are compared across the
+# decompositions, with the restart, and with the reference in reference/<example>.
+#
+function(add_hybrid_fluid_example_tests example tmax tsave)
+  set(target hybrid_${example})
+  set(config ${CMAKE_CURRENT_LIST_DIR}/../example/${example}/config_test.toml)
+  set(prefix test_hybrid_${example})
+  set(bindir ${CMAKE_CURRENT_BINARY_DIR})
+
+  # run <name> on <nproc> ranks in <rundir> after <depends> with the extra arguments ARGN
+  function(add_hybrid_fluid_run name nproc rundir depends)
+    add_test(
+      NAME ${name}
+      COMMAND ${MPIEXEC} -n ${nproc} $<TARGET_FILE:${target}> -c ${config} ${ARGN}
+    )
+    set_tests_properties(${name}
+      PROPERTIES
+        DEPENDS "${depends}"
+        LABELS MPI
+        PROCESSORS ${nproc}
+        TIMEOUT 120
+        WORKING_DIRECTORY ${rundir}
+    )
+  endfunction()
+
+  foreach(nproc IN ITEMS 1 2 4)
+    set(name ${prefix}_run_np${nproc})
+    set(tmpdir ${bindir}/${name})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+    add_hybrid_fluid_run(${name} ${nproc} ${tmpdir} ${name}_prepare -t ${tmax})
+  endforeach()
+
+  set(restart ${prefix}_restart_np2)
+  set(tmpdir ${bindir}/${restart})
+  add_test(NAME ${restart}_prepare
+    COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -DSUBDIRS=save,resume -P ${HYBRID_RESET_DIR})
+  add_hybrid_fluid_run(${restart}_save 2 ${tmpdir}/save ${restart}_prepare
+    -t ${tsave} --save ${tmpdir}/checkpoint)
+  add_hybrid_fluid_run(${restart}_resume 2 ${tmpdir}/resume ${restart}_save
+    -t ${tmax} --load ${tmpdir}/checkpoint)
+
+  set(run_np1 ${prefix}_run_np1)
+  foreach(nproc IN ITEMS 2 4)
+    set(run ${prefix}_run_np${nproc})
+    add_hybrid_compare_test(${prefix}_compare_decomposition_np${nproc}
+      ${bindir}/${run_np1}/data/field ${bindir}/${run}/data/field 20 "${run_np1};${run}")
+  endforeach()
+  add_hybrid_compare_test(${restart}_compare
+    ${bindir}/${prefix}_run_np2/data/field ${tmpdir}/resume/data/field 20
+    "${prefix}_run_np2;${restart}_resume")
+  add_hybrid_compare_test(${prefix}_regression_np1
+    ${HYBRID_REFERENCE_DIR}/${example} ${bindir}/${run_np1}/data/field 20 ${run_np1}
+    ${HYBRID_REFERENCE_RTOL})
+endfunction()
+
+if(TARGET hybrid_circular)
+  # time step 0.03324820682908495
+  add_hybrid_fluid_example_tests(circular 0.68 0.34)
+endif()
+
+if(TARGET hybrid_riemann1d)
+  # time step 9.765625e-4
+  add_hybrid_fluid_example_tests(riemann1d 0.0196 0.0098)
+endif()

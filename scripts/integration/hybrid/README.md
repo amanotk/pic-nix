@@ -51,3 +51,61 @@ Important Hybrid acceptance checks include:
 - `test_hybrid_beam_rebalance_restart_np2_*` proves a forced chunk ownership change, compares fixed versus rebalanced output, and verifies restart after migration.  
 
 The current faithful backend is the legacy SSOR2 Ohm solver. The optional elliptic/PETSc backend is intentionally deferred and must preserve the same discrete Ohm system when implemented.  
+
+## Quasi-Neutral Two-Fluid Examples  
+
+`fluid_compare.py` compares the output of a `hybrid/example` quasi-neutral two-fluid example with the corresponding legacy Hybrid3D `fluid/*` run, output by output.  
+It needs NumPy, h5py, and msgpack.  
+Legacy output `k * legacy_stride` is compared with port step `k * stride`.  
+Differences are relative to the maximum of the legacy array, or absolute where the legacy array is zero (such as the initial electric field).  
+
+The legacy fluid drivers never initialize the electron entropy, so their electron pressure is undefined.  
+Patch the driver before building it, as described for each example below.  
+Run both codes with one MPI rank; the port gives the same result with any chunk decomposition only to within the Ohm solver tolerance, so use a single chunk for the tightest comparison.  
+
+### Circular Wave  
+
+In `fluid/circular.cpp`, set the entropy from the initial state in `Circular::init()`, just before `int_c2f<2>(ebc, ebh)`:  
+
+```cpp
+entropy = ufp(Lbz,Lby,Lbx,4) / std::pow(ufp(Lbz,Lby,Lbx,0), gam);
+```
+
+```bash
+# legacy, with fluid/circular.cfg (writes circular.h5)
+mpiexec -n 1 /path/to/hybrid3d-build/fluid/circular -c circular.cfg
+
+# port, with Cx = Cy = 1 in a copy of hybrid/example/circular/config.toml
+mpiexec -n 1 <build>/hybrid/example/circular/main.out -c config.toml -t 6.65
+
+python3 -I scripts/integration/hybrid/fluid_compare.py \
+  --legacy circular.h5 --port data --stride 4 --rtol 1e-9
+```
+
+The legacy run writes 50 outputs of 4 steps each.  
+The maximum relative difference stays near $10^{-11}$ over the five wave periods.  
+
+### Riemann Problem  
+
+The legacy `fluid/riemann1d` splits the pressure equally between ions and electrons, which a single electron entropy cannot represent, because the two states have different entropies.  
+The port uses cold electrons instead, so patch `fluid/riemann1d.cpp` to match:  
+
+- in the initial state, set the electron pressure `ufp(iz,iy,ix,4)` to `0.0` and the ion pressure `ufp(iz,iy,ix,9)` to `v[4]`;  
+- set `entropy = 0.0;` just before `int_c2f<2>(ebc, ebh)`.  
+
+The legacy code also chooses its time step adaptively: starting from the output interval `tmax / Nt`, it halves the step until the Courant condition holds.  
+With the original `Nt = 50`, it uses twice the port's time step for the first steps.  
+Set `Nt = 3200` (one output per step, `tmax / Nt = 1.5625e-4`) in `fluid/riemann1d.cfg` so that both codes use the same fixed time step:  
+
+```bash
+# legacy, with Nt = 3200 in fluid/riemann1d.cfg (writes riemann1d.h5)
+mpiexec -n 1 /path/to/hybrid3d-build/fluid/riemann1d -c riemann1d.cfg
+
+# port, with hybrid/example/riemann1d/config.toml
+mpiexec -n 1 <build>/hybrid/example/riemann1d/main.out -c config.toml -t 0.5001
+
+python3 -I scripts/integration/hybrid/fluid_compare.py \
+  --legacy riemann1d.h5 --legacy-stride 64 --port data --stride 64 --rtol 1e-8
+```
+
+The maximum relative difference stays below $10^{-8}$ up to $t = 0.5$ (3200 steps), with 1 or 4 chunks.  

@@ -2,6 +2,7 @@
 #ifndef _HYBRID_ENGINE_FLUID_HPP_
 #define _HYBRID_ENGINE_FLUID_HPP_
 
+#include "engine/rk3.hpp"
 #include "hybrid.hpp"
 #include "nix/nix.hpp"
 
@@ -128,6 +129,36 @@ advance_conserved_fluid(const ConservedState& baseline, const ConservedState& fl
   return result;
 }
 
+///
+/// One stage of the TVD RK3 update of the conservative variables (legacy RK3::push_substep):
+///
+///   u = c0 * u(n) + c1 * u + c2 * (-div F + rhs)
+///
+/// The fluxes and the right-hand side already include the time step.
+///
+inline ConservedState
+advance_conserved_fluid_rk3(const ConservedState& initial, const ConservedState& current,
+                            const ConservedState& flux_x_minus, const ConservedState& flux_x_plus,
+                            const ConservedState& flux_y_minus, const ConservedState& flux_y_plus,
+                            const ConservedState& flux_z_minus, const ConservedState& flux_z_plus,
+                            const ConservedState& rhs, const FluxSpacing& spacing,
+                            const Rk3Coefficients& coefficients)
+{
+  const nix::float64 dtx    = 1 / spacing.x;
+  const nix::float64 dty    = 1 / spacing.y;
+  const nix::float64 dtz    = 1 / spacing.z;
+  ConservedState     result = {};
+  for (int component = 0; component < num_conserved_components; ++component) {
+    result[component] =
+        coefficients.initial * initial[component] + coefficients.current * current[component] +
+        coefficients.increment * ((dtx * (flux_x_minus[component] - flux_x_plus[component]) +
+                                   dty * (flux_y_minus[component] - flux_y_plus[component]) +
+                                   dtz * (flux_z_minus[component] - flux_z_plus[component])) +
+                                  rhs[component]);
+  }
+  return result;
+}
+
 inline ConservedState physical_flux(int direction, const FluidState& fluid, const FieldState& field,
                                     const VectorState&     background,
                                     const FluidParameters& parameters)
@@ -157,9 +188,9 @@ inline ConservedState physical_flux(int direction, const FluidState& fluid, cons
       inverse_four_pi;
   const nix::float64 total_pressure = magnetic_energy - background_energy + ion[4] + electron[4];
   const VectorState  poynting       = {
-             field[1] * field[5] - field[2] * field[4],
-             field[2] * field[3] - field[0] * field[5],
-             field[0] * field[4] - field[1] * field[3],
+      field[1] * field[5] - field[2] * field[4],
+      field[2] * field[3] - field[0] * field[5],
+      field[0] * field[4] - field[1] * field[3],
   };
 
   ConservedState result = {};

@@ -1,0 +1,43 @@
+# Circularly polarized wave in the quasi-neutral two-fluid model (legacy fluid/circular)
+#
+# The wave vector is (1, 2, 0) on a 2*pi x pi domain; its R-mode frequency for mie = 25 is
+# w0 = 4.724454268675902, so the wave period is 2*pi/w0 = 1.329928273163398. The time step is
+# 1/200 of five periods, which the legacy code selected for cfl = 0.5. Five periods take
+# 200 steps: run with `-t 6.65` and outputs every 4 steps.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[parameter]
+  Nx = 64
+  Ny = 32
+  Nz = 1
+  Cx = 4
+  Cy = 2
+  Cz = 1
+  Ns = 0
+  integrator = 'rk3'
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.03324820682908495
+  delh = 0.09817477042468103
+  cfl = 0.5
+  ohm_max_iterations = 50
+  ohm_tolerance = 1.0e-3
+  mie = 25.0
+  bp = 0.1
+  beta = 0.1

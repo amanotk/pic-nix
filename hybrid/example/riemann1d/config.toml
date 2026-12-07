@@ -1,0 +1,56 @@
+# One-dimensional Riemann problem (Brio-Wu shock tube) in the quasi-neutral two-fluid model
+# (legacy fluid/riemann1d)
+#
+# The ion inertial length lp is much smaller than the grid spacing, so the solution approaches
+# that of ideal MHD. The time step is fixed at 1/64 of the output interval 0.01. The legacy code
+# chose the step adaptively for cfl = 0.5: twice this value for the first steps, then this one.
+# Run with `-t 0.5001` to write the state at t = 0.5 (3200 steps).
+
+[[diagnostic]]
+  name = 'history'
+  interval = 64
+
+[[diagnostic]]
+  name = 'field'
+  interval = 64
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 64
+
+  [application.rebalance]
+    interval = 10000
+
+[parameter]
+  Nx = 400
+  Ny = 1
+  Nz = 1
+  Cx = 4
+  Cy = 1
+  Cz = 1
+  Ns = 0
+  integrator = 'rk3'
+  cc = 1.0e+4
+  gamma = 2.0
+  delt = 1.5625e-4
+  delh = 2.5e-3
+  cfl = 0.5
+  ohm_max_iterations = 50
+  ohm_tolerance = 1.0e-3
+  mie = 100.0
+  lp = 1.0e-4
+  bn = 2.658680776358274
+  # left state
+  n_l = 1.0
+  un_l = 0.0
+  ut_l = 0.0
+  p_l = 1.0
+  bt_l = 3.5449077018110318
+  # right state
+  n_r = 0.125
+  un_r = 0.0
+  ut_r = 0.0
+  p_r = 0.1
+  bt_r = -3.5449077018110318

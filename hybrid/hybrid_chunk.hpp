@@ -7,6 +7,7 @@
 #include "engine/field.hpp"
 #include "engine/fluid.hpp"
 #include "engine/phasespeed.hpp"
+#include "engine/rk3.hpp"
 
 #include "nix/array_types.hpp"
 #include "nix/chunk.hpp"
@@ -50,6 +51,7 @@ public:
     int&                        num_species;
     nix::float64&               light_speed;
     nix::float64&               adiabatic_index;
+    nix::float64&               electron_entropy;
     std::vector<nix::float64>&  load;
     nix::json&                  option;
     nix::Array3D<nix::float64>& eta;
@@ -81,6 +83,7 @@ public:
     nix::Array4D<nix::float64>& solver_field_z;
     nix::Array4D<nix::float64>& ohm_source;
     nix::Array3D<nix::float64>& filter_scratch;
+    nix::Array4D<nix::float64>& work_conserved;
   };
 
 protected:
@@ -88,6 +91,7 @@ protected:
   int          num_species;
   nix::float64 light_speed;
   nix::float64 adiabatic_index;
+  nix::float64 electron_entropy; ///< constant p/rho^gamma of the adiabatic electron fluid
 
   nix::Array3D<nix::float64> eta;
   nix::Array3D<nix::float64> chi;
@@ -120,6 +124,19 @@ protected:
   nix::Array4D<nix::float64> solver_field_z;
   nix::Array4D<nix::float64> ohm_source;
   nix::Array3D<nix::float64> filter_scratch;
+  nix::Array4D<nix::float64> work_conserved;
+
+  /// copy the interior layer to the ghost layers along each dimension without extent
+  template <typename Array>
+  void fill_inactive_halo(Array& array);
+
+  /// whether the chunk touches a non-periodic domain boundary (dir: 0 = z, 1 = y, 2 = x;
+  /// side: -1 = lower, +1 = upper)
+  bool is_physical_boundary(int dir, int side) const;
+
+  /// mirror boundary (legacy SymmetricBoundary) for the array of a halo target at every
+  /// non-periodic domain boundary of the chunk
+  void set_mirror_boundary(HaloTarget target);
 
 public:
   HybridChunk(nix::Dims3D dims, nix::Bool3D has_dim, int id = 0);
@@ -131,6 +148,8 @@ public:
   int get_order() const;
 
   int get_num_species() const;
+
+  nix::float64 get_electron_entropy() const;
 
   int64_t get_size_byte() const override;
 
@@ -178,6 +197,10 @@ public:
 
   void halo_unpack(HaloTarget target);
 
+  /// physical boundary condition for the array of a halo target, applied after its exchange;
+  /// the default does nothing (periodic domain)
+  virtual void set_boundary_halo(HaloTarget target);
+
   static BoundaryMode get_halo_mode(HaloTarget target);
 
   //
@@ -197,6 +220,9 @@ public:
   /// maximum phase speeds at faces from the cell values (needs the phase_cell halo)
   void compute_phase_speed_face();
 
+  /// maximum Courant number delt * v / min(delx, dely, delz) over the cells (needs phase_cell)
+  nix::float64 get_max_courant_number(nix::float64 delt) const;
+
   /// MC2 fluid fluxes at faces and HLL electric fields at edges from the work state
   void compute_mc2_flux(nix::float64 delt, const engine::FluidParameters& parameters);
 
@@ -209,6 +235,22 @@ public:
   /// advance the fluid from the accepted state with the MC2 fluxes
   void advance_fluid(nix::float64 delt, const engine::FluidParameters& parameters,
                      const engine::GridSpacing& spacing, const engine::FluxSpacing& flux_spacing);
+
+  /// RK3 stage of the constrained-transport update of the staggered magnetic field (needs the
+  /// field_flux halo)
+  void advance_magnetic_rk3(nix::float64 delt, const engine::GridSpacing& spacing,
+                            const engine::Rk3Coefficients& coefficients);
+
+  /// RK3 stage of the conservative fluid update into work_conserved; it uses the cell-centered
+  /// field of the stage, so it must run before magnetic_face_to_cell()
+  void advance_conserved_rk3(nix::float64 delt, const engine::Rk3Coefficients& coefficients,
+                             const engine::FluidParameters& parameters,
+                             const engine::FluxSpacing&     flux_spacing);
+
+  /// primitive variables of the work state from work_conserved (needs the work_field_cell
+  /// magnetic field one cell into the halo)
+  void recover_primitive(const engine::FluidParameters& parameters,
+                         const engine::GridSpacing&     spacing);
 
   /// fluid and kinetic moments entering Ohm's law
   void compute_ohm_moment(nix::float64 ion_charge_to_mass, nix::float64 electron_charge_to_mass);

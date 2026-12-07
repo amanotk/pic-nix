@@ -8,12 +8,14 @@
 
 namespace hybrid::engine
 {
-inline void filter_moments_once(HybridChunk::DataContainer& data)
+///
+/// One pass of the 1-2-1 binomial filter on the kinetic moments. The filter acts only along
+/// the active dimensions (the chunk's has_zdim(), has_ydim(), has_xdim()).
+///
+inline void filter_moments_once(HybridChunk::DataContainer& data, bool active_z, bool active_y,
+                                bool active_x)
 {
   constexpr std::array<nix::float64, 3> coefficient = {0.25, 0.5, 0.25};
-  const bool active_z = !data.particles.empty() && data.particles[0]->has_zdim;
-  const bool active_y = !data.particles.empty() && data.particles[0]->has_ydim;
-  const bool active_x = !data.particles.empty() && data.particles[0]->has_xdim;
 
   for (int species = 0; species < data.num_species; ++species) {
     for (int component = 0; component < num_moment_components; ++component) {
@@ -47,12 +49,14 @@ inline void filter_moments_once(HybridChunk::DataContainer& data)
   }
 }
 
-inline void filter_electric_once(HybridChunk::DataContainer& data)
+///
+/// One pass of the 1-2-1 binomial filter on the electric field of the work state, along the
+/// active dimensions only.
+///
+inline void filter_electric_once(HybridChunk::DataContainer& data, bool active_z, bool active_y,
+                                 bool active_x)
 {
   constexpr std::array<nix::float64, 3> coefficient = {0.25, 0.5, 0.25};
-  const bool active_z = !data.particles.empty() && data.particles[0]->has_zdim;
-  const bool active_y = !data.particles.empty() && data.particles[0]->has_ydim;
-  const bool active_x = !data.particles.empty() && data.particles[0]->has_xdim;
 
   for (int component = field_component::electric_x; component <= field_component::electric_z;
        ++component) {

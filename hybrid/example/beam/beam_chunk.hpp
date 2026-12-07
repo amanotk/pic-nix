@@ -7,6 +7,7 @@
 #include "nix/random.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -26,17 +27,17 @@ public:
     int random_seed = option.value("random_seed", 42);
     // incorporate chunk ID so each chunk gets a distinct, reproducible sequence
     random_seed += 1000 * myid;
-    int          Npc         = config["Npc"].get<int>();
-    int          Mpc         = config["Mpc"].get<int>();
-    nix::float64 mie         = config["mie"].get<nix::float64>();
-    nix::float64 tie         = config["tie"].get<nix::float64>();
-    nix::float64 betae       = config["betae"].get<nix::float64>();
-    nix::float64 nb          = config["nb"].get<nix::float64>();
-    nix::float64 vcpa        = config["vcpa"].get<nix::float64>();
-    nix::float64 vcpe        = config["vcpe"].get<nix::float64>();
-    nix::float64 vbd         = config["vbd"].get<nix::float64>();
-    nix::float64 vbpa        = config["vbpa"].get<nix::float64>();
-    nix::float64 vbpe        = config["vbpe"].get<nix::float64>();
+    int          Npc   = config["Npc"].get<int>();
+    int          Mpc   = config["Mpc"].get<int>();
+    nix::float64 mie   = config["mie"].get<nix::float64>();
+    nix::float64 tie   = config["tie"].get<nix::float64>();
+    nix::float64 betae = config["betae"].get<nix::float64>();
+    nix::float64 nb    = config["nb"].get<nix::float64>();
+    nix::float64 vcpa  = config["vcpa"].get<nix::float64>();
+    nix::float64 vcpe  = config["vcpe"].get<nix::float64>();
+    nix::float64 vbd   = config["vbd"].get<nix::float64>();
+    nix::float64 vbpa  = config["vbpa"].get<nix::float64>();
+    nix::float64 vbpe  = config["vbpe"].get<nix::float64>();
 
     if (num_species != 2) {
       throw std::invalid_argument("Hybrid beam setup requires exactly two kinetic species");
@@ -67,6 +68,9 @@ public:
     const nix::float64 bx  = 1.0 * b0;
 
     const nix::float64 qmk = light_speed / std::sqrt(nix::math::pi4);
+
+    // adiabatic electrons with the initial pressure and density
+    electron_entropy = pre / std::pow(roe, adiabatic_index);
 
     const std::array<nix::float64, 2> species_mass  = {roi / Npc, rob / Npc};
     const std::array<nix::float64, 2> species_drift = {-vbd * nb, vbd};
