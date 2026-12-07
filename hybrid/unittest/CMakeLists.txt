@@ -61,6 +61,30 @@ add_test(NAME test_hybrid_ohm_bridge COMMAND test_hybrid_ohm_bridge)
 add_executable(hybrid_shared_state hybrid_shared_state.cpp)
 target_link_libraries(hybrid_shared_state PRIVATE hybrid)
 
+# compare two field diagnostic outputs (bitwise by default, or with --rtol)
+add_executable(hybrid_compare_field hybrid_compare_field.cpp)
+target_link_libraries(hybrid_compare_field PRIVATE nix)
+
+# reference output for the regression tests; see reference/README.md
+set(HYBRID_REFERENCE_DIR ${CMAKE_CURRENT_LIST_DIR}/reference)
+set(HYBRID_REFERENCE_RTOL 1.0e-12)
+
+# remove and recreate a run directory before a run
+set(HYBRID_RESET_DIR ${CMAKE_CURRENT_LIST_DIR}/reset_dir.cmake)
+
+# compare the field output of step <step> in <dir_a> and <dir_b> after the tests <depends>
+function(add_hybrid_compare_test name dir_a dir_b step depends)
+  set(rtol_args)
+  if(ARGC GREATER 5)
+    set(rtol_args --rtol ${ARGV5})
+  endif()
+  add_test(
+    NAME ${name}
+    COMMAND $<TARGET_FILE:hybrid_compare_field> ${dir_a} ${dir_b} ${step} ${rtol_args}
+  )
+  set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
+endfunction()
+
 function(add_hybrid_mpi_test name target nproc)
   set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
   file(MAKE_DIRECTORY ${tmpdir})
@@ -103,7 +127,7 @@ if(TARGET hybrid_beam)
 
   function(add_hybrid_zero_step_test name nproc)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
-    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -E make_directory ${tmpdir})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
       COMMAND
@@ -125,7 +149,7 @@ if(TARGET hybrid_beam)
 
   function(add_hybrid_one_step_test name nproc)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
-    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -E make_directory ${tmpdir})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
       COMMAND
@@ -147,7 +171,7 @@ if(TARGET hybrid_beam)
 
   function(add_hybrid_short_run_test name nproc tmax)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
-    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -E make_directory ${tmpdir})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
       COMMAND
@@ -174,7 +198,7 @@ if(TARGET hybrid_beam)
     set(save_dir ${tmpdir}/save)
     set(resume_dir ${tmpdir}/resume)
     set(direct_dir ${tmpdir}/direct)
-    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -E make_directory ${save_dir} ${resume_dir} ${direct_dir})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -DSUBDIRS=save,resume,direct -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}_save
       COMMAND
@@ -229,7 +253,7 @@ if(TARGET hybrid_beam)
   function(add_hybrid_rebalance_test name nproc)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
     set(rebalance_toml ${tmpdir}/config.toml)
-    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -E make_directory ${tmpdir})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}_write_config
       COMMAND
@@ -268,7 +292,7 @@ if(TARGET hybrid_beam)
     set(direct_dir ${tmpdir}/direct)
     set(fixed_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_rebalance_skew_fixed.toml)
     set(rebalance_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_rebalance_skew.toml)
-    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -E make_directory ${fixed_dir} ${save_dir} ${resume_dir} ${direct_dir})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -DSUBDIRS=fixed,save,resume,direct -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}_fixed
       COMMAND
@@ -335,7 +359,7 @@ if(TARGET hybrid_beam)
   function(add_hybrid_np4_test name nproc tmax)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
     set(config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_np4.toml)
-    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -E make_directory ${tmpdir})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
       COMMAND
@@ -357,4 +381,74 @@ if(TARGET hybrid_beam)
   add_hybrid_np4_test(test_hybrid_beam_short_run_np4 4 0.04)
   add_hybrid_np4_test(test_hybrid_beam_one_step_4chunk_np1 1 0.01)
   add_hybrid_np4_test(test_hybrid_beam_one_step_4chunk_np2 2 0.01)
+  add_hybrid_np4_test(test_hybrid_beam_short_run_4chunk_np1 1 0.04)
+
+  #
+  # --- Output comparisons ---
+  #
+  # Diagnostics run before each push, so a run with -t T writes the steps before T; the
+  # comparisons use the last step written. Same-build comparisons must be bitwise identical.
+  #
+  set(bindir ${CMAKE_CURRENT_BINARY_DIR})
+
+  # decomposition independence
+  add_hybrid_compare_test(test_hybrid_beam_compare_decomposition
+    ${bindir}/test_hybrid_beam_short_run_np1/data/field
+    ${bindir}/test_hybrid_beam_short_run_np2/data/field
+    3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2")
+  add_hybrid_compare_test(test_hybrid_beam_compare_decomposition_4chunk
+    ${bindir}/test_hybrid_beam_short_run_4chunk_np1/data/field
+    ${bindir}/test_hybrid_beam_short_run_np4/data/field
+    3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4")
+
+  # restart: the resumed run must reproduce the direct run
+  foreach(nproc IN ITEMS 1 2 4)
+    set(restart test_hybrid_beam_restart_np${nproc})
+    add_hybrid_compare_test(${restart}_compare
+      ${bindir}/${restart}/direct/data/field
+      ${bindir}/${restart}/resume/data/field
+      1 "${restart}_direct;${restart}_resume")
+  endforeach()
+
+  # rebalance: migration and restart after rebalance must not change the result
+  set(rebalance test_hybrid_beam_rebalance_restart_np2)
+  add_hybrid_compare_test(${rebalance}_compare_fixed
+    ${bindir}/${rebalance}/fixed/data/field
+    ${bindir}/${rebalance}/direct/data/field
+    2 "${rebalance}_fixed;${rebalance}_direct")
+  add_hybrid_compare_test(${rebalance}_compare_resume
+    ${bindir}/${rebalance}/direct/data/field
+    ${bindir}/${rebalance}/resume/data/field
+    2 "${rebalance}_direct;${rebalance}_resume")
+
+  # regression against the stored reference output (20 steps)
+  function(add_hybrid_regression_test name nproc config reference)
+    set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+    add_test(
+      NAME ${name}_run
+      COMMAND
+        ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
+        -c ${config} -t 0.205
+    )
+    set_tests_properties(${name}_run
+      PROPERTIES
+        DEPENDS ${name}_prepare
+        LABELS MPI
+        PROCESSORS ${nproc}
+        TIMEOUT 120
+        WORKING_DIRECTORY ${tmpdir}
+    )
+    add_hybrid_compare_test(${name}_compare
+      ${HYBRID_REFERENCE_DIR}/${reference}
+      ${tmpdir}/data/field
+      20 ${name}_run ${HYBRID_REFERENCE_RTOL})
+  endfunction()
+
+  set(beam_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config.toml)
+  set(beam_np4_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_np4.toml)
+  add_hybrid_regression_test(test_hybrid_beam_regression_np1 1 ${beam_config} beam)
+  add_hybrid_regression_test(test_hybrid_beam_regression_np2 2 ${beam_config} beam)
+  add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)
+  add_hybrid_regression_test(test_hybrid_beam_np4_regression_np4 4 ${beam_np4_config} beam_np4)
 endif()

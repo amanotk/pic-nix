@@ -5,6 +5,7 @@
 !scripts/integration/pic/golden/**/*.msgpack
 *.out
 *.data
+!hybrid/unittest/reference/**/*.data
 *.png
 *.mp4
 *.stdout
