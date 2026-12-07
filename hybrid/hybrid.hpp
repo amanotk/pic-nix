@@ -87,6 +87,26 @@ enum BoundaryMode {
   BoundaryParticle,
   NumBoundaryModes,
 };
+
+///
+/// Arrays whose halo is exchanged during a step.
+///
+/// HybridChunk::halo_pack() and friends map each target to its array and BoundaryMode. Targets
+/// sharing a BoundaryMode use the same buffer and must not be exchanged at the same time.
+///
+enum HaloTarget {
+  HaloFluid,              ///< fluid with BoundaryCopy10
+  HaloFieldCell,          ///< field_cell with BoundaryCopy6
+  HaloFieldStaggered,     ///< field_staggered with BoundaryCopy6
+  HaloMoment,             ///< moment_kinetic with BoundaryMomentCopy
+  HaloMomentAccum,        ///< moment_kinetic with BoundaryMomentAccum
+  HaloPhaseCell,          ///< phase_cell with BoundaryCopy9
+  HaloFieldFlux,          ///< field_flux with BoundaryCopy6
+  HaloOhmMoment,          ///< ohm_moment with BoundaryCopy10
+  HaloWorkFluid,          ///< work_fluid with BoundaryCopy10
+  HaloWorkFieldCell,      ///< work_field_cell with BoundaryCopy6
+  HaloWorkFieldStaggered, ///< work_field_staggered with BoundaryCopy6
+};
 } // namespace hybrid
 
 #endif
