@@ -572,12 +572,28 @@ venv_python_tag() {
   fi
 }
 
+release_lock_dir() {
+  rmdir "$LOCK_FILE.d" 2>/dev/null || true
+}
+
 ensure_lock() {
   mkdir -p "$STACK_DIR"
-  exec 9>"$LOCK_FILE"
-  if ! flock -n 9; then
-    die "another prepare_build_stack.sh is using $STACK_DIR (lock: $LOCK_FILE)"
+  if command -v flock >/dev/null 2>&1; then
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
+      die "another prepare_build_stack.sh is using $STACK_DIR (lock: $LOCK_FILE)"
+    fi
+    return 0
   fi
+
+  # flock (util-linux) is not available on macOS: mkdir is atomic as well,
+  # but the directory outlives a killed run and must then be removed by hand.
+  if ! mkdir "$LOCK_FILE.d" 2>/dev/null; then
+    die "another prepare_build_stack.sh is using $STACK_DIR (lock: $LOCK_FILE.d; remove it if no other run is active)"
+  fi
+  trap release_lock_dir EXIT
+  trap 'release_lock_dir; exit 130' INT
+  trap 'release_lock_dir; exit 143' TERM
 }
 
 select_system_python() {
@@ -605,12 +621,12 @@ select_system_python() {
 prepare_python() {
   ensure_uv
   local desired="" py=""
-  mapfile -t PYTHON_CANDIDATES < <(
-    if [[ -n "${PYTHON_EXPLICIT:-}" ]]; then
-      printf '%s\n' "$PYTHON_EXPLICIT"
-    fi
-    printf '%s\n' "python3" "python"
-  )
+  # bash 3.2 (macOS /bin/bash) has no mapfile
+  PYTHON_CANDIDATES=()
+  if [[ -n "${PYTHON_EXPLICIT:-}" ]]; then
+    PYTHON_CANDIDATES+=("$PYTHON_EXPLICIT")
+  fi
+  PYTHON_CANDIDATES+=("python3" "python")
   if py="$(select_system_python)"; then
     desired="$py"
     log "--- Python: system interpreter $desired ---"
@@ -1439,7 +1455,10 @@ check_stack() {
   if [[ -f "$(stamp_path deps)" ]]; then
     local dep_items=()
     if [[ -f "$STAMP_DIR/deps.meta" ]]; then
-      mapfile -t dep_items <"$STAMP_DIR/deps.meta"
+      local item
+      while IFS= read -r item || [[ -n "$item" ]]; do
+        dep_items+=("$item")
+      done <"$STAMP_DIR/deps.meta"
     else
       dep_items=("script:$REPO_ROOT/scripts/install_dependencies.sh")
       if [[ -n "$CACHE_FILE" ]]; then
