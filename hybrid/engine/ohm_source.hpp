@@ -60,27 +60,6 @@ construct_ohm_source(const std::array<float64, num_moment_components>& moment,
 
   return result;
 }
-
-inline VectorState resistive_field(const VectorState& rot, const VectorState& rot_x_minus,
-                                   const VectorState& rot_x_plus, const VectorState& rot_y_minus,
-                                   const VectorState& rot_y_plus, const VectorState& rot_z_minus,
-                                   const VectorState& rot_z_plus, float64 eta, float64 chi,
-                                   float64 spacing_x, float64 spacing_y, float64 spacing_z)
-{
-  const float64 rdx2 = 1.0 / (spacing_x * spacing_x);
-  const float64 rdy2 = 1.0 / (spacing_y * spacing_y);
-  const float64 rdz2 = 1.0 / (spacing_z * spacing_z);
-
-  VectorState result = {};
-  for (int direction = 0; direction < num_vector_components; ++direction) {
-    result[direction] =
-        eta * rot[direction] -
-        chi * ((rot_x_minus[direction] - 2 * rot[direction] + rot_x_plus[direction]) * rdx2 +
-               (rot_y_minus[direction] - 2 * rot[direction] + rot_y_plus[direction]) * rdy2 +
-               (rot_z_minus[direction] - 2 * rot[direction] + rot_z_plus[direction]) * rdz2);
-  }
-  return result;
-}
 } // namespace hybrid::engine
 
 #endif

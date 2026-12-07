@@ -54,8 +54,6 @@ public:
     float64&               electron_entropy;
     std::vector<float64>&  load;
     nix::json&             option;
-    nix::Array3D<float64>& eta;
-    nix::Array3D<float64>& chi;
     nix::Array4D<float64>& fluid;
     nix::Array4D<float64>& field_cell;
     nix::Array4D<float64>& field_staggered;
@@ -66,7 +64,6 @@ public:
     nix::Array5D<float64>& phase_face;
     nix::Array4D<float64>& curl_b;
     nix::Array4D<float64>& ohm_moment;
-    nix::Array4D<float64>& resistive_field;
     nix::Array5D<float64>& fluid_flux;
     nix::Array4D<float64>& field_flux;
     nix::Array4D<float64>& work_fluid;
@@ -87,8 +84,6 @@ protected:
   float64 adiabatic_index;
   float64 electron_entropy; ///< constant p/rho^gamma of the adiabatic electron fluid
 
-  nix::Array3D<float64> eta;
-  nix::Array3D<float64> chi;
   nix::Array4D<float64> fluid;
   nix::Array4D<float64> field_cell;
   nix::Array4D<float64> field_staggered;
@@ -100,7 +95,6 @@ protected:
   nix::Array5D<float64> phase_face;
   nix::Array4D<float64> curl_b;
   nix::Array4D<float64> ohm_moment;
-  nix::Array4D<float64> resistive_field;
 
   nix::Array5D<float64> fluid_flux;
   nix::Array4D<float64> field_flux;

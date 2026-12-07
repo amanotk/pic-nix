@@ -54,8 +54,6 @@ HybridChunk::DataContainer HybridChunk::get_internal_data()
           electron_entropy,
           load,
           option,
-          eta,
-          chi,
           fluid,
           field_cell,
           field_staggered,
@@ -66,7 +64,6 @@ HybridChunk::DataContainer HybridChunk::get_internal_data()
           phase_face,
           curl_b,
           ohm_moment,
-          resistive_field,
           fluid_flux,
           field_flux,
           work_fluid,
@@ -120,8 +117,6 @@ int HybridChunk::pack(void* buffer, int address)
     count += nix::memcpy_count(buffer, array.data(), array.size() * sizeof(value_type), count, 0);
   };
 
-  pack_array(eta);
-  pack_array(chi);
   pack_array(fluid);
   pack_array(field_cell);
   pack_array(field_staggered);
@@ -152,8 +147,6 @@ int HybridChunk::unpack(void* buffer, int address)
     count += nix::memcpy_count(array.data(), buffer, array.size() * sizeof(value_type), 0, count);
   };
 
-  unpack_array(eta);
-  unpack_array(chi);
   unpack_array(fluid);
   unpack_array(field_cell);
   unpack_array(field_staggered);
@@ -176,8 +169,6 @@ void HybridChunk::allocate()
   const size_t nx = dims[2] + 2 * boundary_margin;
   const size_t ns = num_species;
 
-  eta.resize({nz, ny, nx});
-  chi.resize({nz, ny, nx});
   fluid.resize({nz, ny, nx, num_fluid_components});
   field_cell.resize({nz, ny, nx, num_field_components});
   field_staggered.resize({nz, ny, nx, num_field_components});
@@ -188,7 +179,6 @@ void HybridChunk::allocate()
   phase_face.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
   curl_b.resize({nz, ny, nx, num_vector_components});
   ohm_moment.resize({nz, ny, nx, num_moment_components});
-  resistive_field.resize({nz, ny, nx, num_vector_components});
 
   fluid_flux.resize({nz, ny, nx, num_phase_directions, num_conserved_components});
   field_flux.resize({nz, ny, nx, num_field_components});
@@ -202,8 +192,6 @@ void HybridChunk::allocate()
   filter_scratch.resize({nz, ny, nx});
   work_conserved.resize({nz, ny, nx, num_conserved_components});
 
-  eta.fill(0);
-  chi.fill(0);
   fluid.fill(0);
   field_cell.fill(0);
   field_staggered.fill(0);
@@ -213,7 +201,6 @@ void HybridChunk::allocate()
   phase_face.fill(0);
   curl_b.fill(0);
   ohm_moment.fill(0);
-  resistive_field.fill(0);
   fluid_flux.fill(0);
   field_flux.fill(0);
   work_fluid.fill(0);

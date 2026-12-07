@@ -95,8 +95,6 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(hybrid::moment_component::stress_yz == 9);
   REQUIRE(hybrid::current_component::charge == 0);
   REQUIRE(hybrid::current_component::current_z == 3);
-  REQUIRE(data.eta.shape() == std::array<size_t, 3>{6, 7, 8});
-  REQUIRE(data.chi.shape() == std::array<size_t, 3>{6, 7, 8});
   REQUIRE(data.fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
   REQUIRE(data.field_cell.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.field_staggered.shape() == std::array<size_t, 4>{6, 7, 8, 6});
@@ -106,7 +104,6 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(data.phase_face.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
   REQUIRE(data.curl_b.shape() == std::array<size_t, 4>{6, 7, 8, 3});
   REQUIRE(data.ohm_moment.shape() == std::array<size_t, 4>{6, 7, 8, 10});
-  REQUIRE(data.resistive_field.shape() == std::array<size_t, 4>{6, 7, 8, 3});
   REQUIRE(data.fluid_flux.shape() == std::array<size_t, 5>{6, 7, 8, 3, 5});
   REQUIRE(data.field_flux.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.work_fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
@@ -131,8 +128,6 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   auto source = make_chunk();
   auto src    = source.get_internal_data();
 
-  fill_sequence(src.eta, 10);
-  fill_sequence(src.chi, 20);
   fill_sequence(src.fluid, 30);
   fill_sequence(src.field_cell, 40);
   fill_sequence(src.field_staggered, 50);
@@ -143,7 +138,6 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   fill_sequence(src.phase_face, 130);
   fill_sequence(src.curl_b, 140);
   fill_sequence(src.ohm_moment, 150);
-  fill_sequence(src.resistive_field, 160);
   fill_sequence(src.fluid_flux, 170);
   fill_sequence(src.field_flux, 180);
   fill_sequence(src.work_fluid, 190);
@@ -193,8 +187,6 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(dst.adiabatic_index == src.adiabatic_index);
   REQUIRE(dst.load == src.load);
   REQUIRE(dst.option == src.option);
-  REQUIRE(arrays_equal(dst.eta, src.eta));
-  REQUIRE(arrays_equal(dst.chi, src.chi));
   REQUIRE(arrays_equal(dst.fluid, src.fluid));
   REQUIRE(arrays_equal(dst.field_cell, src.field_cell));
   REQUIRE(arrays_equal(dst.field_staggered, src.field_staggered));
@@ -245,7 +237,6 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(array_is_zero(dst.phase_face));
   REQUIRE(array_is_zero(dst.curl_b));
   REQUIRE(array_is_zero(dst.ohm_moment));
-  REQUIRE(array_is_zero(dst.resistive_field));
   REQUIRE(array_is_zero(dst.fluid_flux));
   REQUIRE(array_is_zero(dst.field_flux));
   REQUIRE(array_is_zero(dst.work_fluid));

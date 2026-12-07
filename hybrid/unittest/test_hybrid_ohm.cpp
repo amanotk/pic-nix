@@ -37,24 +37,6 @@ TEST_CASE("Ohm source constructs cross-B and pressure divergence terms")
   }
 }
 
-TEST_CASE("resistive field includes eta and hyper-resistive chi terms")
-{
-  const hybrid::engine::VectorState rot    = {0.05, -0.02, 0.03};
-  const hybrid::engine::VectorState rot_xm = {0.04, -0.02, 0.03};
-  const hybrid::engine::VectorState rot_xp = {0.06, -0.02, 0.03};
-  const hybrid::engine::VectorState rot_ym = {0.05, -0.03, 0.03};
-  const hybrid::engine::VectorState rot_yp = {0.05, -0.01, 0.03};
-  const hybrid::engine::VectorState rot_zm = {0.05, -0.02, 0.02};
-  const hybrid::engine::VectorState rot_zp = {0.05, -0.02, 0.04};
-
-  const auto res = hybrid::engine::resistive_field(rot, rot_xm, rot_xp, rot_ym, rot_yp, rot_zm,
-                                                   rot_zp, 0.01, 0.001, 0.5, 2.0, 4.0);
-  const hybrid::engine::VectorState expected = {0.0005, -0.0002, 0.0003};
-  for (int direction = 0; direction < hybrid::num_vector_components; ++direction) {
-    REQUIRE(res[direction] == Catch::Approx(expected[direction]).epsilon(tolerance));
-  }
-}
-
 TEST_CASE("SSOR2 coefficients match legacy light-speed scaled Laplacian")
 {
   const auto coeff = hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0);
