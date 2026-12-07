@@ -61,10 +61,6 @@ public:
     nix::Array4D<float64>& field_staggered;
     nix::Array5D<float64>& moment_kinetic;
     nix::Array4D<float64>& current_kinetic;
-    nix::Array4D<float64>& background_cell;
-    nix::Array4D<float64>& background_x_face;
-    nix::Array4D<float64>& background_y_face;
-    nix::Array4D<float64>& background_z_face;
     ParticleVec&           particles;
     nix::Array5D<float64>& phase_cell;
     nix::Array5D<float64>& phase_face;
@@ -100,10 +96,6 @@ protected:
   nix::Array4D<float64> field_staggered;
   nix::Array5D<float64> moment_kinetic;
   nix::Array4D<float64> current_kinetic;
-  nix::Array4D<float64> background_cell;
-  nix::Array4D<float64> background_x_face;
-  nix::Array4D<float64> background_y_face;
-  nix::Array4D<float64> background_z_face;
   ParticleVec           particles;
 
   nix::Array5D<float64> phase_cell;

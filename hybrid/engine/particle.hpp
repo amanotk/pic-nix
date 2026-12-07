@@ -89,8 +89,7 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
         for (int component = 0; component < 3; ++component) {
           position[component] += 0.5 * time_step * velocity[component];
         }
-        FieldValue impulse =
-            interpolate_collocated(field, data.background_cell, *particle, anchor, position);
+        FieldValue impulse = interpolate_collocated(field, *particle, anchor, position);
         for (int component = 0; component < 3; ++component) {
           impulse[component] *= charge_impulse;
           impulse[component + 3] *= charge_impulse / data.light_speed;

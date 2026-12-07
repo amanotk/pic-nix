@@ -21,13 +21,13 @@ TEST_CASE("PCC2 stage flow preserves uniform conservative update trajectory")
   const hybrid::engine::FluidState   accepted_fluid = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
                                                        0.8, -0.1, 0.5,  -0.3, 0.6};
   const hybrid::engine::FieldState   accepted_field = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
-  const hybrid::engine::VectorState  background     = {0.2, -0.1, 0.3};
+  const hybrid::engine::FieldState   forcing_field  = {0.2, -0.3, 0.1, 1.3, -0.8, 0.7};
   const hybrid::engine::CurrentState current        = {0.4, -0.2, 0.3, -0.5};
   const auto                         params         = fluid_params();
   const float64                      dt             = 0.05;
 
   const auto accepted_cons = hybrid::engine::conservative(accepted_fluid, accepted_field, params);
-  const auto rhs = hybrid::engine::fluid_rhs(dt, accepted_field, current, background, params);
+  const auto rhs           = hybrid::engine::fluid_rhs(dt, forcing_field, current, params);
 
   const hybrid::engine::ConservedState expected_accepted = {
       2.0, 0.27999999999999997, 0.16000000000000003, 0.24, 2.7108535242058465};
@@ -87,19 +87,17 @@ TEST_CASE("PCC2 fluid update uses accepted conservation and working-field forcin
 {
   const hybrid::engine::FluidState   fluid = {1.0, 0.1, 0.2, 0.3, 0.8, 0.5, 0.4, 0.3, 0.2, 0.6};
   const hybrid::engine::FieldState   accepted_field = {0.1, 0.2, 0.3, 1.0, 0.0, 0.0};
-  const hybrid::engine::FieldState   working_field  = {2.0, -1.0, 0.5, 0.0, 3.0, -2.0};
+  const hybrid::engine::FieldState   working_field  = {2.0, -1.0, 0.5, 0.2, 3.1, -2.1};
   const hybrid::engine::CurrentState current        = {0.4, -0.3, 0.2, -0.1};
-  const hybrid::engine::VectorState  background     = {0.2, 0.1, -0.1};
   const auto                         params         = fluid_params();
   const auto baseline = hybrid::engine::conservative(fluid, accepted_field, params);
-  const auto forcing  = hybrid::engine::fluid_rhs(0.05, working_field, current, background, params);
+  const auto forcing  = hybrid::engine::fluid_rhs(0.05, working_field, current, params);
 
   REQUIRE(baseline[4] == Catch::Approx(0.1425 + 2.1 + 0.5 / nix::math::pi4));
   REQUIRE(forcing[1] == Catch::Approx(-0.039725));
   REQUIRE(forcing[2] == Catch::Approx(0.021625));
   REQUIRE(forcing[3] == Catch::Approx(-0.007575));
   REQUIRE(forcing[4] == Catch::Approx(0.0425));
-  const auto accepted_forcing =
-      hybrid::engine::fluid_rhs(0.05, accepted_field, current, background, params);
+  const auto accepted_forcing = hybrid::engine::fluid_rhs(0.05, accepted_field, current, params);
   REQUIRE(forcing != accepted_forcing);
 }

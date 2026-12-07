@@ -61,10 +61,6 @@ HybridChunk::DataContainer HybridChunk::get_internal_data()
           field_staggered,
           moment_kinetic,
           current_kinetic,
-          background_cell,
-          background_x_face,
-          background_y_face,
-          background_z_face,
           particles,
           phase_cell,
           phase_face,
@@ -133,10 +129,6 @@ int HybridChunk::pack(void* buffer, int address)
   pack_array(field_staggered);
   pack_array(moment_kinetic);
   pack_array(current_kinetic);
-  pack_array(background_cell);
-  pack_array(background_x_face);
-  pack_array(background_y_face);
-  pack_array(background_z_face);
 
   for (auto& particle : particles) {
     count = particle->pack(buffer, count);
@@ -169,10 +161,6 @@ int HybridChunk::unpack(void* buffer, int address)
   unpack_array(field_staggered);
   unpack_array(moment_kinetic);
   unpack_array(current_kinetic);
-  unpack_array(background_cell);
-  unpack_array(background_x_face);
-  unpack_array(background_y_face);
-  unpack_array(background_z_face);
 
   particles.resize(num_species);
   for (auto& particle : particles) {
@@ -197,10 +185,6 @@ void HybridChunk::allocate()
   field_staggered.resize({nz, ny, nx, num_field_components});
   moment_kinetic.resize({nz, ny, nx, ns, num_moment_components});
   current_kinetic.resize({nz, ny, nx, num_current_components});
-  background_cell.resize({nz, ny, nx, num_vector_components});
-  background_x_face.resize({nz, ny, nx, num_vector_components});
-  background_y_face.resize({nz, ny, nx, num_vector_components});
-  background_z_face.resize({nz, ny, nx, num_vector_components});
 
   phase_cell.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
   phase_face.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
@@ -229,10 +213,6 @@ void HybridChunk::allocate()
   field_staggered.fill(0);
   moment_kinetic.fill(0);
   current_kinetic.fill(0);
-  background_cell.fill(0);
-  background_x_face.fill(0);
-  background_y_face.fill(0);
-  background_z_face.fill(0);
   phase_cell.fill(0);
   phase_face.fill(0);
   curl_b.fill(0);
@@ -257,7 +237,6 @@ void HybridChunk::allocate_mpi_buffers()
 {
   set_mpi_buffer(mpibufvec[BoundaryCopy10], 0, 0, sizeof(float64) * num_fluid_components);
   set_mpi_buffer(mpibufvec[BoundaryCopy6], 0, 0, sizeof(float64) * num_field_components);
-  set_mpi_buffer(mpibufvec[BoundaryCopy3], 0, 0, sizeof(float64) * num_vector_components);
   set_mpi_buffer(mpibufvec[BoundaryCopy9], 0, 0,
                  sizeof(float64) * num_phase_directions * num_phase_branches);
   set_mpi_buffer(mpibufvec[BoundaryMomentAccum], 0, 0,
@@ -283,9 +262,6 @@ void validate_rank4_mode(const nix::Array4D<float64>& array, BoundaryMode mode)
     break;
   case BoundaryCopy6:
     expected = num_field_components;
-    break;
-  case BoundaryCopy3:
-    expected = num_vector_components;
     break;
   default:
     throw std::invalid_argument("invalid rank-4 Hybrid boundary mode");
@@ -765,17 +741,13 @@ void HybridChunk::compute_phase_speed_cell(const engine::PhaseSpeedParameters& p
   for (int iz = 0; iz < static_cast<int>(data.phase_cell.shape()[0]); ++iz) {
     for (int iy = 0; iy < static_cast<int>(data.phase_cell.shape()[1]); ++iy) {
       for (int ix = 0; ix < static_cast<int>(data.phase_cell.shape()[2]); ++ix) {
-        engine::FluidState  local_fluid = {};
-        engine::FieldState  local_field = {};
-        engine::VectorState local_bg    = {};
+        engine::FluidState local_fluid = {};
+        engine::FieldState local_field = {};
         for (int c = 0; c < num_fluid_components; ++c) {
           local_fluid[c] = data.fluid(iz, iy, ix, c);
         }
         for (int c = 0; c < num_field_components; ++c) {
           local_field[c] = data.field_cell(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_vector_components; ++c) {
-          local_bg[c] = data.background_cell(iz, iy, ix, c);
         }
         std::vector<engine::KineticPhaseMoment> kinetic_moments;
         kinetic_moments.reserve(static_cast<size_t>(data.num_species));
@@ -787,11 +759,10 @@ void HybridChunk::compute_phase_speed_cell(const engine::PhaseSpeedParameters& p
           kinetic.charge_to_mass = data.particles[species]->q / data.particles[species]->m;
           kinetic_moments.push_back(kinetic);
         }
-        const auto phase =
-            kinetic_moments.empty()
-                ? engine::default_phase_speed(local_fluid, local_field, local_bg, parameters)
-                : engine::default_phase_speed(local_fluid, local_field, local_bg, kinetic_moments,
-                                              parameters);
+        const auto phase = kinetic_moments.empty()
+                               ? engine::default_phase_speed(local_fluid, local_field, parameters)
+                               : engine::default_phase_speed(local_fluid, local_field,
+                                                             kinetic_moments, parameters);
         for (int dir = 0; dir < num_phase_directions; ++dir) {
           for (int branch = 0; branch < num_phase_branches; ++branch) {
             data.phase_cell(iz, iy, ix, dir, branch) = phase[3 * dir + branch];
@@ -954,7 +925,6 @@ void HybridChunk::advance_fluid(float64 delt, const engine::FluidParameters& par
         engine::FluidState   local_fluid    = {};
         engine::FieldState   accepted_field = {};
         engine::FieldState   working_field  = {};
-        engine::VectorState  bg             = {};
         engine::CurrentState cur            = {};
         for (int c = 0; c < num_fluid_components; ++c) {
           local_fluid[c] = data.fluid(iz, iy, ix, c);
@@ -963,15 +933,12 @@ void HybridChunk::advance_fluid(float64 delt, const engine::FluidParameters& par
           accepted_field[c] = data.field_cell(iz, iy, ix, c);
           working_field[c]  = data.work_field_cell(iz, iy, ix, c);
         }
-        for (int c = 0; c < num_vector_components; ++c) {
-          bg[c] = data.background_cell(iz, iy, ix, c);
-        }
         for (int c = 0; c < num_current_components; ++c) {
           cur[c] = data.current_kinetic(iz, iy, ix, c);
         }
 
         const auto uc = engine::conservative(local_fluid, accepted_field, parameters);
-        const auto rh = engine::fluid_rhs(delt, working_field, cur, bg, parameters);
+        const auto rh = engine::fluid_rhs(delt, working_field, cur, parameters);
 
         engine::ConservedState fx_minus = {}, fx_plus = {}, fy_minus = {}, fy_plus = {},
                                fz_minus = {}, fz_plus = {};
@@ -1056,7 +1023,6 @@ void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficie
         engine::FluidState   stage_fluid   = {};
         engine::FieldState   initial_field = {};
         engine::FieldState   stage_field   = {};
-        engine::VectorState  bg            = {};
         engine::CurrentState cur           = {};
         for (int c = 0; c < num_fluid_components; ++c) {
           initial_fluid[c] = data.fluid(iz, iy, ix, c);
@@ -1065,9 +1031,6 @@ void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficie
         for (int c = 0; c < num_field_components; ++c) {
           initial_field[c] = data.field_cell(iz, iy, ix, c);
           stage_field[c]   = data.work_field_cell(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_vector_components; ++c) {
-          bg[c] = data.background_cell(iz, iy, ix, c);
         }
         for (int c = 0; c < num_current_components; ++c) {
           cur[c] = data.current_kinetic(iz, iy, ix, c);
@@ -1086,7 +1049,7 @@ void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficie
 
         const auto u0 = engine::conservative(initial_fluid, initial_field, parameters);
         const auto u1 = engine::conservative(stage_fluid, stage_field, parameters);
-        const auto rh = engine::fluid_rhs(delt, stage_field, cur, bg, parameters);
+        const auto rh = engine::fluid_rhs(delt, stage_field, cur, parameters);
         const auto uc =
             engine::advance_conserved_fluid_rk3(u0, u1, fx_minus, fx_plus, fy_minus, fy_plus,
                                                 fz_minus, fz_plus, rh, flux_spacing, coefficients);
@@ -1185,7 +1148,6 @@ void HybridChunk::compute_ohm_source(const engine::GridSpacing& spacing)
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
         std::array<float64, num_moment_components> mom   = {};
         engine::FieldState                         field = {};
-        engine::VectorState                        bg    = {};
         std::array<float64, num_moment_components> pxp = {}, pxm = {}, pyp = {}, pym = {}, pzp = {},
                                                    pzm = {};
         for (int c = 0; c < num_moment_components; ++c) {
@@ -1200,12 +1162,8 @@ void HybridChunk::compute_ohm_source(const engine::GridSpacing& spacing)
         for (int c = 0; c < num_field_components; ++c) {
           field[c] = data.work_field_cell(iz, iy, ix, c);
         }
-        for (int c = 0; c < num_vector_components; ++c) {
-          bg[c] = data.background_cell(iz, iy, ix, c);
-        }
-        const auto src =
-            engine::construct_ohm_source(mom, field, bg, light_speed, spacing.x, spacing.y,
-                                         spacing.z, pxp, pxm, pyp, pym, pzp, pzm);
+        const auto src = engine::construct_ohm_source(mom, field, light_speed, spacing.x, spacing.y,
+                                                      spacing.z, pxp, pxm, pyp, pym, pzp, pzm);
         for (int c = 0; c < num_ohm_source_components; ++c) {
           data.ohm_source(iz, iy, ix, c) = src[c];
         }

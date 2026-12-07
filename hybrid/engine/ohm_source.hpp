@@ -15,9 +15,8 @@ using VectorState = std::array<float64, num_vector_components>;
 
 inline OhmSource
 construct_ohm_source(const std::array<float64, num_moment_components>& moment,
-                     const std::array<float64, num_field_components>&  field,
-                     const VectorState& background, float64 light_speed, float64 spacing_x,
-                     float64 spacing_y, float64 spacing_z,
+                     const std::array<float64, num_field_components>& field, float64 light_speed,
+                     float64 spacing_x, float64 spacing_y, float64 spacing_z,
                      const std::array<float64, num_moment_components>& plus_x_plus,
                      const std::array<float64, num_moment_components>& plus_x_minus,
                      const std::array<float64, num_moment_components>& plus_y_plus,
@@ -30,9 +29,9 @@ construct_ohm_source(const std::array<float64, num_moment_components>& moment,
   const float64 rdy                    = 0.5 / spacing_y;
   const float64 rdz                    = 0.5 / spacing_z;
 
-  const auto Bx = field[field_component::magnetic_x] + background[0];
-  const auto By = field[field_component::magnetic_y] + background[1];
-  const auto Bz = field[field_component::magnetic_z] + background[2];
+  const auto Bx = field[field_component::magnetic_x];
+  const auto By = field[field_component::magnetic_y];
+  const auto Bz = field[field_component::magnetic_z];
 
   OhmSource result                  = {};
   result[current_component::charge] = moment[moment_component::density];

@@ -13,8 +13,7 @@ TEST_CASE("Ohm source constructs cross-B and pressure divergence terms")
 {
   const std::array<float64, hybrid::num_moment_components> moment = {1.2,  0.3,  -0.2, 0.4,  0.12,
                                                                      0.10, 0.08, 0.01, 0.02, -0.01};
-  const std::array<float64, hybrid::num_field_components>  field = {0.2, -0.3, 0.1, 0.8, 1.2, -0.4};
-  const hybrid::engine::VectorState                        background  = {0.2, -0.1, 0.3};
+  const std::array<float64, hybrid::num_field_components>  field = {0.2, -0.3, 0.1, 1.0, 1.1, -0.1};
   const std::array<float64, hybrid::num_moment_components> plus_x_plus = {
       1.3, 0.4, -0.1, 0.5, 0.15, 0.11, 0.09, 0.02, 0.03, 0.0};
   const std::array<float64, hybrid::num_moment_components> plus_x_minus = {
@@ -28,8 +27,8 @@ TEST_CASE("Ohm source constructs cross-B and pressure divergence terms")
   const std::array<float64, hybrid::num_moment_components> plus_z_minus = {
       1.18, 0.28, -0.18, 0.38, 0.11, 0.09, 0.07, 0.005, 0.015, -0.015};
 
-  const auto src = hybrid::engine::construct_ohm_source(moment, field, background, 20.0, 0.5, 2.0,
-                                                        4.0, plus_x_plus, plus_x_minus, plus_y_plus,
+  const auto src = hybrid::engine::construct_ohm_source(moment, field, 20.0, 0.5, 2.0, 4.0,
+                                                        plus_x_plus, plus_x_minus, plus_y_plus,
                                                         plus_y_minus, plus_z_plus, plus_z_minus);
   const hybrid::engine::OhmSource expected = {1.2, 0.09225, 0.009749999999999995,
                                               0.005999999999999998};

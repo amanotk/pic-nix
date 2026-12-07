@@ -46,7 +46,6 @@ inline GridIndex particle_cell(const nix::XtensorParticle& particle, const Posit
 }
 
 inline FieldValue interpolate_collocated(const nix::Array4D<float64>& field,
-                                         const nix::Array4D<float64>& background,
                                          const nix::XtensorParticle&  particle,
                                          const GridIndex& anchor, const Position& position)
 {
@@ -93,10 +92,8 @@ inline FieldValue interpolate_collocated(const nix::Array4D<float64>& field,
         const int iz = anchor[0] + jz - 2;
         const int iy = anchor[1] + jy - 2;
         const int ix = anchor[2] + jx - 2;
-        for (int component = 0; component < 3; ++component) {
+        for (int component = 0; component < num_field_components; ++component) {
           result[component] += weight * field(iz, iy, ix, component);
-          result[component + 3] +=
-              weight * (field(iz, iy, ix, component + 3) + background(iz, iy, ix, component));
         }
       }
     }

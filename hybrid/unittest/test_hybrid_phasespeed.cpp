@@ -22,13 +22,12 @@ TEST_CASE("phase cubic solver preserves legacy Halley derivative")
 
 TEST_CASE("default phase speed matches legacy two-fluid formula")
 {
-  const auto                        params     = parameters();
-  const hybrid::engine::FluidState  fluid      = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
-                                                  0.8, -0.1, 0.5,  -0.3, 0.6};
-  const hybrid::engine::FieldState  field      = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
-  const hybrid::engine::VectorState background = {0.2, -0.1, 0.3};
+  const auto                       params = parameters();
+  const hybrid::engine::FluidState fluid  = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
+                                             0.8, -0.1, 0.5,  -0.3, 0.6};
+  const hybrid::engine::FieldState field  = {0.2, -0.3, 0.1, 1.3, -0.8, 0.7};
 
-  const auto phase = hybrid::engine::default_phase_speed(fluid, field, background, params);
+  const auto phase = hybrid::engine::default_phase_speed(fluid, field, params);
   const hybrid::engine::PhaseState expected = {
       1.4360640497253883, 1.4360640497253883, 1.1360640497253882,
       1.638197748183572,  1.638197748183572,  1.138197748183572,
@@ -41,16 +40,15 @@ TEST_CASE("default phase speed matches legacy two-fluid formula")
 
 TEST_CASE("default phase speed includes kinetic moment contributions")
 {
-  const auto                        params     = parameters();
-  const hybrid::engine::FluidState  fluid      = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
-                                                  0.8, -0.1, 0.5,  -0.3, 0.6};
-  const hybrid::engine::FieldState  field      = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
-  const hybrid::engine::VectorState background = {0.2, -0.1, 0.3};
+  const auto                       params = parameters();
+  const hybrid::engine::FluidState fluid  = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
+                                             0.8, -0.1, 0.5,  -0.3, 0.6};
+  const hybrid::engine::FieldState field  = {0.2, -0.3, 0.1, 1.3, -0.8, 0.7};
   const std::vector<hybrid::engine::KineticPhaseMoment> kinetic = {
       {{{0.15, 0.02, -0.03, 0.04, 0.12, 0.10, 0.08, 0, 0, 0}}, -0.5},
       {{{0.25, -0.04, 0.05, -0.02, 0.2, 0.16, 0.18, 0, 0, 0}}, 0.75}};
 
-  const auto phase = hybrid::engine::default_phase_speed(fluid, field, background, kinetic, params);
+  const auto phase = hybrid::engine::default_phase_speed(fluid, field, kinetic, params);
   const hybrid::engine::PhaseState expected = {
       1.4256419559206712, 1.235904045252528,  1.126933945584754,
       1.583886411603795,  1.3287369099426654, 1.1287369099426654,

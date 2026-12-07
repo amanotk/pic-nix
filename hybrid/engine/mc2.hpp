@@ -51,19 +51,18 @@ inline float64 reciprocal_hll_speed(float64 phase_max, float64 phase_min)
 
 inline HllFluidFlux hll_fluid_flux(int direction, const FluidState& left_fluid,
                                    const FieldState& left_field, const FluidState& right_fluid,
-                                   const FieldState& right_field, const VectorState& background,
-                                   float64 phase_max, float64 phase_min, float64 time_step,
+                                   const FieldState& right_field, float64 phase_max,
+                                   float64 phase_min, float64 time_step,
                                    const FluidParameters& parameters)
 {
   if (direction < 0 || direction >= num_phase_directions) {
     throw std::out_of_range("Hybrid HLL fluid direction must be 0, 1, or 2");
   }
   const float64 reciprocal_speed = reciprocal_hll_speed(phase_max, phase_min);
-  const auto left_flux = physical_flux(direction, left_fluid, left_field, background, parameters);
-  const auto right_flux =
-      physical_flux(direction, right_fluid, right_field, background, parameters);
-  const auto left_conserved  = conservative(left_fluid, left_field, parameters);
-  const auto right_conserved = conservative(right_fluid, right_field, parameters);
+  const auto    left_flux        = physical_flux(direction, left_fluid, left_field, parameters);
+  const auto    right_flux       = physical_flux(direction, right_fluid, right_field, parameters);
+  const auto    left_conserved   = conservative(left_fluid, left_field, parameters);
+  const auto    right_conserved  = conservative(right_fluid, right_field, parameters);
 
   HllFluidFlux result = {};
   for (int component = 0; component < num_conserved_components; ++component) {
@@ -130,9 +129,6 @@ inline void compute_mc2_face_fluxes(HybridChunk::DataContainer& data, float64 ti
     auto&     face_field = direction == 0   ? data.solver_field_x
                            : direction == 1 ? data.solver_field_y
                                             : data.solver_field_z;
-    auto&     background = direction == 0   ? data.background_x_face
-                           : direction == 1 ? data.background_y_face
-                                            : data.background_z_face;
     const int z_begin    = direction == 2 ? data.Lbz - 1 : 0;
     const int z_end      = direction == 2 ? data.Ubz : static_cast<int>(face_field.shape()[0]) - 1;
     const int y_begin    = direction == 1 ? data.Lby - 1 : 0;
@@ -143,9 +139,8 @@ inline void compute_mc2_face_fluxes(HybridChunk::DataContainer& data, float64 ti
     for (int iz = z_begin; iz <= z_end; ++iz) {
       for (int iy = y_begin; iy <= y_end; ++iy) {
         for (int ix = x_begin; ix <= x_end; ++ix) {
-          FluidState  left_fluid = {}, right_fluid = {};
-          FieldState  left_field = {}, right_field = {};
-          VectorState face_background = {};
+          FluidState left_fluid = {}, right_fluid = {};
+          FieldState left_field = {}, right_field = {};
           for (int component = 0; component < num_fluid_components; ++component) {
             const auto reconstructed =
                 mc2_face_pair(data.work_fluid, direction, iz, iy, ix, component);
@@ -167,12 +162,9 @@ inline void compute_mc2_face_fluxes(HybridChunk::DataContainer& data, float64 ti
               right_field[component] = reconstructed[1];
             }
           }
-          for (int component = 0; component < num_vector_components; ++component) {
-            face_background[component] = background(iz, iy, ix, component);
-          }
           const auto flux =
               hll_fluid_flux(direction, left_fluid, left_field, right_fluid, right_field,
-                             face_background, data.phase_face(iz, iy, ix, direction, 0),
+                             data.phase_face(iz, iy, ix, direction, 0),
                              data.phase_face(iz, iy, ix, direction, 1), time_step, parameters);
           for (int component = 0; component < num_conserved_components; ++component) {
             if (!std::isfinite(flux.flux[component])) {

@@ -102,10 +102,6 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(data.field_staggered.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.moment_kinetic.shape() == std::array<size_t, 5>{6, 7, 8, 2, 10});
   REQUIRE(data.current_kinetic.shape() == std::array<size_t, 4>{6, 7, 8, 4});
-  REQUIRE(data.background_cell.shape() == std::array<size_t, 4>{6, 7, 8, 3});
-  REQUIRE(data.background_x_face.shape() == std::array<size_t, 4>{6, 7, 8, 3});
-  REQUIRE(data.background_y_face.shape() == std::array<size_t, 4>{6, 7, 8, 3});
-  REQUIRE(data.background_z_face.shape() == std::array<size_t, 4>{6, 7, 8, 3});
   REQUIRE(data.phase_cell.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
   REQUIRE(data.phase_face.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
   REQUIRE(data.curl_b.shape() == std::array<size_t, 4>{6, 7, 8, 3});
@@ -144,10 +140,6 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   fill_sequence(src.field_staggered, 50);
   fill_sequence(src.moment_kinetic, 60);
   fill_sequence(src.current_kinetic, 70);
-  fill_sequence(src.background_cell, 80);
-  fill_sequence(src.background_x_face, 90);
-  fill_sequence(src.background_y_face, 100);
-  fill_sequence(src.background_z_face, 110);
 
   fill_sequence(src.phase_cell, 120);
   fill_sequence(src.phase_face, 130);
@@ -212,10 +204,6 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(arrays_equal(dst.field_staggered, src.field_staggered));
   REQUIRE(arrays_equal(dst.moment_kinetic, src.moment_kinetic));
   REQUIRE(arrays_equal(dst.current_kinetic, src.current_kinetic));
-  REQUIRE(arrays_equal(dst.background_cell, src.background_cell));
-  REQUIRE(arrays_equal(dst.background_x_face, src.background_x_face));
-  REQUIRE(arrays_equal(dst.background_y_face, src.background_y_face));
-  REQUIRE(arrays_equal(dst.background_z_face, src.background_z_face));
 
   REQUIRE(dst.particles.size() == src.particles.size());
   for (int species = 0; species < dst.num_species; ++species) {
@@ -371,9 +359,6 @@ TEST_CASE("beam initialization sets up particles with Maxwellian velocities", "[
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
         REQUIRE(data.fluid(iz, iy, ix, fluid_component::electron_density) > 0);
         REQUIRE(data.field_cell(iz, iy, ix, field_component::magnetic_x) != 0);
-        for (int component = 0; component < num_vector_components; ++component) {
-          REQUIRE(data.background_cell(iz, iy, ix, component) == 0);
-        }
       }
     }
   }

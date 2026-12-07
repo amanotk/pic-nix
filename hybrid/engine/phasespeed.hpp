@@ -87,10 +87,8 @@ inline float64 solve_phase_cubic(const float64 k2, const float64 ct2, const floa
   return x;
 }
 
-inline PhaseState
-rest_frame_phase_speed(const FluidState& fluid, const FieldState& field,
-                       const std::array<float64, num_vector_components>& background,
-                       const PhaseSpeedParameters&                       parameters)
+inline PhaseState rest_frame_phase_speed(const FluidState& fluid, const FieldState& field,
+                                         const PhaseSpeedParameters& parameters)
 {
   const auto    kn  = nyquist_wavenumber_squared(parameters);
   const float64 cc  = parameters.light_speed * parameters.light_speed;
@@ -104,10 +102,9 @@ rest_frame_phase_speed(const FluidState& fluid, const FieldState& field,
       fluid[fluid_component::electron_pressure] + fluid[fluid_component::ion_pressure];
   const float64                                    rki      = cc / wpi;
   const float64                                    mei      = wpi / wpe;
-  const std::array<float64, num_vector_components> magnetic = {
-      field[field_component::magnetic_x] + background[0],
-      field[field_component::magnetic_y] + background[1],
-      field[field_component::magnetic_z] + background[2]};
+  const std::array<float64, num_vector_components> magnetic = {field[field_component::magnetic_x],
+                                                               field[field_component::magnetic_y],
+                                                               field[field_component::magnetic_z]};
 
   const float64 b2 =
       magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2] + 1.0e-30;
@@ -128,10 +125,9 @@ rest_frame_phase_speed(const FluidState& fluid, const FieldState& field,
 }
 
 inline PhaseState default_phase_speed(const FluidState& fluid, const FieldState& field,
-                                      const std::array<float64, num_vector_components>& background,
-                                      const PhaseSpeedParameters&                       parameters)
+                                      const PhaseSpeedParameters& parameters)
 {
-  PhaseState    result = rest_frame_phase_speed(fluid, field, background, parameters);
+  PhaseState    result = rest_frame_phase_speed(fluid, field, parameters);
   const auto    kn     = nyquist_wavenumber_squared(parameters);
   const float64 cc     = parameters.light_speed * parameters.light_speed;
   const float64 wpe    = fluid[fluid_component::electron_density] *
@@ -157,7 +153,6 @@ inline PhaseState default_phase_speed(const FluidState& fluid, const FieldState&
 }
 
 inline PhaseState default_phase_speed(const FluidState& fluid, const FieldState& field,
-                                      const std::array<float64, num_vector_components>& background,
                                       const std::vector<KineticPhaseMoment>& kinetic_moments,
                                       const PhaseSpeedParameters&            parameters)
 {
@@ -200,11 +195,10 @@ inline PhaseState default_phase_speed(const FluidState& fluid, const FieldState&
 
   const float64                                    rki      = cc / wpi;
   const float64                                    mei      = wpi / wpe;
-  const std::array<float64, num_vector_components> magnetic = {
-      field[field_component::magnetic_x] + background[0],
-      field[field_component::magnetic_y] + background[1],
-      field[field_component::magnetic_z] + background[2]};
-  const float64 b2 =
+  const std::array<float64, num_vector_components> magnetic = {field[field_component::magnetic_x],
+                                                               field[field_component::magnetic_y],
+                                                               field[field_component::magnetic_z]};
+  const float64                                    b2 =
       magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2] + 1.0e-30;
   const float64 va2  = b2 * (1.0 / nix::math::pi4) / ro;
   const float64 vs2  = parameters.adiabatic_index * pr / ro;

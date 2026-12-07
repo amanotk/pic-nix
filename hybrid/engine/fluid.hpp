@@ -92,16 +92,15 @@ inline FluidState primitive(const ConservedState& conserved, const FieldState& f
 }
 
 inline ConservedState fluid_rhs(float64 time_step, const FieldState& field,
-                                const CurrentState& current, const VectorState& background,
-                                const FluidParameters& parameters)
+                                const CurrentState& current, const FluidParameters& parameters)
 {
   const float64 charge                 = -current[0] * time_step;
   const float64 jx                     = -current[1] * time_step;
   const float64 jy                     = -current[2] * time_step;
   const float64 jz                     = -current[3] * time_step;
-  const float64 bx                     = field[3] + background[0];
-  const float64 by                     = field[4] + background[1];
-  const float64 bz                     = field[5] + background[2];
+  const float64 bx                     = field[3];
+  const float64 by                     = field[4];
+  const float64 bz                     = field[5];
   const float64 reciprocal_light_speed = 1.0 / parameters.light_speed;
   return {0, charge * field[0] + (jy * bz - jz * by) * reciprocal_light_speed,
           charge * field[1] + (jz * bx - jx * bz) * reciprocal_light_speed,
@@ -157,7 +156,6 @@ advance_conserved_fluid_rk3(const ConservedState& initial, const ConservedState&
 }
 
 inline ConservedState physical_flux(int direction, const FluidState& fluid, const FieldState& field,
-                                    const VectorState&     background,
                                     const FluidParameters& parameters)
 {
   if (direction < 0 || direction >= num_vector_components) {
@@ -172,16 +170,11 @@ inline ConservedState physical_flux(int direction, const FluidState& fluid, cons
   const float64 ion_specific_kinetic = 0.5 * (ion[1] * ion[1] + ion[2] * ion[2] + ion[3] * ion[3]);
   const float64 electron_specific_kinetic =
       0.5 * (electron[1] * electron[1] + electron[2] * electron[2] + electron[3] * electron[3]);
-  VectorState   magnetic          = {field[3] + background[0], field[4] + background[1],
-                                     field[5] + background[2]};
-  const float64 background_energy = 0.5 *
-                                    (background[0] * background[0] + background[1] * background[1] +
-                                     background[2] * background[2]) *
-                                    inverse_four_pi;
-  const float64 magnetic_energy =
+  const VectorState magnetic = {field[3], field[4], field[5]};
+  const float64     magnetic_energy =
       0.5 * (magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2]) *
       inverse_four_pi;
-  const float64     total_pressure = magnetic_energy - background_energy + ion[4] + electron[4];
+  const float64     total_pressure = magnetic_energy + ion[4] + electron[4];
   const VectorState poynting       = {
       field[1] * field[5] - field[2] * field[4],
       field[2] * field[3] - field[0] * field[5],
@@ -192,10 +185,8 @@ inline ConservedState physical_flux(int direction, const FluidState& fluid, cons
   result[0]             = ion_mass_flux + electron_mass_flux;
   for (int component = 0; component < 3; ++component) {
     const float64 pressure = component == direction ? total_pressure : 0;
-    const float64 stress   = (magnetic[direction] * magnetic[component] -
-                            background[direction] * background[component]) *
-                           inverse_four_pi;
-    result[component + 1] = ion_mass_flux * ion[component + 1] +
+    const float64 stress   = magnetic[direction] * magnetic[component] * inverse_four_pi;
+    result[component + 1]  = ion_mass_flux * ion[component + 1] +
                             electron_mass_flux * electron[component + 1] + pressure - stress;
   }
   result[4] = ion_mass_flux * ion_specific_kinetic +

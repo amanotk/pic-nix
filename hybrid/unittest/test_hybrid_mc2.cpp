@@ -48,23 +48,21 @@ TEST_CASE("MC2 reconstruction matches legacy limiter")
 
 TEST_CASE("HLL fluid flux matches legacy weighted flux and state jump")
 {
-  const hybrid::engine::FluidState  left_fluid  = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
-                                                   0.8, -0.1, 0.5,  -0.3, 0.6};
-  const hybrid::engine::FieldState  left_field  = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
-  const hybrid::engine::FluidState  right_fluid = {1.1, 0.1, 0.25,  -0.15, 0.82,
-                                                   0.9, 0.2, -0.35, 0.45,  0.5};
-  const hybrid::engine::FieldState  right_field = {-0.1, 0.4, -0.2, 0.8, 0.6, -0.5};
-  const hybrid::engine::VectorState background  = {0.2, -0.1, 0.3};
+  const hybrid::engine::FluidState left_fluid  = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
+                                                  0.8, -0.1, 0.5,  -0.3, 0.6};
+  const hybrid::engine::FieldState left_field  = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
+  const hybrid::engine::FluidState right_fluid = {1.1, 0.1, 0.25,  -0.15, 0.82,
+                                                  0.9, 0.2, -0.35, 0.45,  0.5};
+  const hybrid::engine::FieldState right_field = {-0.1, 0.4, -0.2, 0.8, 0.6, -0.5};
 
-  const auto flux =
-      hybrid::engine::hll_fluid_flux(1, left_fluid, left_field, right_fluid, right_field,
-                                     background, 1.7, 1.2, 0.05, parameters());
-  const hybrid::engine::ConservedState expected_flux = {0.0038620689655172423,
-                                                        -0.0028460173548965216, 0.09291378432427518,
-                                                        -0.00876579638840072, 0.020571875999980508};
-  const hybrid::engine::FieldState expected_field    = {0.07586206896551725,  -0.010344827586206907,
-                                                        -0.02413793103448275, 0.9758620689655173,
-                                                        -0.16206896551724137, 0.02758620689655175};
+  const auto flux = hybrid::engine::hll_fluid_flux(1, left_fluid, left_field, right_fluid,
+                                                   right_field, 1.7, 1.2, 0.05, parameters());
+  const hybrid::engine::ConservedState expected_flux = {
+      0.0038620689655172423, -0.0033632709199451815, 0.092168774547560547, -0.0089702281687515147,
+      0.020571875999980508};
+  const hybrid::engine::FieldState expected_field = {0.07586206896551725,  -0.010344827586206907,
+                                                     -0.02413793103448275, 0.9758620689655173,
+                                                     -0.16206896551724137, 0.02758620689655175};
   for (int component = 0; component < hybrid::num_conserved_components; ++component) {
     REQUIRE(flux.flux[component] == Catch::Approx(expected_flux[component]).epsilon(tolerance));
   }
@@ -72,12 +70,10 @@ TEST_CASE("HLL fluid flux matches legacy weighted flux and state jump")
     REQUIRE(flux.field[component] == Catch::Approx(expected_field[component]).epsilon(tolerance));
   }
   REQUIRE_THROWS_AS(hybrid::engine::hll_fluid_flux(3, left_fluid, left_field, right_fluid,
-                                                   right_field, background, 1.7, 1.2, 0.05,
-                                                   parameters()),
+                                                   right_field, 1.7, 1.2, 0.05, parameters()),
                     std::out_of_range);
   REQUIRE_THROWS_AS(hybrid::engine::hll_fluid_flux(0, left_fluid, left_field, right_fluid,
-                                                   right_field, background, 0, 0, 0.05,
-                                                   parameters()),
+                                                   right_field, 0, 0, 0.05, parameters()),
                     std::invalid_argument);
 }
 

@@ -105,18 +105,13 @@ TEST_CASE("collocated interpolation reproduces uniform and linear fields")
       }
     }
   }
-  data.background_cell.fill(0);
-  for (int component = 0; component < 3; ++component) {
-    xt::view(data.background_cell, xt::all(), xt::all(), xt::all(), component).fill(10 + component);
-  }
 
-  const auto   field = hybrid::engine::interpolate_collocated(data.field_cell, data.background_cell,
-                                                              particle, anchor, position);
+  const auto field =
+      hybrid::engine::interpolate_collocated(data.field_cell, particle, anchor, position);
   const double linear_value = 2.0 * position[0] + 3.0 * position[1] + 5.0 * position[2];
   for (int component = 0; component < 3; ++component) {
     REQUIRE(field[component] == Catch::Approx(component + linear_value).margin(1.0e-13));
-    REQUIRE(field[component + 3] ==
-            Catch::Approx(component + 3 + linear_value + 10 + component).margin(1.0e-13));
+    REQUIRE(field[component + 3] == Catch::Approx(component + 3 + linear_value).margin(1.0e-13));
   }
 }
 
@@ -129,7 +124,6 @@ TEST_CASE("particle push samples a nonuniform field after the first half drift")
   particle.m     = 4.0;
   set_particle(particle, {1.8, 1.5, 1.5}, {1.0, 0.0, 0.0}, 3);
   data.field_cell.fill(0);
-  data.background_cell.fill(0);
   for (int iz = 0; iz < static_cast<int>(data.field_cell.shape()[0]); ++iz) {
     for (int iy = 0; iy < static_cast<int>(data.field_cell.shape()[1]); ++iy) {
       for (int ix = 0; ix < static_cast<int>(data.field_cell.shape()[2]); ++ix) {
@@ -157,7 +151,6 @@ TEST_CASE("Buneman-Boris push preserves rollback state and raw ID bits")
   const int64_t id = 0x7ff8000000000042LL;
   set_particle(particle, {1.5, 1.5, 1.5}, {0.1, 0.0, 0.0}, id);
   data.field_cell.fill(0);
-  data.background_cell.fill(0);
   xt::view(data.field_cell, xt::all(), xt::all(), xt::all(), 0).fill(1.0);
 
   const double cfl = hybrid::engine::push_particles(data, data.field_cell, 0.2);
@@ -195,7 +188,6 @@ TEST_CASE("first-corrector deposition preserves a bitwise accepted particle snap
   std::vector<float64> accepted(static_cast<size_t>(particle.Np) * nix::Particle::Nc);
   std::memcpy(accepted.data(), particle.xu.data(), accepted.size() * sizeof(float64));
   data.field_cell.fill(0);
-  data.background_cell.fill(0);
 
   hybrid::engine::push_particles(data, data.field_cell, 0.1);
   hybrid::engine::deposit_moments(data);
@@ -216,8 +208,8 @@ TEST_CASE("Buneman-Boris magnetic rotation matches the legacy formula")
   particle.m     = 1.0;
   set_particle(particle, {1.5, 1.5, 1.5}, {1.0, 0.0, 0.0}, 9);
   data.field_cell.fill(0);
-  data.background_cell.fill(0);
-  xt::view(data.background_cell, xt::all(), xt::all(), xt::all(), 2).fill(10.0);
+  xt::view(data.field_cell, xt::all(), xt::all(), xt::all(), hybrid::field_component::magnetic_z)
+      .fill(10.0);
 
   hybrid::engine::push_particles(data, data.field_cell, 0.2);
   const double magnetic_impulse = 0.1;
@@ -293,7 +285,6 @@ TEST_CASE("post-push CFL failure restores every particle atomically")
   std::memcpy(&particle.xu(1, 6), &second_id, sizeof(second_id));
   particle.xv.fill(-99);
   data.field_cell.fill(0);
-  data.background_cell.fill(0);
   xt::view(data.field_cell, xt::all(), xt::all(), xt::all(), 0).fill(5.0);
 
   REQUIRE_THROWS_AS(hybrid::engine::push_particles(data, data.field_cell, 0.2), std::runtime_error);
@@ -314,7 +305,6 @@ TEST_CASE("inactive axes use the center field plane but retain transverse drift 
   particle.m     = 1;
   set_particle(particle, {1.2, 0.0, 0.0}, {0.0, 2.0, -3.0}, 1);
   data.field_cell.fill(-100);
-  data.background_cell.fill(0);
   for (int ix = 0; ix < static_cast<int>(data.field_cell.shape()[2]); ++ix) {
     for (int component = 0; component < hybrid::num_field_components; ++component) {
       data.field_cell(data.Lbz, data.Lby, ix, component) = component + 1;
@@ -325,8 +315,8 @@ TEST_CASE("inactive axes use the center field plane but retain transverse drift 
   const auto                     anchor   = hybrid::engine::particle_cell(particle, position);
   REQUIRE(anchor[0] == data.Lbz);
   REQUIRE(anchor[1] == data.Lby);
-  const auto field = hybrid::engine::interpolate_collocated(data.field_cell, data.background_cell,
-                                                            particle, anchor, position);
+  const auto field =
+      hybrid::engine::interpolate_collocated(data.field_cell, particle, anchor, position);
   for (int component = 0; component < hybrid::num_field_components; ++component) {
     REQUIRE(field[component] == Catch::Approx(component + 1).margin(1.0e-14));
   }
