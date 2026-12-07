@@ -619,11 +619,84 @@ void HybridChunk::halo_end(HaloTarget target)
 void HybridChunk::halo_unpack(HaloTarget target)
 {
   auto data = get_internal_data();
+  with_halo_array(data, target,
+                  [&](auto& array) { boundary_unpack(array, get_halo_mode(target)); });
+  set_boundary_halo(target);
+  // an accumulated halo is followed by a copy exchange (HaloMoment), which fills them
+  if (target != HaloMomentAccum) {
+    with_halo_array(data, target, [&](auto& array) { fill_inactive_halo(array); });
+  }
+}
+
+void HybridChunk::set_boundary_halo(HaloTarget)
+{
+}
+
+bool HybridChunk::is_physical_boundary(int dir, int side) const
+{
+  const std::array<bool, 3> active = {has_zdim(), has_ydim(), has_xdim()};
+  std::array<int, 3>        offset = {0, 0, 0};
+  offset[dir]                      = side;
+  return active[dir] && get_nb_rank(offset[0], offset[1], offset[2]) == MPI_PROC_NULL;
+}
+
+void HybridChunk::set_mirror_boundary(HaloTarget target)
+{
+  // cell-centered values are mirrored about the boundary face; the normal component of the
+  // staggered magnetic field lives on the faces and is mirrored about the boundary face, which
+  // itself is advanced by the constrained-transport update
+  const bool staggered = target == HaloFieldStaggered || target == HaloWorkFieldStaggered;
+  if (target == HaloFieldFlux || target == HaloMomentAccum) {
+    return;
+  }
+
+  auto       data  = get_internal_data();
+  const int  nb    = boundary_margin;
+  const auto lower = std::array<int, 3>{Lbz, Lby, Lbx};
+  const auto upper = std::array<int, 3>{Ubz, Uby, Ubx};
+
   with_halo_array(data, target, [&](auto& array) {
-    boundary_unpack(array, get_halo_mode(target));
-    // an accumulated halo is followed by a copy exchange (HaloMoment), which fills them
-    if (target != HaloMomentAccum) {
-      fill_inactive_halo(array);
+    const auto copy_layer = [&](int dir, int dst, int src, int component) {
+      auto dst_slice = make_layer_slice(dir, dst);
+      auto src_slice = make_layer_slice(dir, src);
+      if (component >= 0) {
+        dst_slice.back() = component;
+        src_slice.back() = component;
+      }
+      auto destination = xt::strided_view(array, dst_slice);
+      destination      = xt::strided_view(array, src_slice);
+    };
+
+    for (int dir = 0; dir < 3; ++dir) {
+      const int normal = field_component::magnetic_z - dir;
+      if (is_physical_boundary(dir, -1)) {
+        if (staggered) {
+          for (int k = 1; k <= nb; ++k) {
+            for (int c = field_component::magnetic_x; c <= field_component::magnetic_z; ++c) {
+              if (c != normal) {
+                copy_layer(dir, lower[dir] - k, lower[dir] + k - 1, c);
+              } else if (k < nb) {
+                copy_layer(dir, lower[dir] - 1 - k, lower[dir] - 1 + k, c);
+              }
+            }
+          }
+        } else {
+          for (int k = 1; k <= nb; ++k) {
+            copy_layer(dir, lower[dir] - k, lower[dir] + k - 1, -1);
+          }
+        }
+      }
+      if (is_physical_boundary(dir, +1)) {
+        for (int k = 1; k <= nb; ++k) {
+          if (staggered) {
+            for (int c = field_component::magnetic_x; c <= field_component::magnetic_z; ++c) {
+              copy_layer(dir, upper[dir] + k, c != normal ? upper[dir] - k + 1 : upper[dir] - k, c);
+            }
+          } else {
+            copy_layer(dir, upper[dir] + k, upper[dir] - k + 1, -1);
+          }
+        }
+      }
     }
   });
 }

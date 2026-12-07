@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Compare the Hybrid `circular` example with a legacy Hybrid3D `fluid/circular` run.
+"""Compare a Hybrid quasi-neutral two-fluid example with a legacy Hybrid3D `fluid/*` run.
 
-The legacy run writes every output to one HDF5 file (`circular.h5`) with the datasets
-`eb[t, z, y, x, 6]` and `up[t, z, y, x, 10]`. The port writes `field/<step>.json` and its
-raw data file under its basedir. Output `k` of the legacy run corresponds to step
-`k * stride` of the port.
+The legacy run writes every output to one HDF5 file (e.g. `circular.h5` or `riemann1d.h5`)
+with the datasets `eb[t, z, y, x, 6]` and `up[t, z, y, x, 10]`. The port writes
+`field/<step>.json` and its raw data file under its basedir. Legacy output
+`k * legacy_stride` corresponds to step `k * stride` of the port.
 
 Usage:
 
-    python3 -I circular_compare.py --legacy circular.h5 --port data [--stride 4] [--rtol R]
+    python3 -I fluid_compare.py --legacy circular.h5 --port data [--stride 4]
+        [--legacy-stride 1] [--rtol R]
 
 The difference of each array is reported relative to the maximum absolute value of the
-legacy array. The script exits with status 1 if any relative difference exceeds `--rtol`.
+legacy array, or as an absolute difference where the legacy array is zero (e.g. the initial
+electric field). The script exits with status 1 if any difference exceeds `--rtol`.
 """
 
 import argparse
@@ -67,10 +69,13 @@ def load_port(basedir: Path, step: int, chunkmap: dict) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--legacy", type=Path, required=True, help="legacy circular.h5")
+    parser.add_argument("--legacy", type=Path, required=True, help="legacy HDF5 output")
     parser.add_argument("--port", type=Path, required=True, help="port basedir")
     parser.add_argument(
         "--stride", type=int, default=4, help="port steps per legacy output"
+    )
+    parser.add_argument(
+        "--legacy-stride", type=int, default=1, help="legacy outputs per comparison"
     )
     parser.add_argument("--rtol", type=float, default=1.0e-6, help="relative tolerance")
     args = parser.parse_args()
@@ -90,8 +95,8 @@ def main() -> int:
             f"{'index':>5} {'step':>5} {'time':>12} "
             + " ".join(f"{g:>10}" for g in groups)
         )
-        for index in range(num_output):
-            step = index * args.stride
+        for count, index in enumerate(range(0, num_output, args.legacy_stride)):
+            step = count * args.stride
             if not (args.port / "field" / f"{step:08d}.json").exists():
                 break
             port = load_port(args.port, step, chunkmap)
@@ -110,7 +115,8 @@ def main() -> int:
                     print(f"shape differs: {actual.shape} vs {expected.shape}")
                     return 2
                 scale = np.max(np.abs(expected))
-                errors.append(np.max(np.abs(actual - expected)) / scale)
+                error = np.max(np.abs(actual - expected))
+                errors.append(error / scale if scale > 0 else error)
             status = status and all(error <= args.rtol for error in errors)
             print(
                 f"{index:5d} {step:5d} {port['time']:12.6e} "

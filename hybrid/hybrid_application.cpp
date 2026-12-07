@@ -182,6 +182,12 @@ void HybridApplication::read_push_configuration()
   if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
     throw std::invalid_argument("Hybrid cfl must be positive and finite");
   }
+  {
+    const nix::float64 lp = parameter.value("lp", 1.0);
+    if (!std::isfinite(lp) || lp <= 0) {
+      throw std::invalid_argument("Hybrid lp must be positive and finite");
+    }
+  }
 
   // the electron entropy is a constant of the run and must agree on all chunks
   // entropy = {min(value), -max(value)} over all chunks
@@ -327,12 +333,14 @@ HybridApplication::PushParameters HybridApplication::make_push_parameters()
   const nix::float64 dely            = first_chunk.get_dely();
   const nix::float64 delz            = first_chunk.get_delz();
 
-  // Charge-to-mass ratios in units where the ion cyclotron frequency is one for the unit
-  // magnetic field sqrt(4*pi): qmi = c / sqrt(4*pi) and qme = -mie * qmi. With kinetic ions the
-  // ion fluid is inactive (qmi = 0), as in the legacy beam.
-  const nix::float64 mie = cfgparser->get_parameter().value("mie", 100.0);
-  const nix::float64 qmi = num_species_ > 0 ? 0.0 : light_speed / std::sqrt(nix::math::pi4);
-  const nix::float64 qme = -light_speed * mie / std::sqrt(nix::math::pi4);
+  // Charge-to-mass ratios for the unit ion mass density: qmi = c / (lp * sqrt(4*pi)) makes the
+  // ion inertial length lp, and qme = -mie * qmi. With kinetic ions the ion fluid is inactive
+  // (qmi = 0), as in the legacy beam.
+  const nix::float64 mie   = cfgparser->get_parameter().value("mie", 100.0);
+  const nix::float64 lp    = cfgparser->get_parameter().value("lp", 1.0);
+  const nix::float64 scale = lp * std::sqrt(nix::math::pi4);
+  const nix::float64 qmi   = num_species_ > 0 ? 0.0 : light_speed / scale;
+  const nix::float64 qme   = -light_speed * mie / scale;
 
   PushParameters param{
       cfgparser->get_delt(),

@@ -130,6 +130,14 @@ protected:
   template <typename Array>
   void fill_inactive_halo(Array& array);
 
+  /// whether the chunk touches a non-periodic domain boundary (dir: 0 = z, 1 = y, 2 = x;
+  /// side: -1 = lower, +1 = upper)
+  bool is_physical_boundary(int dir, int side) const;
+
+  /// mirror boundary (legacy SymmetricBoundary) for the array of a halo target at every
+  /// non-periodic domain boundary of the chunk
+  void set_mirror_boundary(HaloTarget target);
+
 public:
   HybridChunk(nix::Dims3D dims, nix::Bool3D has_dim, int id = 0);
 
@@ -188,6 +196,10 @@ public:
   void halo_end(HaloTarget target);
 
   void halo_unpack(HaloTarget target);
+
+  /// physical boundary condition for the array of a halo target, applied after its exchange;
+  /// the default does nothing (periodic domain)
+  virtual void set_boundary_halo(HaloTarget target);
 
   static BoundaryMode get_halo_mode(HaloTarget target);
 

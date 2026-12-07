@@ -454,20 +454,23 @@ if(TARGET hybrid_beam)
 endif()
 
 #
-# --- Quasi-neutral two-fluid model (circular example, RK3) ---
+# --- Quasi-neutral two-fluid model (RK3 examples) ---
 #
-# The runs write steps 0 to 20 every 4 steps; the restart saves after step 10.
+# Each example runs steps 0 to 20 with outputs every 4 steps on 1, 2 and 4 ranks; the restart
+# saves midway at <tsave> and resumes to <tmax>. The runs are compared across the
+# decompositions, with the restart, and with the reference in reference/<example>.
 #
-if(TARGET hybrid_circular)
-  set(circular_config ${CMAKE_CURRENT_LIST_DIR}/../example/circular/config_test.toml)
-  set(circular_tmax 0.68)
+function(add_hybrid_fluid_example_tests example tmax tsave)
+  set(target hybrid_${example})
+  set(config ${CMAKE_CURRENT_LIST_DIR}/../example/${example}/config_test.toml)
+  set(prefix test_hybrid_${example})
+  set(bindir ${CMAKE_CURRENT_BINARY_DIR})
 
   # run <name> on <nproc> ranks in <rundir> after <depends> with the extra arguments ARGN
-  function(add_hybrid_circular_run name nproc rundir depends)
+  function(add_hybrid_fluid_run name nproc rundir depends)
     add_test(
       NAME ${name}
-      COMMAND
-        ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_circular> -c ${circular_config} ${ARGN}
+      COMMAND ${MPIEXEC} -n ${nproc} $<TARGET_FILE:${target}> -c ${config} ${ARGN}
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -480,32 +483,41 @@ if(TARGET hybrid_circular)
   endfunction()
 
   foreach(nproc IN ITEMS 1 2 4)
-    set(name test_hybrid_circular_run_np${nproc})
-    set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+    set(name ${prefix}_run_np${nproc})
+    set(tmpdir ${bindir}/${name})
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
-    add_hybrid_circular_run(${name} ${nproc} ${tmpdir} ${name}_prepare -t ${circular_tmax})
+    add_hybrid_fluid_run(${name} ${nproc} ${tmpdir} ${name}_prepare -t ${tmax})
   endforeach()
 
-  set(restart test_hybrid_circular_restart_np2)
-  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${restart})
+  set(restart ${prefix}_restart_np2)
+  set(tmpdir ${bindir}/${restart})
   add_test(NAME ${restart}_prepare
     COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -DSUBDIRS=save,resume -P ${HYBRID_RESET_DIR})
-  add_hybrid_circular_run(${restart}_save 2 ${tmpdir}/save ${restart}_prepare
-    -t 0.34 --save ${tmpdir}/checkpoint)
-  add_hybrid_circular_run(${restart}_resume 2 ${tmpdir}/resume ${restart}_save
-    -t ${circular_tmax} --load ${tmpdir}/checkpoint)
+  add_hybrid_fluid_run(${restart}_save 2 ${tmpdir}/save ${restart}_prepare
+    -t ${tsave} --save ${tmpdir}/checkpoint)
+  add_hybrid_fluid_run(${restart}_resume 2 ${tmpdir}/resume ${restart}_save
+    -t ${tmax} --load ${tmpdir}/checkpoint)
 
-  set(bindir ${CMAKE_CURRENT_BINARY_DIR})
-  set(run_np1 test_hybrid_circular_run_np1)
+  set(run_np1 ${prefix}_run_np1)
   foreach(nproc IN ITEMS 2 4)
-    set(run test_hybrid_circular_run_np${nproc})
-    add_hybrid_compare_test(test_hybrid_circular_compare_decomposition_np${nproc}
+    set(run ${prefix}_run_np${nproc})
+    add_hybrid_compare_test(${prefix}_compare_decomposition_np${nproc}
       ${bindir}/${run_np1}/data/field ${bindir}/${run}/data/field 20 "${run_np1};${run}")
   endforeach()
   add_hybrid_compare_test(${restart}_compare
-    ${bindir}/test_hybrid_circular_run_np2/data/field ${tmpdir}/resume/data/field 20
-    "test_hybrid_circular_run_np2;${restart}_resume")
-  add_hybrid_compare_test(test_hybrid_circular_regression_np1
-    ${HYBRID_REFERENCE_DIR}/circular ${bindir}/${run_np1}/data/field 20 ${run_np1}
+    ${bindir}/${prefix}_run_np2/data/field ${tmpdir}/resume/data/field 20
+    "${prefix}_run_np2;${restart}_resume")
+  add_hybrid_compare_test(${prefix}_regression_np1
+    ${HYBRID_REFERENCE_DIR}/${example} ${bindir}/${run_np1}/data/field 20 ${run_np1}
     ${HYBRID_REFERENCE_RTOL})
+endfunction()
+
+if(TARGET hybrid_circular)
+  # time step 0.03324820682908495
+  add_hybrid_fluid_example_tests(circular 0.68 0.34)
+endif()
+
+if(TARGET hybrid_riemann1d)
+  # time step 9.765625e-4
+  add_hybrid_fluid_example_tests(riemann1d 0.0196 0.0098)
 endif()

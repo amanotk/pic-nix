@@ -19,7 +19,7 @@ The field diagnostic writes `data/field/<step>.json` every 4 steps.
 
 ## Parameters  
 
-The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`) and the following:  
+The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`, and the ion inertial length `lp`, default `1.0`) and the following:  
 
 | Key | Default | Description |
 |---|---|---|
@@ -35,6 +35,6 @@ The legacy code chose it adaptively by powers of two from `cfl`; `config.toml` s
 
 ## Comparison with the legacy code  
 
-`scripts/integration/hybrid/circular_compare.py` compares the output with a legacy `circular.h5`; see `scripts/integration/hybrid/README.md`.  
+`scripts/integration/hybrid/fluid_compare.py` compares the output with a legacy `circular.h5`; see `scripts/integration/hybrid/README.md`.  
 With one chunk (`Cx = Cy = 1`) the port reproduces the legacy run to about $10^{-11}$ relative over five periods.  
 With several chunks the SSOR2 sweeps run per chunk, so the solution differs from a single-domain run within the solver tolerance.  
