@@ -24,7 +24,7 @@
 
 namespace hybrid
 {
-HybridChunk::HybridChunk(nix::Dims3D dims, nix::Bool3D has_dim, int id)
+HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
     : base_type(dims, has_dim, id), order(particle_order), num_species(0), light_speed(0),
       adiabatic_index(0), electron_entropy(0)
 {
@@ -97,7 +97,7 @@ int HybridChunk::get_num_species() const
   return num_species;
 }
 
-nix::float64 HybridChunk::get_electron_entropy() const
+float64 HybridChunk::get_electron_entropy() const
 {
   return electron_entropy;
 }
@@ -255,15 +255,15 @@ void HybridChunk::allocate()
 
 void HybridChunk::allocate_mpi_buffers()
 {
-  set_mpi_buffer(mpibufvec[BoundaryCopy10], 0, 0, sizeof(nix::float64) * num_fluid_components);
-  set_mpi_buffer(mpibufvec[BoundaryCopy6], 0, 0, sizeof(nix::float64) * num_field_components);
-  set_mpi_buffer(mpibufvec[BoundaryCopy3], 0, 0, sizeof(nix::float64) * num_vector_components);
+  set_mpi_buffer(mpibufvec[BoundaryCopy10], 0, 0, sizeof(float64) * num_fluid_components);
+  set_mpi_buffer(mpibufvec[BoundaryCopy6], 0, 0, sizeof(float64) * num_field_components);
+  set_mpi_buffer(mpibufvec[BoundaryCopy3], 0, 0, sizeof(float64) * num_vector_components);
   set_mpi_buffer(mpibufvec[BoundaryCopy9], 0, 0,
-                 sizeof(nix::float64) * num_phase_directions * num_phase_branches);
+                 sizeof(float64) * num_phase_directions * num_phase_branches);
   set_mpi_buffer(mpibufvec[BoundaryMomentAccum], 0, 0,
-                 sizeof(nix::float64) * num_species * num_moment_components);
+                 sizeof(float64) * num_species * num_moment_components);
   set_mpi_buffer(mpibufvec[BoundaryMomentCopy], 0, 0,
-                 sizeof(nix::float64) * num_species * num_moment_components);
+                 sizeof(float64) * num_species * num_moment_components);
 }
 
 bool HybridChunk::exchanges_idle() const
@@ -274,7 +274,7 @@ bool HybridChunk::exchanges_idle() const
 
 namespace
 {
-void validate_rank4_mode(const nix::Array4D<nix::float64>& array, BoundaryMode mode)
+void validate_rank4_mode(const nix::Array4D<float64>& array, BoundaryMode mode)
 {
   int expected = 0;
   switch (mode) {
@@ -295,8 +295,7 @@ void validate_rank4_mode(const nix::Array4D<nix::float64>& array, BoundaryMode m
   }
 }
 
-void validate_rank5_mode(const nix::Array5D<nix::float64>& array, BoundaryMode mode,
-                         int num_species)
+void validate_rank5_mode(const nix::Array5D<float64>& array, BoundaryMode mode, int num_species)
 {
   if (mode == BoundaryCopy9) {
     if (array.shape()[3] != static_cast<size_t>(num_phase_directions) ||
@@ -315,35 +314,35 @@ void validate_rank5_mode(const nix::Array5D<nix::float64>& array, BoundaryMode m
 }
 } // namespace
 
-void HybridChunk::boundary_pack(nix::Array4D<nix::float64>& array, BoundaryMode mode)
+void HybridChunk::boundary_pack(nix::Array4D<float64>& array, BoundaryMode mode)
 {
   validate_rank4_mode(array, mode);
   auto halo = nix::XtensorHaloField3D<HybridChunk>(array, *this);
   pack_bc_exchange(mpibufvec[mode], halo);
 }
 
-void HybridChunk::boundary_unpack(nix::Array4D<nix::float64>& array, BoundaryMode mode)
+void HybridChunk::boundary_unpack(nix::Array4D<float64>& array, BoundaryMode mode)
 {
   validate_rank4_mode(array, mode);
   auto halo = nix::XtensorHaloField3D<HybridChunk>(array, *this);
   unpack_bc_exchange(mpibufvec[mode], halo);
 }
 
-void HybridChunk::boundary_begin(nix::Array4D<nix::float64>& array, BoundaryMode mode)
+void HybridChunk::boundary_begin(nix::Array4D<float64>& array, BoundaryMode mode)
 {
   validate_rank4_mode(array, mode);
   auto halo = nix::XtensorHaloField3D<HybridChunk>(array, *this);
   begin_bc_exchange(mpibufvec[mode], halo);
 }
 
-void HybridChunk::boundary_end(nix::Array4D<nix::float64>& array, BoundaryMode mode)
+void HybridChunk::boundary_end(nix::Array4D<float64>& array, BoundaryMode mode)
 {
   validate_rank4_mode(array, mode);
   auto halo = nix::XtensorHaloField3D<HybridChunk>(array, *this);
   end_bc_exchange(mpibufvec[mode], halo);
 }
 
-void HybridChunk::boundary_pack(nix::Array5D<nix::float64>& array, BoundaryMode mode)
+void HybridChunk::boundary_pack(nix::Array5D<float64>& array, BoundaryMode mode)
 {
   validate_rank5_mode(array, mode, num_species);
   if (mode == BoundaryMomentAccum) {
@@ -355,7 +354,7 @@ void HybridChunk::boundary_pack(nix::Array5D<nix::float64>& array, BoundaryMode 
   }
 }
 
-void HybridChunk::boundary_unpack(nix::Array5D<nix::float64>& array, BoundaryMode mode)
+void HybridChunk::boundary_unpack(nix::Array5D<float64>& array, BoundaryMode mode)
 {
   validate_rank5_mode(array, mode, num_species);
   if (mode == BoundaryMomentAccum) {
@@ -367,7 +366,7 @@ void HybridChunk::boundary_unpack(nix::Array5D<nix::float64>& array, BoundaryMod
   }
 }
 
-void HybridChunk::boundary_begin(nix::Array5D<nix::float64>& array, BoundaryMode mode)
+void HybridChunk::boundary_begin(nix::Array5D<float64>& array, BoundaryMode mode)
 {
   validate_rank5_mode(array, mode, num_species);
   if (mode == BoundaryMomentAccum) {
@@ -379,7 +378,7 @@ void HybridChunk::boundary_begin(nix::Array5D<nix::float64>& array, BoundaryMode
   }
 }
 
-void HybridChunk::boundary_end(nix::Array5D<nix::float64>& array, BoundaryMode mode)
+void HybridChunk::boundary_end(nix::Array5D<float64>& array, BoundaryMode mode)
 {
   validate_rank5_mode(array, mode, num_species);
   if (mode == BoundaryMomentAccum) {
@@ -427,14 +426,14 @@ bool HybridChunk::particle_boundary_probe(bool wait)
 
 HybridChunk::ParticleDisplacement HybridChunk::get_max_particle_displacement() const
 {
-  ParticleDisplacement              result;
-  const std::array<nix::float64, 3> widths = {zlim[2], ylim[2], xlim[2]};
-  const std::array<bool, 3>         active = {has_zdim(), has_ydim(), has_xdim()};
+  ParticleDisplacement         result;
+  const std::array<float64, 3> widths = {zlim[2], ylim[2], xlim[2]};
+  const std::array<bool, 3>    active = {has_zdim(), has_ydim(), has_xdim()};
 
   for (int is = 0; is < static_cast<int>(particles.size()); ++is) {
     const auto& particle = *particles[is];
     for (int ip = 0; ip < particle.Np; ++ip) {
-      nix::float64 ratio = 0;
+      float64 ratio = 0;
       for (int dim = 0; dim < 3; ++dim) {
         if (active[dim]) {
           const int component = 2 - dim;
@@ -476,20 +475,20 @@ void HybridChunk::reset_load()
     if (!cell_load_by_chunk.is_array() || id >= static_cast<int>(cell_load_by_chunk.size())) {
       throw std::invalid_argument("cell_load_by_chunk must include every Hybrid chunk");
     }
-    load[LoadCell] = cell_load_by_chunk.at(id).get<nix::float64>();
+    load[LoadCell] = cell_load_by_chunk.at(id).get<float64>();
     if (!std::isfinite(load[LoadCell]) || load[LoadCell] < 0) {
       throw std::invalid_argument("cell_load_by_chunk entries must be finite and nonnegative");
     }
   }
   load[LoadParticle] = 0;
   for (const auto& particle : particles) {
-    load[LoadParticle] += static_cast<nix::float64>(particle->Np) / num_cells;
+    load[LoadParticle] += static_cast<float64>(particle->Np) / num_cells;
   }
 }
 
 void HybridChunk::setup(nix::json& config)
 {
-  const nix::float64 delh = config["delh"].get<nix::float64>();
+  const float64 delh = config["delh"].get<float64>();
 
   option = config.value("option", nix::json::object());
   if (!option.is_object()) {
@@ -497,8 +496,8 @@ void HybridChunk::setup(nix::json& config)
   }
   order           = particle_order;
   num_species     = config["Ns"].get<int>();
-  light_speed     = config["cc"].get<nix::float64>();
-  adiabatic_index = config["gamma"].get<nix::float64>();
+  light_speed     = config["cc"].get<float64>();
+  adiabatic_index = config["gamma"].get<float64>();
   // cold electrons unless the example sets the entropy of its initial state
   electron_entropy = 0;
   if (num_species < 0) {
@@ -841,15 +840,15 @@ void HybridChunk::compute_phase_speed_face()
   }
 }
 
-nix::float64 HybridChunk::get_max_courant_number(nix::float64 delt) const
+float64 HybridChunk::get_max_courant_number(float64 delt) const
 {
   // legacy PhaseSpeed::max_delt: the fastest signal in any direction against the finest spacing
-  const nix::float64 delta   = std::min({delx, dely, delz});
-  nix::float64       courant = 0;
+  const float64 delta   = std::min({delx, dely, delz});
+  float64       courant = 0;
   for (int iz = Lbz; iz <= Ubz; ++iz) {
     for (int iy = Lby; iy <= Uby; ++iy) {
       for (int ix = Lbx; ix <= Ubx; ++ix) {
-        nix::float64 vmax = 0;
+        float64 vmax = 0;
         for (int dir = 0; dir < num_phase_directions; ++dir) {
           vmax = std::max({vmax, phase_cell(iz, iy, ix, dir, 0), phase_cell(iz, iy, ix, dir, 1)});
         }
@@ -860,14 +859,14 @@ nix::float64 HybridChunk::get_max_courant_number(nix::float64 delt) const
   return courant;
 }
 
-void HybridChunk::compute_mc2_flux(nix::float64 delt, const engine::FluidParameters& parameters)
+void HybridChunk::compute_mc2_flux(float64 delt, const engine::FluidParameters& parameters)
 {
   auto data = get_internal_data();
   engine::compute_mc2_face_fluxes(data, delt, parameters);
   engine::compute_mc2_edge_electric(data);
 }
 
-void HybridChunk::advance_magnetic(nix::float64 delt, const engine::GridSpacing& spacing)
+void HybridChunk::advance_magnetic(float64 delt, const engine::GridSpacing& spacing)
 {
   auto data = get_internal_data();
   for (int iz = data.Lbz - 1; iz <= data.Ubz; ++iz) {
@@ -921,7 +920,7 @@ void HybridChunk::magnetic_face_to_cell()
   }
 }
 
-void HybridChunk::advance_fluid(nix::float64 delt, const engine::FluidParameters& parameters,
+void HybridChunk::advance_fluid(float64 delt, const engine::FluidParameters& parameters,
                                 const engine::GridSpacing& spacing,
                                 const engine::FluxSpacing& flux_spacing)
 {
@@ -1004,16 +1003,16 @@ void HybridChunk::advance_fluid(nix::float64 delt, const engine::FluidParameters
   }
 }
 
-void HybridChunk::advance_magnetic_rk3(nix::float64 delt, const engine::GridSpacing& spacing,
+void HybridChunk::advance_magnetic_rk3(float64 delt, const engine::GridSpacing& spacing,
                                        const engine::Rk3Coefficients& coefficients)
 {
   // legacy RK3::push_substep: B = c0 * B(n) + c1 * B + c2 * (-c dt rot E)
-  const nix::float64 cdtx = light_speed * delt * (1 / spacing.x);
-  const nix::float64 cdty = light_speed * delt * (1 / spacing.y);
-  const nix::float64 cdtz = light_speed * delt * (1 / spacing.z);
-  const nix::float64 c0   = coefficients.initial;
-  const nix::float64 c1   = coefficients.current;
-  const nix::float64 c2   = coefficients.increment;
+  const float64 cdtx = light_speed * delt * (1 / spacing.x);
+  const float64 cdty = light_speed * delt * (1 / spacing.y);
+  const float64 cdtz = light_speed * delt * (1 / spacing.z);
+  const float64 c0   = coefficients.initial;
+  const float64 c1   = coefficients.current;
+  const float64 c2   = coefficients.increment;
 
   constexpr int ex = field_component::electric_x;
   constexpr int ey = field_component::electric_y;
@@ -1045,8 +1044,7 @@ void HybridChunk::advance_magnetic_rk3(nix::float64 delt, const engine::GridSpac
   }
 }
 
-void HybridChunk::advance_conserved_rk3(nix::float64                   delt,
-                                        const engine::Rk3Coefficients& coefficients,
+void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficients& coefficients,
                                         const engine::FluidParameters& parameters,
                                         const engine::FluxSpacing&     flux_spacing)
 {
@@ -1154,12 +1152,11 @@ void HybridChunk::recover_primitive(const engine::FluidParameters& parameters,
   }
 }
 
-void HybridChunk::compute_ohm_moment(nix::float64 ion_charge_to_mass,
-                                     nix::float64 electron_charge_to_mass)
+void HybridChunk::compute_ohm_moment(float64 ion_charge_to_mass, float64 electron_charge_to_mass)
 {
   auto data = get_internal_data();
   data.ohm_moment.fill(0);
-  std::vector<nix::float64> kinetic_charge_to_mass;
+  std::vector<float64> kinetic_charge_to_mass;
   kinetic_charge_to_mass.reserve(data.particles.size());
   for (const auto& particle : data.particles) {
     kinetic_charge_to_mass.push_back(particle->q / particle->m);
@@ -1186,11 +1183,11 @@ void HybridChunk::compute_ohm_source(const engine::GridSpacing& spacing)
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        std::array<nix::float64, num_moment_components> mom   = {};
-        engine::FieldState                              field = {};
-        engine::VectorState                             bg    = {};
-        std::array<nix::float64, num_moment_components> pxp = {}, pxm = {}, pyp = {}, pym = {},
-                                                        pzp = {}, pzm = {};
+        std::array<float64, num_moment_components> mom   = {};
+        engine::FieldState                         field = {};
+        engine::VectorState                        bg    = {};
+        std::array<float64, num_moment_components> pxp = {}, pxm = {}, pyp = {}, pym = {}, pzp = {},
+                                                   pzm = {};
         for (int c = 0; c < num_moment_components; ++c) {
           mom[c] = data.ohm_moment(iz, iy, ix, c);
           pxp[c] = data.ohm_moment(iz, iy, ix + 1, c);
@@ -1242,7 +1239,7 @@ void HybridChunk::average_work_state()
   }
 }
 
-void HybridChunk::push_particle(nix::float64 delt)
+void HybridChunk::push_particle(float64 delt)
 {
   auto data = get_internal_data();
   engine::push_particles(data, data.work_field_cell, delt);
@@ -1281,7 +1278,7 @@ void HybridChunk::append_periodic_moment()
     upper_end[axis]                = upper + nb;
 
     const auto pack = [&](const std::array<int, 3>& begin, const std::array<int, 3>& end) {
-      std::vector<nix::float64> buffer;
+      std::vector<float64> buffer;
       buffer.reserve(static_cast<size_t>(end[0] - begin[0] + 1) *
                      static_cast<size_t>(end[1] - begin[1] + 1) *
                      static_cast<size_t>(end[2] - begin[2] + 1) *
@@ -1303,7 +1300,7 @@ void HybridChunk::append_periodic_moment()
     const auto lower_buffer = pack(lower_begin, lower_end);
     const auto upper_buffer = pack(upper_begin, upper_end);
     const auto unpack_add   = [&](const std::array<int, 3>& begin, const std::array<int, 3>& end,
-                                const std::vector<nix::float64>& buffer) {
+                                const std::vector<float64>& buffer) {
       size_t n = 0;
       for (int iz = begin[0]; iz <= end[0]; ++iz) {
         for (int iy = begin[1]; iy <= end[1]; ++iy) {

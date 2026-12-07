@@ -2,6 +2,10 @@
 #ifndef _HYBRID_HPP_
 #define _HYBRID_HPP_
 
+#include "nix/nix.hpp"
+
+using namespace nix::typedefs;
+
 namespace hybrid
 {
 // forward declarations

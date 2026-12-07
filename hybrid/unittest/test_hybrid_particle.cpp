@@ -16,8 +16,8 @@ namespace
 {
 hybrid::HybridChunk make_particle_chunk()
 {
-  const nix::Dims3D   dims      = {4, 4, 4};
-  const nix::Bool3D   has_dim   = {true, true, true};
+  const Dims3D        dims      = {4, 4, 4};
+  const Bool3D        has_dim   = {true, true, true};
   const int           offset[3] = {0, 0, 0};
   const int           global[3] = {4, 4, 4};
   nix::json           config    = {{"Ns", 1},
@@ -33,8 +33,8 @@ hybrid::HybridChunk make_particle_chunk()
 
 hybrid::HybridChunk make_particle_chunk_1d()
 {
-  const nix::Dims3D   dims      = {1, 1, 4};
-  const nix::Bool3D   has_dim   = {false, false, true};
+  const Dims3D        dims      = {1, 1, 4};
+  const Bool3D        has_dim   = {false, false, true};
   const int           offset[3] = {0, 0, 0};
   const int           global[3] = {1, 1, 4};
   nix::json           config    = {{"Ns", 1},
@@ -59,7 +59,7 @@ void set_particle(nix::XtensorParticle& particle, const std::array<double, 3>& p
   std::memcpy(&particle.xu(0, 6), &id, sizeof(id));
 }
 
-int64_t particle_id(const nix::float64& slot)
+int64_t particle_id(const float64& slot)
 {
   int64_t id = 0;
   std::memcpy(&id, &slot, sizeof(id));
@@ -192,8 +192,8 @@ TEST_CASE("first-corrector deposition preserves a bitwise accepted particle snap
     const int64_t id   = 20 + ip;
     std::memcpy(&particle.xu(ip, 6), &id, sizeof(id));
   }
-  std::vector<nix::float64> accepted(static_cast<size_t>(particle.Np) * nix::Particle::Nc);
-  std::memcpy(accepted.data(), particle.xu.data(), accepted.size() * sizeof(nix::float64));
+  std::vector<float64> accepted(static_cast<size_t>(particle.Np) * nix::Particle::Nc);
+  std::memcpy(accepted.data(), particle.xu.data(), accepted.size() * sizeof(float64));
   data.field_cell.fill(0);
   data.background_cell.fill(0);
 
@@ -201,8 +201,7 @@ TEST_CASE("first-corrector deposition preserves a bitwise accepted particle snap
   hybrid::engine::deposit_moments(data);
   hybrid::engine::rollback_particles(data);
 
-  REQUIRE(std::memcmp(particle.xu.data(), accepted.data(),
-                      accepted.size() * sizeof(nix::float64)) == 0);
+  REQUIRE(std::memcmp(particle.xu.data(), accepted.data(), accepted.size() * sizeof(float64)) == 0);
   for (int ip = 0; ip < particle.Np; ++ip) {
     REQUIRE(particle_id(particle.xu(ip, 6)) == 20 + ip);
   }

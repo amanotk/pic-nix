@@ -15,8 +15,8 @@ hybrid::engine::FluidParameters parameters()
 
 hybrid::HybridChunk make_mc2_chunk()
 {
-  const nix::Dims3D   dims{4, 4, 4};
-  const nix::Bool3D   has_dim{true, true, true};
+  const Dims3D        dims{4, 4, 4};
+  const Bool3D        has_dim{true, true, true};
   const int           offset[3] = {0, 0, 0};
   const int           global[3] = {4, 4, 4};
   nix::json           config    = {{"Ns", 1},

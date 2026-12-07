@@ -10,25 +10,25 @@
 
 namespace hybrid::engine
 {
-using OhmSource   = std::array<nix::float64, num_ohm_source_components>;
-using VectorState = std::array<nix::float64, num_vector_components>;
+using OhmSource   = std::array<float64, num_ohm_source_components>;
+using VectorState = std::array<float64, num_vector_components>;
 
 inline OhmSource
-construct_ohm_source(const std::array<nix::float64, num_moment_components>& moment,
-                     const std::array<nix::float64, num_field_components>&  field,
-                     const VectorState& background, nix::float64 light_speed,
-                     nix::float64 spacing_x, nix::float64 spacing_y, nix::float64 spacing_z,
-                     const std::array<nix::float64, num_moment_components>& plus_x_plus,
-                     const std::array<nix::float64, num_moment_components>& plus_x_minus,
-                     const std::array<nix::float64, num_moment_components>& plus_y_plus,
-                     const std::array<nix::float64, num_moment_components>& plus_y_minus,
-                     const std::array<nix::float64, num_moment_components>& plus_z_plus,
-                     const std::array<nix::float64, num_moment_components>& plus_z_minus)
+construct_ohm_source(const std::array<float64, num_moment_components>& moment,
+                     const std::array<float64, num_field_components>&  field,
+                     const VectorState& background, float64 light_speed, float64 spacing_x,
+                     float64 spacing_y, float64 spacing_z,
+                     const std::array<float64, num_moment_components>& plus_x_plus,
+                     const std::array<float64, num_moment_components>& plus_x_minus,
+                     const std::array<float64, num_moment_components>& plus_y_plus,
+                     const std::array<float64, num_moment_components>& plus_y_minus,
+                     const std::array<float64, num_moment_components>& plus_z_plus,
+                     const std::array<float64, num_moment_components>& plus_z_minus)
 {
-  const nix::float64 reciprocal_light_speed = 1.0 / light_speed;
-  const nix::float64 rdx                    = 0.5 / spacing_x;
-  const nix::float64 rdy                    = 0.5 / spacing_y;
-  const nix::float64 rdz                    = 0.5 / spacing_z;
+  const float64 reciprocal_light_speed = 1.0 / light_speed;
+  const float64 rdx                    = 0.5 / spacing_x;
+  const float64 rdy                    = 0.5 / spacing_y;
+  const float64 rdz                    = 0.5 / spacing_z;
 
   const auto Bx = field[field_component::magnetic_x] + background[0];
   const auto By = field[field_component::magnetic_y] + background[1];
@@ -65,13 +65,12 @@ construct_ohm_source(const std::array<nix::float64, num_moment_components>& mome
 inline VectorState resistive_field(const VectorState& rot, const VectorState& rot_x_minus,
                                    const VectorState& rot_x_plus, const VectorState& rot_y_minus,
                                    const VectorState& rot_y_plus, const VectorState& rot_z_minus,
-                                   const VectorState& rot_z_plus, nix::float64 eta,
-                                   nix::float64 chi, nix::float64 spacing_x, nix::float64 spacing_y,
-                                   nix::float64 spacing_z)
+                                   const VectorState& rot_z_plus, float64 eta, float64 chi,
+                                   float64 spacing_x, float64 spacing_y, float64 spacing_z)
 {
-  const nix::float64 rdx2 = 1.0 / (spacing_x * spacing_x);
-  const nix::float64 rdy2 = 1.0 / (spacing_y * spacing_y);
-  const nix::float64 rdz2 = 1.0 / (spacing_z * spacing_z);
+  const float64 rdx2 = 1.0 / (spacing_x * spacing_x);
+  const float64 rdy2 = 1.0 / (spacing_y * spacing_y);
+  const float64 rdz2 = 1.0 / (spacing_z * spacing_z);
 
   VectorState result = {};
   for (int direction = 0; direction < num_vector_components; ++direction) {

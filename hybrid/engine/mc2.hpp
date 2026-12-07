@@ -13,8 +13,8 @@
 namespace hybrid::engine
 {
 struct Mc2Reconstruction {
-  nix::float64 left;
-  nix::float64 right;
+  float64 left;
+  float64 right;
 };
 
 struct HllFluidFlux {
@@ -22,26 +22,26 @@ struct HllFluidFlux {
   FieldState     field;
 };
 
-inline nix::float64 limiter_sign(nix::float64 value)
+inline float64 limiter_sign(float64 value)
 {
   return std::copysign(1.0, value);
 }
 
-inline nix::float64 mc2_limiter(nix::float64 a, nix::float64 b)
+inline float64 mc2_limiter(float64 a, float64 b)
 {
   return 0.5 * (limiter_sign(a) + limiter_sign(b)) *
          std::min({2 * std::abs(a), 2 * std::abs(b), 0.5 * std::abs(a + b)});
 }
 
-inline Mc2Reconstruction mc2_reconstruct(nix::float64 minus, nix::float64 center, nix::float64 plus)
+inline Mc2Reconstruction mc2_reconstruct(float64 minus, float64 center, float64 plus)
 {
-  const nix::float64 slope = mc2_limiter(center - minus, plus - center);
+  const float64 slope = mc2_limiter(center - minus, plus - center);
   return {center + 0.5 * slope, center - 0.5 * slope};
 }
 
-inline nix::float64 reciprocal_hll_speed(nix::float64 phase_max, nix::float64 phase_min)
+inline float64 reciprocal_hll_speed(float64 phase_max, float64 phase_min)
 {
-  const nix::float64 speed_sum = phase_max + phase_min;
+  const float64 speed_sum = phase_max + phase_min;
   if (!std::isfinite(phase_max) || !std::isfinite(phase_min) || phase_max < 0 || phase_min < 0 ||
       speed_sum <= 0) {
     throw std::invalid_argument("Hybrid HLL phase speeds must be finite, nonnegative, and nonzero");
@@ -52,13 +52,13 @@ inline nix::float64 reciprocal_hll_speed(nix::float64 phase_max, nix::float64 ph
 inline HllFluidFlux hll_fluid_flux(int direction, const FluidState& left_fluid,
                                    const FieldState& left_field, const FluidState& right_fluid,
                                    const FieldState& right_field, const VectorState& background,
-                                   nix::float64 phase_max, nix::float64 phase_min,
-                                   nix::float64 time_step, const FluidParameters& parameters)
+                                   float64 phase_max, float64 phase_min, float64 time_step,
+                                   const FluidParameters& parameters)
 {
   if (direction < 0 || direction >= num_phase_directions) {
     throw std::out_of_range("Hybrid HLL fluid direction must be 0, 1, or 2");
   }
-  const nix::float64 reciprocal_speed = reciprocal_hll_speed(phase_max, phase_min);
+  const float64 reciprocal_speed = reciprocal_hll_speed(phase_max, phase_min);
   const auto left_flux = physical_flux(direction, left_fluid, left_field, background, parameters);
   const auto right_flux =
       physical_flux(direction, right_fluid, right_field, background, parameters);
@@ -79,41 +79,36 @@ inline HllFluidFlux hll_fluid_flux(int direction, const FluidState& left_fluid,
   return result;
 }
 
-inline nix::float64 hll_edge_electric_positive(nix::float64 left_electric,
-                                               nix::float64 right_electric,
-                                               nix::float64 left_magnetic,
-                                               nix::float64 right_magnetic, nix::float64 phase_max,
-                                               nix::float64 phase_min, nix::float64 light_speed)
+inline float64 hll_edge_electric_positive(float64 left_electric, float64 right_electric,
+                                          float64 left_magnetic, float64 right_magnetic,
+                                          float64 phase_max, float64 phase_min, float64 light_speed)
 {
   if (!std::isfinite(light_speed) || light_speed == 0) {
     throw std::invalid_argument("Hybrid edge-electric HLL requires finite nonzero light speed");
   }
-  const nix::float64 reciprocal_speed       = reciprocal_hll_speed(phase_max, phase_min);
-  const nix::float64 reciprocal_light_speed = 1.0 / light_speed;
+  const float64 reciprocal_speed       = reciprocal_hll_speed(phase_max, phase_min);
+  const float64 reciprocal_light_speed = 1.0 / light_speed;
   return (0.5 * (phase_max * left_electric + phase_min * right_electric) +
           reciprocal_light_speed * phase_max * phase_min * (right_magnetic - left_magnetic)) *
          reciprocal_speed;
 }
 
-inline nix::float64 hll_edge_electric_negative(nix::float64 left_electric,
-                                               nix::float64 right_electric,
-                                               nix::float64 left_magnetic,
-                                               nix::float64 right_magnetic, nix::float64 phase_max,
-                                               nix::float64 phase_min, nix::float64 light_speed)
+inline float64 hll_edge_electric_negative(float64 left_electric, float64 right_electric,
+                                          float64 left_magnetic, float64 right_magnetic,
+                                          float64 phase_max, float64 phase_min, float64 light_speed)
 {
   if (!std::isfinite(light_speed) || light_speed == 0) {
     throw std::invalid_argument("Hybrid edge-electric HLL requires finite nonzero light speed");
   }
-  const nix::float64 reciprocal_speed       = reciprocal_hll_speed(phase_max, phase_min);
-  const nix::float64 reciprocal_light_speed = 1.0 / light_speed;
+  const float64 reciprocal_speed       = reciprocal_hll_speed(phase_max, phase_min);
+  const float64 reciprocal_light_speed = 1.0 / light_speed;
   return (0.5 * (phase_max * left_electric + phase_min * right_electric) -
           reciprocal_light_speed * phase_max * phase_min * (right_magnetic - left_magnetic)) *
          reciprocal_speed;
 }
 
-inline std::array<nix::float64, 2> mc2_face_pair(const nix::Array4D<nix::float64>& array,
-                                                 int direction, int iz, int iy, int ix,
-                                                 int component)
+inline std::array<float64, 2> mc2_face_pair(const nix::Array4D<float64>& array, int direction,
+                                            int iz, int iy, int ix, int component)
 {
   const auto value = [&](int offset) {
     return array(iz + (direction == 2 ? offset : 0), iy + (direction == 1 ? offset : 0),
@@ -123,7 +118,7 @@ inline std::array<nix::float64, 2> mc2_face_pair(const nix::Array4D<nix::float64
           mc2_reconstruct(value(0), value(1), value(2)).right};
 }
 
-inline void compute_mc2_face_fluxes(HybridChunk::DataContainer& data, nix::float64 time_step,
+inline void compute_mc2_face_fluxes(HybridChunk::DataContainer& data, float64 time_step,
                                     const FluidParameters& parameters)
 {
   data.fluid_flux.fill(0);
@@ -205,17 +200,17 @@ inline void compute_mc2_edge_electric(HybridChunk::DataContainer& data)
     return 0.5 * (data.phase_face(iz0, iy0, ix0, direction, branch) +
                   data.phase_face(iz1, iy1, ix1, direction, branch));
   };
-  const auto positive = [&](const nix::Array4D<nix::float64>& array, int direction, int iz, int iy,
+  const auto positive = [&](const nix::Array4D<float64>& array, int direction, int iz, int iy,
                             int ix, int electric_component, int magnetic_component,
-                            nix::float64 phase_max, nix::float64 phase_min) {
+                            float64 phase_max, float64 phase_min) {
     const auto electric = mc2_face_pair(array, direction, iz, iy, ix, electric_component);
     const auto magnetic = mc2_face_pair(array, direction, iz, iy, ix, magnetic_component);
     return hll_edge_electric_positive(electric[0], electric[1], magnetic[0], magnetic[1], phase_max,
                                       phase_min, data.light_speed);
   };
-  const auto negative = [&](const nix::Array4D<nix::float64>& array, int direction, int iz, int iy,
+  const auto negative = [&](const nix::Array4D<float64>& array, int direction, int iz, int iy,
                             int ix, int electric_component, int magnetic_component,
-                            nix::float64 phase_max, nix::float64 phase_min) {
+                            float64 phase_max, float64 phase_min) {
     const auto electric = mc2_face_pair(array, direction, iz, iy, ix, electric_component);
     const auto magnetic = mc2_face_pair(array, direction, iz, iy, ix, magnetic_component);
     return hll_edge_electric_negative(electric[0], electric[1], magnetic[0], magnetic[1], phase_max,

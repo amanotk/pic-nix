@@ -2,6 +2,7 @@
 #ifndef _HYBRID_HALO_HPP_
 #define _HYBRID_HALO_HPP_
 
+#include "hybrid.hpp"
 #include "nix/halo3d.hpp"
 
 #include "nix/array_types.hpp"
@@ -11,10 +12,10 @@
 namespace hybrid
 {
 template <typename Chunk>
-class Rank5CopyHalo3D : public nix::Halo3D<nix::Array5D<nix::float64>, Chunk, true>
+class Rank5CopyHalo3D : public nix::Halo3D<nix::Array5D<float64>, Chunk, true>
 {
 public:
-  using Base = nix::Halo3D<nix::Array5D<nix::float64>, Chunk, true>;
+  using Base = nix::Halo3D<nix::Array5D<float64>, Chunk, true>;
   using Base::Base;
   using Base::chunk;
   using Base::data;
@@ -31,7 +32,7 @@ public:
     auto Ix   = xt::range(send_bound[2][0], send_bound[2][1] + 1);
     auto view = xt::strided_view(*data, {Iz, Iy, Ix, xt::ellipsis()});
 
-    auto* ptr = static_cast<nix::float64*>(mpibuf->get_send_buffer(iz, iy, ix));
+    auto* ptr = static_cast<float64*>(mpibuf->get_send_buffer(iz, iy, ix));
     std::copy(view.begin(), view.end(), ptr);
     mpibuf->sendtype(iz, iy, ix) = MPI_BYTE;
     mpibuf->recvtype(iz, iy, ix) = MPI_BYTE;
@@ -53,7 +54,7 @@ public:
     auto Ix   = xt::range(recv_bound[2][0], recv_bound[2][1] + 1);
     auto view = xt::strided_view(*data, {Iz, Iy, Ix, xt::ellipsis()});
 
-    auto* ptr = static_cast<nix::float64*>(mpibuf->get_recv_buffer(iz, iy, ix));
+    auto* ptr = static_cast<float64*>(mpibuf->get_recv_buffer(iz, iy, ix));
     std::copy(ptr, ptr + view.size(), view.begin());
     return true;
   }

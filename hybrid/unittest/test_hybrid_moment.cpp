@@ -14,16 +14,15 @@ namespace
 {
 hybrid::HybridChunk make_moment_chunk(int species = 1, bool one_dimensional = false)
 {
-  const nix::Dims3D dims = one_dimensional ? nix::Dims3D{1, 1, 6} : nix::Dims3D{6, 6, 6};
-  const nix::Bool3D has_dim =
-      one_dimensional ? nix::Bool3D{false, false, true} : nix::Bool3D{true, true, true};
-  const int           offset[3] = {0, 0, 0};
-  const int           global[3] = {dims[0], dims[1], dims[2]};
-  nix::json           config    = {{"Ns", species},
-                                   {"cc", 10.0},
-                                   {"gamma", 5.0 / 3.0},
-                                   {"delh", 1.0},
-                                   {"option", nix::json::object()}};
+  const Dims3D dims      = one_dimensional ? Dims3D{1, 1, 6} : Dims3D{6, 6, 6};
+  const Bool3D has_dim   = one_dimensional ? Bool3D{false, false, true} : Bool3D{true, true, true};
+  const int    offset[3] = {0, 0, 0};
+  const int    global[3] = {dims[0], dims[1], dims[2]};
+  nix::json    config    = {{"Ns", species},
+                            {"cc", 10.0},
+                            {"gamma", 5.0 / 3.0},
+                            {"delh", 1.0},
+                            {"option", nix::json::object()}};
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);

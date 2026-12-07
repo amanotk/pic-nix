@@ -24,7 +24,7 @@ TEST_CASE("PCC2 stage flow preserves uniform conservative update trajectory")
   const hybrid::engine::VectorState  background     = {0.2, -0.1, 0.3};
   const hybrid::engine::CurrentState current        = {0.4, -0.2, 0.3, -0.5};
   const auto                         params         = fluid_params();
-  const nix::float64                 dt             = 0.05;
+  const float64                      dt             = 0.05;
 
   const auto accepted_cons = hybrid::engine::conservative(accepted_fluid, accepted_field, params);
   const auto rhs = hybrid::engine::fluid_rhs(dt, accepted_field, current, background, params);

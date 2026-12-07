@@ -2,7 +2,7 @@
 #ifndef _HYBRID_ENGINE_RK3_HPP_
 #define _HYBRID_ENGINE_RK3_HPP_
 
-#include "nix/nix.hpp"
+#include "hybrid.hpp"
 
 #include <array>
 
@@ -19,9 +19,9 @@ namespace hybrid::engine
 /// right-hand side evaluated with the current state u.
 ///
 struct Rk3Coefficients {
-  nix::float64 initial;
-  nix::float64 current;
-  nix::float64 increment;
+  float64 initial;
+  float64 current;
+  float64 increment;
 };
 
 /// stages of the TVD third-order Runge-Kutta scheme (Shu and Osher, J. Comput. Phys., 1988)

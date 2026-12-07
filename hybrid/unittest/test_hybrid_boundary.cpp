@@ -135,13 +135,13 @@ void run_boundary_test(const HybridTestGrid& grid)
 
 void run_dlb_rebind_test()
 {
-  constexpr int     num_chunks  = 4;
-  const int         rank        = get_mpi_rank();
-  const nix::Dims3D local_dims  = {1, 1, 6};
-  const nix::Dims3D global_dims = {1, 1, num_chunks * local_dims[2]};
-  const nix::Bool3D has_dim     = {false, false, true};
-  auto              chunkmap    = std::make_unique<nix::ChunkMap>(1, 1, num_chunks);
-  std::vector<int>  boundary    = {0, 2, 4};
+  constexpr int    num_chunks  = 4;
+  const int        rank        = get_mpi_rank();
+  const Dims3D     local_dims  = {1, 1, 6};
+  const Dims3D     global_dims = {1, 1, num_chunks * local_dims[2]};
+  const Bool3D     has_dim     = {false, false, true};
+  auto             chunkmap    = std::make_unique<nix::ChunkMap>(1, 1, num_chunks);
+  std::vector<int> boundary    = {0, 2, 4};
   chunkmap->set_rank_boundary(boundary);
 
   std::vector<std::shared_ptr<hybrid::HybridChunk>> local_chunks;
@@ -212,10 +212,8 @@ void run_dlb_rebind_test()
     }
   };
 
-  exchange_all(
-      [](auto& data) -> auto& { return data.fluid; }, hybrid::BoundaryCopy10);
-  exchange_all(
-      [](auto& data) -> auto& { return data.moment_kinetic; }, hybrid::BoundaryMomentCopy);
+  exchange_all([](auto& data) -> auto& { return data.fluid; }, hybrid::BoundaryCopy10);
+  exchange_all([](auto& data) -> auto& { return data.moment_kinetic; }, hybrid::BoundaryMomentCopy);
   for (const auto& chunk : local_chunks) {
     auto data = chunk->get_internal_data();
     for (int ix = 0; ix < static_cast<int>(data.fluid.shape()[2]); ++ix) {
@@ -238,8 +236,8 @@ void run_dlb_rebind_test()
   for (auto& chunk : local_chunks) {
     chunk->get_internal_data().moment_kinetic.fill(1);
   }
-  exchange_all(
-      [](auto& data) -> auto& { return data.moment_kinetic; }, hybrid::BoundaryMomentAccum);
+  exchange_all([](auto& data) -> auto& { return data.moment_kinetic; },
+               hybrid::BoundaryMomentAccum);
   for (const auto& chunk : local_chunks) {
     auto data = chunk->get_internal_data();
     for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {

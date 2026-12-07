@@ -36,10 +36,8 @@ TEST_CASE("accelerated fluid + kinetic moment accumulation fills ohm_moment")
   constexpr int ny = 3;
   constexpr int nx = 3;
 
-  nix::Array4D<nix::float64> ohm =
-      xt::zeros<nix::float64>({nz, ny, nx, hybrid::num_moment_components});
-  nix::Array5D<nix::float64> kin =
-      xt::zeros<nix::float64>({nz, ny, nx, 2, hybrid::num_moment_components});
+  nix::Array4D<float64> ohm = xt::zeros<float64>({nz, ny, nx, hybrid::num_moment_components});
+  nix::Array5D<float64> kin = xt::zeros<float64>({nz, ny, nx, 2, hybrid::num_moment_components});
 
   kin(1, 1, 1, 0, hybrid::moment_component::density)    = 0.1;
   kin(1, 1, 1, 0, hybrid::moment_component::momentum_x) = 0.02;
@@ -76,9 +74,9 @@ TEST_CASE("solve_ssor2_electric adapts DataContainer arrays to solver workspace"
   constexpr int total_ny    = interior_ny + 2;
   constexpr int total_nx    = interior_nx + 2;
 
-  nix::Array4D<nix::float64> field  = xt::zeros<nix::float64>({total_nz, total_ny, total_nx, 6});
-  nix::Array4D<nix::float64> source = xt::zeros<nix::float64>({total_nz, total_ny, total_nx, 4});
-  nix::float64               coeff  = 1.5;
+  nix::Array4D<float64> field  = xt::zeros<float64>({total_nz, total_ny, total_nx, 6});
+  nix::Array4D<float64> source = xt::zeros<float64>({total_nz, total_ny, total_nx, 4});
+  float64               coeff  = 1.5;
   for (int iz = 0; iz < total_nz; ++iz) {
     for (int iy = 0; iy < total_ny; ++iy) {
       for (int ix = 0; ix < total_nx; ++ix) {

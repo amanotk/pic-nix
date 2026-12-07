@@ -14,19 +14,19 @@
 namespace hybrid::engine
 {
 struct Ssor2Config {
-  int          max_iterations = 100;
-  nix::float64 tolerance      = 1.0e-5;
+  int     max_iterations = 100;
+  float64 tolerance      = 1.0e-5;
 };
 
 struct Ssor2Workspace {
-  nix::Array4D<nix::float64>& field;
-  nix::Array4D<nix::float64>& source;
-  int                         Lbx;
-  int                         Ubx;
-  int                         Lby;
-  int                         Uby;
-  int                         Lbz;
-  int                         Ubz;
+  nix::Array4D<float64>& field;
+  nix::Array4D<float64>& source;
+  int                    Lbx;
+  int                    Ubx;
+  int                    Lby;
+  int                    Uby;
+  int                    Lbz;
+  int                    Ubz;
 };
 
 inline void ssor2_forward_sweep(Ssor2Workspace& workspace, const OhmSolverCoefficients& coeff)
@@ -36,8 +36,8 @@ inline void ssor2_forward_sweep(Ssor2Workspace& workspace, const OhmSolverCoeffi
   for (int iz = workspace.Lbz; iz <= workspace.Ubz; ++iz) {
     for (int iy = workspace.Lby; iy <= workspace.Uby; ++iy) {
       for (int ix = workspace.Lbx; ix <= workspace.Ubx; ++ix) {
-        const nix::float64 coeff_denom = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
-        eb(iz, iy, ix, 0)              = (src(iz, iy, ix, 1) +
+        const float64 coeff_denom = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
+        eb(iz, iy, ix, 0)         = (src(iz, iy, ix, 1) +
                              coeff.laplacian_x * (eb(iz, iy, ix - 1, 0) + eb(iz, iy, ix + 1, 0)) +
                              coeff.laplacian_y * (eb(iz, iy - 1, ix, 0) + eb(iz, iy + 1, ix, 0)) +
                              coeff.laplacian_z * (eb(iz - 1, iy, ix, 0) + eb(iz + 1, iy, ix, 0))) /
@@ -64,8 +64,8 @@ inline void ssor2_backward_sweep(Ssor2Workspace& workspace, const OhmSolverCoeff
   for (int iz = workspace.Ubz; iz >= workspace.Lbz; --iz) {
     for (int iy = workspace.Uby; iy >= workspace.Lby; --iy) {
       for (int ix = workspace.Ubx; ix >= workspace.Lbx; --ix) {
-        const nix::float64 coeff_denom = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
-        eb(iz, iy, ix, 0)              = (src(iz, iy, ix, 1) +
+        const float64 coeff_denom = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
+        eb(iz, iy, ix, 0)         = (src(iz, iy, ix, 1) +
                              coeff.laplacian_x * (eb(iz, iy, ix - 1, 0) + eb(iz, iy, ix + 1, 0)) +
                              coeff.laplacian_y * (eb(iz, iy - 1, ix, 0) + eb(iz, iy + 1, ix, 0)) +
                              coeff.laplacian_z * (eb(iz - 1, iy, ix, 0) + eb(iz + 1, iy, ix, 0))) /
@@ -85,36 +85,33 @@ inline void ssor2_backward_sweep(Ssor2Workspace& workspace, const OhmSolverCoeff
   }
 }
 
-inline std::pair<nix::float64, nix::float64>
-ssor2_local_residual(const Ssor2Workspace& workspace, const OhmSolverCoefficients& coeff)
+inline std::pair<float64, float64> ssor2_local_residual(const Ssor2Workspace&        workspace,
+                                                        const OhmSolverCoefficients& coeff)
 {
-  auto&        eb        = workspace.field;
-  const auto&  src       = workspace.source;
-  nix::float64 error_sum = 0;
-  nix::float64 norm_sum  = 0;
+  auto&       eb        = workspace.field;
+  const auto& src       = workspace.source;
+  float64     error_sum = 0;
+  float64     norm_sum  = 0;
   for (int iz = workspace.Lbz; iz <= workspace.Ubz; ++iz) {
     for (int iy = workspace.Lby; iy <= workspace.Uby; ++iy) {
       for (int ix = workspace.Lbx; ix <= workspace.Ubx; ++ix) {
-        const nix::float64 coefficient = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
-        const nix::float64 laplacian_e0 =
+        const float64 coefficient = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
+        const float64 laplacian_e0 =
             coeff.laplacian_x * (eb(iz, iy, ix - 1, 0) + eb(iz, iy, ix + 1, 0)) +
             coeff.laplacian_y * (eb(iz, iy - 1, ix, 0) + eb(iz, iy + 1, ix, 0)) +
             coeff.laplacian_z * (eb(iz - 1, iy, ix, 0) + eb(iz + 1, iy, ix, 0));
-        const nix::float64 laplacian_e1 =
+        const float64 laplacian_e1 =
             coeff.laplacian_x * (eb(iz, iy, ix - 1, 1) + eb(iz, iy, ix + 1, 1)) +
             coeff.laplacian_y * (eb(iz, iy - 1, ix, 1) + eb(iz, iy + 1, ix, 1)) +
             coeff.laplacian_z * (eb(iz - 1, iy, ix, 1) + eb(iz + 1, iy, ix, 1));
-        const nix::float64 laplacian_e2 =
+        const float64 laplacian_e2 =
             coeff.laplacian_x * (eb(iz, iy, ix - 1, 2) + eb(iz, iy, ix + 1, 2)) +
             coeff.laplacian_y * (eb(iz, iy - 1, ix, 2) + eb(iz, iy + 1, ix, 2)) +
             coeff.laplacian_z * (eb(iz - 1, iy, ix, 2) + eb(iz + 1, iy, ix, 2));
 
-        const nix::float64 ex =
-            eb(iz, iy, ix, 0) * coefficient - (src(iz, iy, ix, 1) + laplacian_e0);
-        const nix::float64 ey =
-            eb(iz, iy, ix, 1) * coefficient - (src(iz, iy, ix, 2) + laplacian_e1);
-        const nix::float64 ez =
-            eb(iz, iy, ix, 2) * coefficient - (src(iz, iy, ix, 3) + laplacian_e2);
+        const float64 ex = eb(iz, iy, ix, 0) * coefficient - (src(iz, iy, ix, 1) + laplacian_e0);
+        const float64 ey = eb(iz, iy, ix, 1) * coefficient - (src(iz, iy, ix, 2) + laplacian_e1);
+        const float64 ez = eb(iz, iy, ix, 2) * coefficient - (src(iz, iy, ix, 3) + laplacian_e2);
 
         error_sum += ex * ex + ey * ey + ez * ez;
         norm_sum += src(iz, iy, ix, 1) * src(iz, iy, ix, 1) +
@@ -163,8 +160,8 @@ public:
       });
       context.exchange_electric();
 
-      nix::float64 local_error_sum = 0;
-      nix::float64 local_norm_sum  = 0;
+      float64 local_error_sum = 0;
+      float64 local_norm_sum  = 0;
       context.for_each_system([&](OhmSystemView& system) {
         Ssor2Workspace workspace         = {system.electric_field,
                                             system.source,
@@ -212,9 +209,7 @@ inline OhmSolveStats solve_ssor2(Ssor2Workspace& workspace, const OhmSolverCoeff
         operation(system);
       },
       []() {},
-      [](nix::float64 error_sum, nix::float64 norm_sum) {
-        return std::pair{error_sum, norm_sum};
-      },
+      [](float64 error_sum, float64 norm_sum) { return std::pair{error_sum, norm_sum}; },
       [](int, const OhmSolveStats&) {},
   };
   LegacySsor2 solver(coeff, config);

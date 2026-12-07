@@ -2,6 +2,7 @@
 #ifndef _HYBRID_ENGINE_INTERPOLATION_HPP_
 #define _HYBRID_ENGINE_INTERPOLATION_HPP_
 
+#include "hybrid.hpp"
 #include "nix/array_types.hpp"
 #include "nix/xtensor/xtensor_particle.hpp"
 
@@ -10,19 +11,18 @@
 
 namespace hybrid::engine
 {
-using Position   = std::array<nix::float64, 3>;
+using Position   = std::array<float64, 3>;
 using GridIndex  = std::array<int, 3>;
-using FieldValue = std::array<nix::float64, 6>;
+using FieldValue = std::array<float64, 6>;
 
-inline nix::float64 shape2(nix::float64 particle_position, nix::float64 grid_position,
-                           nix::float64 reciprocal_spacing)
+inline float64 shape2(float64 particle_position, float64 grid_position, float64 reciprocal_spacing)
 {
-  const nix::float64 distance = std::abs((particle_position - grid_position) * reciprocal_spacing);
+  const float64 distance = std::abs((particle_position - grid_position) * reciprocal_spacing);
   if (distance <= 0.5) {
     return 0.75 - distance * distance;
   }
   if (distance <= 1.5) {
-    const nix::float64 edge_distance = 1.5 - distance;
+    const float64 edge_distance = 1.5 - distance;
     return 0.5 * edge_distance * edge_distance;
   }
   return 0;
@@ -45,29 +45,29 @@ inline GridIndex particle_cell(const nix::XtensorParticle& particle, const Posit
   return {iz, iy, ix};
 }
 
-inline FieldValue interpolate_collocated(const nix::Array4D<nix::float64>& field,
-                                         const nix::Array4D<nix::float64>& background,
-                                         const nix::XtensorParticle&       particle,
+inline FieldValue interpolate_collocated(const nix::Array4D<float64>& field,
+                                         const nix::Array4D<float64>& background,
+                                         const nix::XtensorParticle&  particle,
                                          const GridIndex& anchor, const Position& position)
 {
-  std::array<nix::float64, 5> weight_x = {};
-  std::array<nix::float64, 5> weight_y = {};
-  std::array<nix::float64, 5> weight_z = {};
+  std::array<float64, 5> weight_x = {};
+  std::array<float64, 5> weight_y = {};
+  std::array<float64, 5> weight_z = {};
 
   for (int offset = -2; offset <= 2; ++offset) {
     const int slot = offset + 2;
     if (particle.has_xdim) {
-      const nix::float64 coordinate =
+      const float64 coordinate =
           particle.xmin + particle.delx * (anchor[2] + offset - particle.Lbx + 0.5);
       weight_x[slot] = shape2(position[0], coordinate, 1.0 / particle.delx);
     }
     if (particle.has_ydim) {
-      const nix::float64 coordinate =
+      const float64 coordinate =
           particle.ymin + particle.dely * (anchor[1] + offset - particle.Lby + 0.5);
       weight_y[slot] = shape2(position[1], coordinate, 1.0 / particle.dely);
     }
     if (particle.has_zdim) {
-      const nix::float64 coordinate =
+      const float64 coordinate =
           particle.zmin + particle.delz * (anchor[0] + offset - particle.Lbz + 0.5);
       weight_z[slot] = shape2(position[2], coordinate, 1.0 / particle.delz);
     }
@@ -86,7 +86,7 @@ inline FieldValue interpolate_collocated(const nix::Array4D<nix::float64>& field
   for (int jz = 0; jz < 5; ++jz) {
     for (int jy = 0; jy < 5; ++jy) {
       for (int jx = 0; jx < 5; ++jx) {
-        const nix::float64 weight = weight_x[jx] * weight_y[jy] * weight_z[jz];
+        const float64 weight = weight_x[jx] * weight_y[jy] * weight_z[jz];
         if (weight == 0) {
           continue;
         }

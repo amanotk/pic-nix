@@ -6,8 +6,8 @@
 
 namespace
 {
-void fill_boundary(nix::Array4D<nix::float64>& field, int Lbx, int Ubx, int Lby, int Uby, int Lbz,
-                   int Ubz, nix::float64 ex, nix::float64 ey, nix::float64 ez)
+void fill_boundary(nix::Array4D<float64>& field, int Lbx, int Ubx, int Lby, int Uby, int Lbz,
+                   int Ubz, float64 ex, float64 ey, float64 ez)
 {
   for (int iz = Lbz - 1; iz <= Ubz + 1; ++iz) {
     for (int iy = Lby - 1; iy <= Uby + 1; ++iy) {
@@ -41,10 +41,10 @@ void fill_boundary(nix::Array4D<nix::float64>& field, int Lbx, int Ubx, int Lby,
   }
 }
 
-nix::Array4D<nix::float64> make_constant_source(int nz, int ny, int nx, nix::float64 coeff,
-                                                nix::float64 vx, nix::float64 vy, nix::float64 vz)
+nix::Array4D<float64> make_constant_source(int nz, int ny, int nx, float64 coeff, float64 vx,
+                                           float64 vy, float64 vz)
 {
-  nix::Array4D<nix::float64> src = xt::zeros<nix::float64>({nz, ny, nx, 4});
+  nix::Array4D<float64> src = xt::zeros<float64>({nz, ny, nx, 4});
   for (int iz = 0; iz < nz; ++iz) {
     for (int iy = 0; iy < ny; ++iy) {
       for (int ix = 0; ix < nx; ++ix) {
@@ -68,8 +68,8 @@ TEST_CASE("SSOR2 solver converges on manufactured constant solution")
   constexpr int total_ny    = interior_ny + 2;
   constexpr int total_nx    = interior_nx + 2;
 
-  nix::Array4D<nix::float64> field = xt::zeros<nix::float64>({total_nz, total_ny, total_nx, 6});
-  nix::Array4D<nix::float64> source =
+  nix::Array4D<float64> field = xt::zeros<float64>({total_nz, total_ny, total_nx, 6});
+  nix::Array4D<float64> source =
       make_constant_source(total_nz, total_ny, total_nx, 1.5, 2.0, -3.0, 1.0);
   fill_boundary(field, 1, interior_nx, 1, interior_ny, 1, interior_nz, 2.0, -3.0, 1.0);
 
@@ -101,8 +101,8 @@ TEST_CASE("SSOR2 solver converges to zero on constant source with zero boundary"
   constexpr int total_ny    = interior_ny + 2;
   constexpr int total_nx    = interior_nx + 2;
 
-  nix::Array4D<nix::float64>     field = xt::zeros<nix::float64>({total_nz, total_ny, total_nx, 6});
-  nix::Array4D<nix::float64>     source = xt::ones<nix::float64>({total_nz, total_ny, total_nx, 4});
+  nix::Array4D<float64>          field     = xt::zeros<float64>({total_nz, total_ny, total_nx, 6});
+  nix::Array4D<float64>          source    = xt::ones<float64>({total_nz, total_ny, total_nx, 4});
   hybrid::engine::Ssor2Workspace workspace = {field, source,      1, interior_nx,
                                               1,     interior_ny, 1, interior_nz};
   const auto coeff = hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0);
@@ -115,8 +115,8 @@ TEST_CASE("SSOR2 solver converges to zero on constant source with zero boundary"
 
 TEST_CASE("Legacy SSOR2 applies one globally synchronized iteration sequence")
 {
-  nix::Array4D<nix::float64>      field                = xt::zeros<nix::float64>({3, 3, 3, 6});
-  nix::Array4D<nix::float64>      source               = xt::ones<nix::float64>({3, 3, 3, 4});
+  nix::Array4D<float64>           field                = xt::zeros<float64>({3, 3, 3, 6});
+  nix::Array4D<float64>           source               = xt::ones<float64>({3, 3, 3, 4});
   hybrid::engine::OhmSystemView   system               = {field, source, 1, 1, 1, 1, 1, 1};
   int                             system_operations    = 0;
   int                             exchanges            = 0;
@@ -124,17 +124,17 @@ TEST_CASE("Legacy SSOR2 applies one globally synchronized iteration sequence")
   int                             recorded_iterations  = 0;
   bool                            recorded_convergence = false;
   hybrid::engine::OhmSolveContext context              = {
-                   [&](const hybrid::engine::OhmSystemOperation& operation) {
+      [&](const hybrid::engine::OhmSystemOperation& operation) {
         ++system_operations;
         operation(system);
       },
-                   [&]() { ++exchanges; },
-                   [&](nix::float64, nix::float64) {
+      [&]() { ++exchanges; },
+      [&](float64, float64) {
         ++reductions;
-        return reductions == 1 ? std::pair<nix::float64, nix::float64>{1.0, 1.0}
-                                            : std::pair<nix::float64, nix::float64>{1.0e-12, 1.0};
+        return reductions == 1 ? std::pair<float64, float64>{1.0, 1.0}
+                                            : std::pair<float64, float64>{1.0e-12, 1.0};
       },
-                   [&](int iteration, const hybrid::engine::OhmSolveStats& stats) {
+      [&](int iteration, const hybrid::engine::OhmSolveStats& stats) {
         recorded_iterations  = iteration;
         recorded_convergence = stats.converged;
       },
@@ -158,15 +158,13 @@ TEST_CASE("Legacy SSOR2 applies one globally synchronized iteration sequence")
 
 TEST_CASE("Legacy SSOR2 reports iteration exhaustion as failure")
 {
-  nix::Array4D<nix::float64>      field   = xt::zeros<nix::float64>({3, 3, 3, 6});
-  nix::Array4D<nix::float64>      source  = xt::ones<nix::float64>({3, 3, 3, 4});
+  nix::Array4D<float64>           field   = xt::zeros<float64>({3, 3, 3, 6});
+  nix::Array4D<float64>           source  = xt::ones<float64>({3, 3, 3, 4});
   hybrid::engine::OhmSystemView   system  = {field, source, 1, 1, 1, 1, 1, 1};
   hybrid::engine::OhmSolveContext context = {
       [&](const hybrid::engine::OhmSystemOperation& operation) { operation(system); },
       []() {},
-      [](nix::float64, nix::float64) {
-        return std::pair<nix::float64, nix::float64>{1.0, 1.0};
-      },
+      [](float64, float64) { return std::pair<float64, float64>{1.0, 1.0}; },
       [](int, const hybrid::engine::OhmSolveStats&) {},
   };
   const auto coeff = hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0);

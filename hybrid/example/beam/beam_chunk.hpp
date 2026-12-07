@@ -27,17 +27,17 @@ public:
     int random_seed = option.value("random_seed", 42);
     // incorporate chunk ID so each chunk gets a distinct, reproducible sequence
     random_seed += 1000 * myid;
-    int          Npc   = config["Npc"].get<int>();
-    int          Mpc   = config["Mpc"].get<int>();
-    nix::float64 mie   = config["mie"].get<nix::float64>();
-    nix::float64 tie   = config["tie"].get<nix::float64>();
-    nix::float64 betae = config["betae"].get<nix::float64>();
-    nix::float64 nb    = config["nb"].get<nix::float64>();
-    nix::float64 vcpa  = config["vcpa"].get<nix::float64>();
-    nix::float64 vcpe  = config["vcpe"].get<nix::float64>();
-    nix::float64 vbd   = config["vbd"].get<nix::float64>();
-    nix::float64 vbpa  = config["vbpa"].get<nix::float64>();
-    nix::float64 vbpe  = config["vbpe"].get<nix::float64>();
+    int     Npc   = config["Npc"].get<int>();
+    int     Mpc   = config["Mpc"].get<int>();
+    float64 mie   = config["mie"].get<float64>();
+    float64 tie   = config["tie"].get<float64>();
+    float64 betae = config["betae"].get<float64>();
+    float64 nb    = config["nb"].get<float64>();
+    float64 vcpa  = config["vcpa"].get<float64>();
+    float64 vcpe  = config["vcpe"].get<float64>();
+    float64 vbd   = config["vbd"].get<float64>();
+    float64 vbpa  = config["vbpa"].get<float64>();
+    float64 vbpe  = config["vbpe"].get<float64>();
 
     if (num_species != 2) {
       throw std::invalid_argument("Hybrid beam setup requires exactly two kinetic species");
@@ -60,22 +60,22 @@ public:
       throw std::invalid_argument("Hybrid beam thermal speeds must be finite and nonnegative");
     }
 
-    const nix::float64 roe = 1.0 / mie;
-    const nix::float64 roi = 1.0 - nb;
-    const nix::float64 rob = nb;
-    const nix::float64 pre = betae;
-    const nix::float64 b0  = std::sqrt(nix::math::pi4);
-    const nix::float64 bx  = 1.0 * b0;
+    const float64 roe = 1.0 / mie;
+    const float64 roi = 1.0 - nb;
+    const float64 rob = nb;
+    const float64 pre = betae;
+    const float64 b0  = std::sqrt(nix::math::pi4);
+    const float64 bx  = 1.0 * b0;
 
-    const nix::float64 qmk = light_speed / std::sqrt(nix::math::pi4);
+    const float64 qmk = light_speed / std::sqrt(nix::math::pi4);
 
     // adiabatic electrons with the initial pressure and density
     electron_entropy = pre / std::pow(roe, adiabatic_index);
 
-    const std::array<nix::float64, 2> species_mass  = {roi / Npc, rob / Npc};
-    const std::array<nix::float64, 2> species_drift = {-vbd * nb, vbd};
-    const std::array<nix::float64, 2> species_vt_pa = {vcpa, vbpa};
-    const std::array<nix::float64, 2> species_vt_pe = {vcpe, vbpe};
+    const std::array<float64, 2> species_mass  = {roi / Npc, rob / Npc};
+    const std::array<float64, 2> species_drift = {-vbd * nb, vbd};
+    const std::array<float64, 2> species_vt_pa = {vcpa, vbpa};
+    const std::array<float64, 2> species_vt_pe = {vcpe, vbpe};
 
     const auto [local_xmin, local_xmax] = get_xrange();
     const auto [local_ymin, local_ymax] = get_yrange();
@@ -100,10 +100,10 @@ public:
       p.m     = species_mass[species];
       p.Np    = local_np;
 
-      const nix::float64 drift   = species_drift[species];
-      const nix::float64 vt_pa   = species_vt_pa[species];
-      const nix::float64 vt_pe   = species_vt_pe[species];
-      const nix::int64   id_base = static_cast<nix::int64>(myid) * local_np;
+      const float64 drift   = species_drift[species];
+      const float64 vt_pa   = species_vt_pa[species];
+      const float64 vt_pe   = species_vt_pe[species];
+      const int64   id_base = static_cast<int64>(myid) * local_np;
 
       for (int ip = 0; ip < local_np; ++ip) {
         p.xu(ip, 0) = local_xmin + uniform(mtp) * local_xlen;
@@ -114,8 +114,8 @@ public:
         p.xu(ip, 4) = normal(mtv) * vt_pe;
         p.xu(ip, 5) = normal(mtv) * vt_pe;
 
-        nix::int64 id = id_base + ip;
-        std::memcpy(&p.xu(ip, 6), &id, sizeof(nix::int64));
+        int64 id = id_base + ip;
+        std::memcpy(&p.xu(ip, 6), &id, sizeof(int64));
       }
       p.count(0, p.Np - 1, true, order);
       p.sort();

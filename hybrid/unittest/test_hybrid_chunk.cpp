@@ -19,10 +19,10 @@
 namespace
 {
 template <typename Array>
-void fill_sequence(Array& array, nix::float64 offset)
+void fill_sequence(Array& array, float64 offset)
 {
   for (size_t i = 0; i < array.size(); ++i) {
-    array.data()[i] = offset + static_cast<nix::float64>(i);
+    array.data()[i] = offset + static_cast<float64>(i);
   }
 }
 
@@ -40,16 +40,16 @@ bool array_is_zero(const Array& array)
 
 hybrid::HybridChunk make_chunk()
 {
-  const nix::Dims3D dims{2, 3, 4};
-  const nix::Bool3D has_dim{true, true, true};
-  const int         offset[3] = {0, 0, 0};
-  const int         global[3] = {2, 3, 4};
-  nix::json         config    = {
-                 {"Ns", 2},
-                 {"cc", 10000.0},
-                 {"gamma", 5.0 / 3.0},
-                 {"delh", 0.25},
-                 {"option", {{"cell_load", 2.0}}},
+  const Dims3D dims{2, 3, 4};
+  const Bool3D has_dim{true, true, true};
+  const int    offset[3] = {0, 0, 0};
+  const int    global[3] = {2, 3, 4};
+  nix::json    config    = {
+      {"Ns", 2},
+      {"cc", 10000.0},
+      {"gamma", 5.0 / 3.0},
+      {"delh", 0.25},
+      {"option", {{"cell_load", 2.0}}},
   };
 
   hybrid::HybridChunk chunk(dims, has_dim, 7);
@@ -175,13 +175,13 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
     fill_sequence(particle.xu, 300 + 10 * species);
     fill_sequence(particle.xv, 400 + 10 * species);
     for (size_t i = 0; i < particle.gindex.size(); ++i) {
-      particle.gindex.data()[i] = static_cast<nix::int32>(i + species);
+      particle.gindex.data()[i] = static_cast<int32>(i + species);
     }
     for (size_t i = 0; i < particle.pindex.size(); ++i) {
-      particle.pindex.data()[i] = static_cast<nix::int32>(2 * i + species);
+      particle.pindex.data()[i] = static_cast<int32>(2 * i + species);
     }
     for (size_t i = 0; i < particle.pcount.size(); ++i) {
-      particle.pcount.data()[i] = static_cast<nix::int32>(3 * i + species);
+      particle.pcount.data()[i] = static_cast<int32>(3 * i + species);
     }
   }
   src.load[hybrid::LoadCell]     = 3.5;
@@ -192,8 +192,8 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   std::vector<uint8_t> buffer(size);
   REQUIRE(source.pack(buffer.data(), 0) == size);
 
-  const nix::Dims3D   dims{2, 3, 4};
-  const nix::Bool3D   has_dim{true, true, true};
+  const Dims3D        dims{2, 3, 4};
+  const Bool3D        has_dim{true, true, true};
   hybrid::HybridChunk restored(dims, has_dim);
   REQUIRE(restored.unpack(buffer.data(), 0) == size);
   auto dst = restored.get_internal_data();
@@ -308,8 +308,8 @@ TEST_CASE("HybridChunk rejects serialization during an active exchange")
 TEST_CASE("beam initialization sets up particles with Maxwellian velocities", "[hybrid][beam]")
 {
   using namespace hybrid;
-  nix::Dims3D     dims    = {4, 2, 2};
-  nix::Bool3D     has_dim = {true, true, true};
+  Dims3D          dims    = {4, 2, 2};
+  Bool3D          has_dim = {true, true, true};
   beam::BeamChunk chunk(dims, has_dim, 0);
 
   chunk.set_boundary_margin(hybrid::boundary_margin);
@@ -382,8 +382,8 @@ TEST_CASE("beam initialization sets up particles with Maxwellian velocities", "[
 TEST_CASE("beam initialization rejects invalid parameters", "[hybrid][beam]")
 {
   const auto setup = [](nix::json config) {
-    const nix::Dims3D       dims{2, 2, 2};
-    const nix::Bool3D       has_dim{true, true, true};
+    const Dims3D            dims{2, 2, 2};
+    const Bool3D            has_dim{true, true, true};
     const int               offset[3] = {0, 0, 0};
     const int               global[3] = {2, 2, 2};
     hybrid::beam::BeamChunk chunk(dims, has_dim, 0);

@@ -15,17 +15,17 @@
 #include <vector>
 
 struct HybridTestGrid {
-  nix::Dims3D        gdims;
-  nix::Bool3D        has_dim;
+  Dims3D             gdims;
+  Bool3D             has_dim;
   std::array<int, 3> cdims;
   int                mpi_size;
 };
 
 struct HybridExchangeContext {
   std::shared_ptr<hybrid::HybridChunk> chunk;
-  nix::Dims3D                          gdims;
-  nix::Bool3D                          has_dim;
-  nix::Dims3D                          local_dims;
+  Dims3D                               gdims;
+  Bool3D                               has_dim;
+  Dims3D                               local_dims;
   std::array<int, 3>                   cdims;
   std::array<int, 3>                   coord;
   std::vector<MPI_Comm>                communicators;
@@ -59,9 +59,9 @@ inline HybridExchangeContext build_hybrid_exchange_context(const HybridTestGrid&
   REQUIRE(get_mpi_size() == grid.mpi_size);
   const int rank = get_mpi_rank();
 
-  nix::Dims3D local_dims = {grid.gdims[0] / grid.cdims[0], grid.gdims[1] / grid.cdims[1],
-                            grid.gdims[2] / grid.cdims[2]};
-  auto chunkmap = std::make_unique<nix::ChunkMap>(grid.cdims[0], grid.cdims[1], grid.cdims[2]);
+  Dims3D local_dims = {grid.gdims[0] / grid.cdims[0], grid.gdims[1] / grid.cdims[1],
+                       grid.gdims[2] / grid.cdims[2]};
+  auto   chunkmap   = std::make_unique<nix::ChunkMap>(grid.cdims[0], grid.cdims[1], grid.cdims[2]);
   std::vector<int> boundary(grid.mpi_size + 1);
   for (int i = 0; i <= grid.mpi_size; ++i) {
     boundary[i] = i;
