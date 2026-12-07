@@ -6,18 +6,23 @@
 #include "hybrid.hpp"
 #include "nix/nix.hpp"
 
-#include <array>
 #include <cmath>
 #include <stdexcept>
 
 namespace hybrid::engine
 {
-using FluidState     = std::array<float64, num_fluid_components>;
-using FieldState     = std::array<float64, num_field_components>;
-using ConservedState = std::array<float64, num_conserved_components>;
-using VectorState    = std::array<float64, num_vector_components>;
-using CurrentState   = std::array<float64, num_current_components>;
-
+///
+/// Per-cell fluid relations. Like the legacy Global::primitive/conservative, they work on the
+/// components of one cell passed as arrays:
+///
+///   fluid[num_fluid_components]          primitive variables (electron, then ion: density,
+///                                        velocity, pressure)
+///   field[num_field_components]          electric and magnetic fields
+///   conserved[num_conserved_components]  total density, momentum and energy
+///   current[num_current_components]      kinetic charge and current densities
+///
+/// Inputs come first and outputs last; an output must not overlap any input.
+///
 struct FluidParameters {
   float64 light_speed;
   float64 adiabatic_index;
@@ -32,16 +37,17 @@ struct FluxSpacing {
   float64 z;
 };
 
-inline ConservedState conservative(const FluidState& fluid, const FieldState& field,
-                                   const FluidParameters& parameters)
+inline void conservative(const float64          fluid[num_fluid_components],
+                         const float64          field[num_field_components],
+                         const FluidParameters& parameters,
+                         float64                conserved[num_conserved_components])
 {
   constexpr float64 inverse_four_pi = 1.0 / nix::math::pi4;
-  const auto*       electron        = &fluid[0];
-  const auto*       ion             = &fluid[5];
-  ConservedState    result          = {};
-  result[0]                         = ion[0] + electron[0];
+  const float64*    electron        = &fluid[0];
+  const float64*    ion             = &fluid[5];
+  conserved[0]                      = ion[0] + electron[0];
   for (int component = 0; component < 3; ++component) {
-    result[component + 1] = ion[0] * ion[component + 1] + electron[0] * electron[component + 1];
+    conserved[component + 1] = ion[0] * ion[component + 1] + electron[0] * electron[component + 1];
   }
   const float64 ion_kinetic = 0.5 * ion[0] * (ion[1] * ion[1] + ion[2] * ion[2] + ion[3] * ion[3]);
   const float64 electron_kinetic =
@@ -49,23 +55,23 @@ inline ConservedState conservative(const FluidState& fluid, const FieldState& fi
       (electron[1] * electron[1] + electron[2] * electron[2] + electron[3] * electron[3]);
   const float64 magnetic =
       0.5 * (field[3] * field[3] + field[4] * field[4] + field[5] * field[5]) * inverse_four_pi;
-  result[4] = ion_kinetic + electron_kinetic +
-              (ion[4] + electron[4]) / (parameters.adiabatic_index - 1.0) + magnetic;
-  return result;
+  conserved[4] = ion_kinetic + electron_kinetic +
+                 (ion[4] + electron[4]) / (parameters.adiabatic_index - 1.0) + magnetic;
 }
 
-inline FluidState primitive(const ConservedState& conserved, const FieldState& field,
-                            const VectorState& curl_b, const CurrentState& current,
-                            const FluidParameters& parameters)
+inline void primitive(const float64          conserved[num_conserved_components],
+                      const float64          field[num_field_components],
+                      const float64          curl_b[num_vector_components],
+                      const float64          current[num_current_components],
+                      const FluidParameters& parameters, float64 fluid[num_fluid_components])
 {
   constexpr float64 epsilon         = 1.0e-32;
   constexpr float64 inverse_four_pi = 1.0 / nix::math::pi4;
   const float64 signal = parameters.ion_charge_to_mass / (parameters.ion_charge_to_mass + epsilon);
   const float64 inverse_charge_difference =
       1.0 / (parameters.ion_charge_to_mass - parameters.electron_charge_to_mass);
-  FluidState result   = {};
-  auto*      electron = &result[0];
-  auto*      ion      = &result[5];
+  float64* electron = &fluid[0];
+  float64* ion      = &fluid[5];
   electron[0] =
       (current[0] + parameters.ion_charge_to_mass * conserved[0]) * inverse_charge_difference;
   ion[0]                                 = (conserved[0] - electron[0]) * signal;
@@ -88,11 +94,12 @@ inline FluidState primitive(const ConservedState& conserved, const FieldState& f
                            (parameters.adiabatic_index - 1.0);
   electron[4] = parameters.electron_entropy * std::pow(electron[0], parameters.adiabatic_index);
   ion[4]      = pressure - electron[4];
-  return result;
 }
 
-inline ConservedState fluid_rhs(float64 time_step, const FieldState& field,
-                                const CurrentState& current, const FluidParameters& parameters)
+/// Lorentz force and electric work of the kinetic current, times the time step
+inline void fluid_rhs(float64 time_step, const float64 field[num_field_components],
+                      const float64          current[num_current_components],
+                      const FluidParameters& parameters, float64 rhs[num_conserved_components])
 {
   const float64 charge                 = -current[0] * time_step;
   const float64 jx                     = -current[1] * time_step;
@@ -102,27 +109,37 @@ inline ConservedState fluid_rhs(float64 time_step, const FieldState& field,
   const float64 by                     = field[4];
   const float64 bz                     = field[5];
   const float64 reciprocal_light_speed = 1.0 / parameters.light_speed;
-  return {0, charge * field[0] + (jy * bz - jz * by) * reciprocal_light_speed,
-          charge * field[1] + (jz * bx - jx * bz) * reciprocal_light_speed,
-          charge * field[2] + (jx * by - jy * bx) * reciprocal_light_speed,
-          jx * field[0] + jy * field[1] + jz * field[2]};
+  rhs[0]                               = 0;
+  rhs[1] = charge * field[0] + (jy * bz - jz * by) * reciprocal_light_speed;
+  rhs[2] = charge * field[1] + (jz * bx - jx * bz) * reciprocal_light_speed;
+  rhs[3] = charge * field[2] + (jx * by - jy * bx) * reciprocal_light_speed;
+  rhs[4] = jx * field[0] + jy * field[1] + jz * field[2];
 }
 
-inline ConservedState
-advance_conserved_fluid(const ConservedState& baseline, const ConservedState& flux_x_minus,
-                        const ConservedState& flux_x_plus, const ConservedState& flux_y_minus,
-                        const ConservedState& flux_y_plus, const ConservedState& flux_z_minus,
-                        const ConservedState& flux_z_plus, const ConservedState& rhs,
-                        const FluxSpacing& spacing)
+///
+/// Conservative update of the PCC2 integrator:
+///
+///   u = baseline - div F + rhs
+///
+/// The fluxes and the right-hand side already include the time step.
+///
+inline void advance_conserved_fluid(const float64      baseline[num_conserved_components],
+                                    const float64      flux_x_minus[num_conserved_components],
+                                    const float64      flux_x_plus[num_conserved_components],
+                                    const float64      flux_y_minus[num_conserved_components],
+                                    const float64      flux_y_plus[num_conserved_components],
+                                    const float64      flux_z_minus[num_conserved_components],
+                                    const float64      flux_z_plus[num_conserved_components],
+                                    const float64      rhs[num_conserved_components],
+                                    const FluxSpacing& spacing,
+                                    float64            result[num_conserved_components])
 {
-  ConservedState result = {};
   for (int component = 0; component < num_conserved_components; ++component) {
     result[component] =
         baseline[component] + (flux_x_minus[component] - flux_x_plus[component]) / spacing.x +
         (flux_y_minus[component] - flux_y_plus[component]) / spacing.y +
         (flux_z_minus[component] - flux_z_plus[component]) / spacing.z + rhs[component];
   }
-  return result;
 }
 
 ///
@@ -132,18 +149,22 @@ advance_conserved_fluid(const ConservedState& baseline, const ConservedState& fl
 ///
 /// The fluxes and the right-hand side already include the time step.
 ///
-inline ConservedState
-advance_conserved_fluid_rk3(const ConservedState& initial, const ConservedState& current,
-                            const ConservedState& flux_x_minus, const ConservedState& flux_x_plus,
-                            const ConservedState& flux_y_minus, const ConservedState& flux_y_plus,
-                            const ConservedState& flux_z_minus, const ConservedState& flux_z_plus,
-                            const ConservedState& rhs, const FluxSpacing& spacing,
-                            const Rk3Coefficients& coefficients)
+inline void advance_conserved_fluid_rk3(const float64      initial[num_conserved_components],
+                                        const float64      current[num_conserved_components],
+                                        const float64      flux_x_minus[num_conserved_components],
+                                        const float64      flux_x_plus[num_conserved_components],
+                                        const float64      flux_y_minus[num_conserved_components],
+                                        const float64      flux_y_plus[num_conserved_components],
+                                        const float64      flux_z_minus[num_conserved_components],
+                                        const float64      flux_z_plus[num_conserved_components],
+                                        const float64      rhs[num_conserved_components],
+                                        const FluxSpacing& spacing,
+                                        const Rk3Coefficients& coefficients,
+                                        float64                result[num_conserved_components])
 {
-  const float64  dtx    = 1 / spacing.x;
-  const float64  dty    = 1 / spacing.y;
-  const float64  dtz    = 1 / spacing.z;
-  ConservedState result = {};
+  const float64 dtx = 1 / spacing.x;
+  const float64 dty = 1 / spacing.y;
+  const float64 dtz = 1 / spacing.z;
   for (int component = 0; component < num_conserved_components; ++component) {
     result[component] =
         coefficients.initial * initial[component] + coefficients.current * current[component] +
@@ -152,49 +173,47 @@ advance_conserved_fluid_rk3(const ConservedState& initial, const ConservedState&
                                    dtz * (flux_z_minus[component] - flux_z_plus[component])) +
                                   rhs[component]);
   }
-  return result;
 }
 
-inline ConservedState physical_flux(int direction, const FluidState& fluid, const FieldState& field,
-                                    const FluidParameters& parameters)
+/// flux of the conservative variables along direction (0 = x, 1 = y, 2 = z)
+inline void physical_flux(int direction, const float64 fluid[num_fluid_components],
+                          const float64          field[num_field_components],
+                          const FluidParameters& parameters, float64 flux[num_conserved_components])
 {
   if (direction < 0 || direction >= num_vector_components) {
     throw std::out_of_range("Hybrid fluid flux direction must be 0, 1, or 2");
   }
   constexpr float64 inverse_four_pi    = 1.0 / nix::math::pi4;
-  const auto*       electron           = &fluid[0];
-  const auto*       ion                = &fluid[5];
+  const float64*    electron           = &fluid[0];
+  const float64*    ion                = &fluid[5];
   const int         normal_velocity    = direction + 1;
   const float64     ion_mass_flux      = ion[0] * ion[normal_velocity];
   const float64     electron_mass_flux = electron[0] * electron[normal_velocity];
   const float64 ion_specific_kinetic = 0.5 * (ion[1] * ion[1] + ion[2] * ion[2] + ion[3] * ion[3]);
   const float64 electron_specific_kinetic =
       0.5 * (electron[1] * electron[1] + electron[2] * electron[2] + electron[3] * electron[3]);
-  const VectorState magnetic = {field[3], field[4], field[5]};
-  const float64     magnetic_energy =
+  const float64* magnetic = &field[3];
+  const float64  magnetic_energy =
       0.5 * (magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2]) *
       inverse_four_pi;
-  const float64     total_pressure = magnetic_energy + ion[4] + electron[4];
-  const VectorState poynting       = {
+  const float64 total_pressure = magnetic_energy + ion[4] + electron[4];
+  const float64 poynting[3]    = {
       field[1] * field[5] - field[2] * field[4],
       field[2] * field[3] - field[0] * field[5],
       field[0] * field[4] - field[1] * field[3],
   };
 
-  ConservedState result = {};
-  result[0]             = ion_mass_flux + electron_mass_flux;
+  flux[0] = ion_mass_flux + electron_mass_flux;
   for (int component = 0; component < 3; ++component) {
     const float64 pressure = component == direction ? total_pressure : 0;
     const float64 stress   = magnetic[direction] * magnetic[component] * inverse_four_pi;
-    result[component + 1]  = ion_mass_flux * ion[component + 1] +
-                            electron_mass_flux * electron[component + 1] + pressure - stress;
+    flux[component + 1]    = ion_mass_flux * ion[component + 1] +
+                          electron_mass_flux * electron[component + 1] + pressure - stress;
   }
-  result[4] = ion_mass_flux * ion_specific_kinetic +
-              electron_mass_flux * electron_specific_kinetic +
-              parameters.adiabatic_index / (parameters.adiabatic_index - 1.0) *
-                  (ion[4] * ion[normal_velocity] + electron[4] * electron[normal_velocity]) +
-              parameters.light_speed * poynting[direction] * inverse_four_pi;
-  return result;
+  flux[4] = ion_mass_flux * ion_specific_kinetic + electron_mass_flux * electron_specific_kinetic +
+            parameters.adiabatic_index / (parameters.adiabatic_index - 1.0) *
+                (ion[4] * ion[normal_velocity] + electron[4] * electron[normal_velocity]) +
+            parameters.light_speed * poynting[direction] * inverse_four_pi;
 }
 } // namespace hybrid::engine
 

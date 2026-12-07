@@ -64,18 +64,19 @@ inline OhmSolverCoefficients compute_ssor2_coefficients(float64 light_speed, flo
   return {cx, cy, cz, 2 * (cx + cy + cz)};
 }
 
-inline float64 ssor2_update(const OhmSource& src, const float64 left, const float64 right,
-                            const float64 back, const float64 front, const float64 down,
-                            const float64 up, const OhmSolverCoefficients& coeff, int component)
+inline float64 ssor2_update(const float64 src[num_ohm_source_components], const float64 left,
+                            const float64 right, const float64 back, const float64 front,
+                            const float64 down, const float64 up,
+                            const OhmSolverCoefficients& coeff, int component)
 {
   return (src[component] + coeff.laplacian_x * (left + right) + coeff.laplacian_y * (back + front) +
           coeff.laplacian_z * (down + up)) /
          (src[current_component::charge] + coeff.diagonal_minus_2_laplacian);
 }
 
-inline float64 ssor2_residual(const OhmSource& src, const float64 eb, const float64 left,
-                              const float64 right, const float64 back, const float64 front,
-                              const float64 down, const float64 up,
+inline float64 ssor2_residual(const float64 src[num_ohm_source_components], const float64 eb,
+                              const float64 left, const float64 right, const float64 back,
+                              const float64 front, const float64 down, const float64 up,
                               const OhmSolverCoefficients& coeff, int component)
 {
   const float64 coefficient = src[current_component::charge] + coeff.diagonal_minus_2_laplacian;

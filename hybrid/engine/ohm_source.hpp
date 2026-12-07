@@ -5,24 +5,25 @@
 #include "hybrid.hpp"
 #include "nix/nix.hpp"
 
-#include <array>
 #include <cmath>
 
 namespace hybrid::engine
 {
-using OhmSource   = std::array<float64, num_ohm_source_components>;
-using VectorState = std::array<float64, num_vector_components>;
-
-inline OhmSource
-construct_ohm_source(const std::array<float64, num_moment_components>& moment,
-                     const std::array<float64, num_field_components>& field, float64 light_speed,
-                     float64 spacing_x, float64 spacing_y, float64 spacing_z,
-                     const std::array<float64, num_moment_components>& plus_x_plus,
-                     const std::array<float64, num_moment_components>& plus_x_minus,
-                     const std::array<float64, num_moment_components>& plus_y_plus,
-                     const std::array<float64, num_moment_components>& plus_y_minus,
-                     const std::array<float64, num_moment_components>& plus_z_plus,
-                     const std::array<float64, num_moment_components>& plus_z_minus)
+///
+/// Source of the Ohm's law equation (charge and current components) at a cell from the Ohm
+/// moments moment[num_moment_components] of the cell and of its six neighbors, and the cell field
+/// field[num_field_components]
+///
+inline void construct_ohm_source(const float64 moment[num_moment_components],
+                                 const float64 field[num_field_components], float64 light_speed,
+                                 float64 spacing_x, float64 spacing_y, float64 spacing_z,
+                                 const float64 plus_x_plus[num_moment_components],
+                                 const float64 plus_x_minus[num_moment_components],
+                                 const float64 plus_y_plus[num_moment_components],
+                                 const float64 plus_y_minus[num_moment_components],
+                                 const float64 plus_z_plus[num_moment_components],
+                                 const float64 plus_z_minus[num_moment_components],
+                                 float64       result[num_ohm_source_components])
 {
   const float64 reciprocal_light_speed = 1.0 / light_speed;
   const float64 rdx                    = 0.5 / spacing_x;
@@ -33,7 +34,6 @@ construct_ohm_source(const std::array<float64, num_moment_components>& moment,
   const auto By = field[field_component::magnetic_y];
   const auto Bz = field[field_component::magnetic_z];
 
-  OhmSource result                  = {};
   result[current_component::charge] = moment[moment_component::density];
   result[current_component::current_x] =
       -(moment[moment_component::momentum_y] * Bz - moment[moment_component::momentum_z] * By) *
@@ -57,8 +57,6 @@ construct_ohm_source(const std::array<float64, num_moment_components>& moment,
       rdx * (plus_x_plus[moment_component::stress_xz] - plus_x_minus[moment_component::stress_xz]) +
       rdy * (plus_y_plus[moment_component::stress_yz] - plus_y_minus[moment_component::stress_yz]) +
       rdz * (plus_z_plus[moment_component::stress_zz] - plus_z_minus[moment_component::stress_zz]);
-
-  return result;
 }
 } // namespace hybrid::engine
 

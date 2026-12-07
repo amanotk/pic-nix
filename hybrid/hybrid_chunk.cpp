@@ -716,38 +716,52 @@ void HybridChunk::commit_work_to_state()
   }
 }
 
+namespace
+{
+/// charge-to-mass ratios of the kinetic species
+std::vector<float64> kinetic_charge_to_mass(const HybridChunk::ParticleVec& particles)
+{
+  std::vector<float64> result;
+  result.reserve(particles.size());
+  for (const auto& particle : particles) {
+    result.push_back(particle->q / particle->m);
+  }
+  return result;
+}
+
+/// c * rot(B) / (4 pi) of the work cell field in the interior cells
+void compute_curl_b(HybridChunk::DataContainer& data, const engine::GridSpacing& spacing,
+                    float64 light_speed)
+{
+  auto& b = data.work_field_cell;
+  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
+    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
+      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
+        engine::curl_magnetic(&b(iz, iy, ix + 1, 0), &b(iz, iy, ix - 1, 0), &b(iz, iy + 1, ix, 0),
+                              &b(iz, iy - 1, ix, 0), &b(iz + 1, iy, ix, 0), &b(iz - 1, iy, ix, 0),
+                              spacing, light_speed, &data.curl_b(iz, iy, ix, 0));
+      }
+    }
+  }
+}
+} // namespace
+
 void HybridChunk::compute_phase_speed_cell(const engine::PhaseSpeedParameters& parameters)
 {
-  auto data = get_internal_data();
+  auto       data           = get_internal_data();
+  const auto charge_to_mass = kinetic_charge_to_mass(data.particles);
   for (int iz = 0; iz < static_cast<int>(data.phase_cell.shape()[0]); ++iz) {
     for (int iy = 0; iy < static_cast<int>(data.phase_cell.shape()[1]); ++iy) {
       for (int ix = 0; ix < static_cast<int>(data.phase_cell.shape()[2]); ++ix) {
-        engine::FluidState local_fluid = {};
-        engine::FieldState local_field = {};
-        for (int c = 0; c < num_fluid_components; ++c) {
-          local_fluid[c] = data.fluid(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_field_components; ++c) {
-          local_field[c] = data.field_cell(iz, iy, ix, c);
-        }
-        std::vector<engine::KineticPhaseMoment> kinetic_moments;
-        kinetic_moments.reserve(static_cast<size_t>(data.num_species));
-        for (int species = 0; species < data.num_species; ++species) {
-          engine::KineticPhaseMoment kinetic = {};
-          for (int c = 0; c < num_moment_components; ++c) {
-            kinetic.moment[c] = data.moment_kinetic(iz, iy, ix, species, c);
-          }
-          kinetic.charge_to_mass = data.particles[species]->q / data.particles[species]->m;
-          kinetic_moments.push_back(kinetic);
-        }
-        const auto phase = kinetic_moments.empty()
-                               ? engine::default_phase_speed(local_fluid, local_field, parameters)
-                               : engine::default_phase_speed(local_fluid, local_field,
-                                                             kinetic_moments, parameters);
-        for (int dir = 0; dir < num_phase_directions; ++dir) {
-          for (int branch = 0; branch < num_phase_branches; ++branch) {
-            data.phase_cell(iz, iy, ix, dir, branch) = phase[3 * dir + branch];
-          }
+        const float64* fluid = &data.fluid(iz, iy, ix, 0);
+        const float64* field = &data.field_cell(iz, iy, ix, 0);
+        float64*       phase = &data.phase_cell(iz, iy, ix, 0, 0);
+        if (data.num_species == 0) {
+          engine::default_phase_speed(fluid, field, parameters, phase);
+        } else {
+          engine::default_phase_speed(fluid, field, data.num_species,
+                                      &data.moment_kinetic(iz, iy, ix, 0, 0), charge_to_mass.data(),
+                                      parameters, phase);
         }
       }
     }
@@ -820,27 +834,18 @@ void HybridChunk::compute_mc2_flux(float64 delt, const engine::FluidParameters& 
 
 void HybridChunk::advance_magnetic(float64 delt, const engine::GridSpacing& spacing)
 {
-  auto data = get_internal_data();
+  auto  data = get_internal_data();
+  auto& e    = data.field_flux;
   for (int iz = data.Lbz - 1; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby - 1; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx - 1; ix <= data.Ubx; ++ix) {
-        engine::FieldState baseline = {}, edge = {}, x_minus = {}, y_minus = {}, z_minus = {};
-        for (int component = 0; component < num_field_components; ++component) {
-          baseline[component] = data.field_staggered(iz, iy, ix, component);
-          edge[component]     = data.field_flux(iz, iy, ix, component);
-          x_minus[component]  = data.field_flux(iz, iy, ix - 1, component);
-          y_minus[component]  = data.field_flux(iz, iy - 1, ix, component);
-          z_minus[component]  = data.field_flux(iz - 1, iy, ix, component);
-        }
         for (int component = 0; component < num_vector_components; ++component) {
-          data.work_field_staggered(iz, iy, ix, component) = edge[component];
+          data.work_field_staggered(iz, iy, ix, component) = e(iz, iy, ix, component);
         }
-        const auto magnetic = engine::constrained_transport_magnetic(
-            baseline, edge, x_minus, y_minus, z_minus, spacing, light_speed, delt);
-        for (int component = 0; component < num_vector_components; ++component) {
-          data.work_field_staggered(iz, iy, ix, field_component::magnetic_x + component) =
-              magnetic[component];
-        }
+        engine::constrained_transport_magnetic(
+            &data.field_staggered(iz, iy, ix, 0), &e(iz, iy, ix, 0), &e(iz, iy, ix - 1, 0),
+            &e(iz, iy - 1, ix, 0), &e(iz - 1, iy, ix, 0), spacing, light_speed, delt,
+            &data.work_field_staggered(iz, iy, ix, field_component::magnetic_x));
       }
     }
   }
@@ -877,75 +882,27 @@ void HybridChunk::advance_fluid(float64 delt, const engine::FluidParameters& par
                                 const engine::FluxSpacing& flux_spacing)
 {
   auto data = get_internal_data();
-
-  // c * rot(B) of the work field
-  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
-    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
-      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        engine::FieldState xp = {}, xm = {}, yp = {}, ym = {}, zp = {}, zm = {};
-        for (int c = 0; c < num_field_components; ++c) {
-          xp[c] = data.work_field_cell(iz, iy, ix + 1, c);
-          xm[c] = data.work_field_cell(iz, iy, ix - 1, c);
-          yp[c] = data.work_field_cell(iz, iy + 1, ix, c);
-          ym[c] = data.work_field_cell(iz, iy - 1, ix, c);
-          zp[c] = data.work_field_cell(iz + 1, iy, ix, c);
-          zm[c] = data.work_field_cell(iz - 1, iy, ix, c);
-        }
-        const auto curl = engine::curl_magnetic(xp, xm, yp, ym, zp, zm, spacing, light_speed);
-        for (int c = 0; c < num_vector_components; ++c) {
-          data.curl_b(iz, iy, ix, c) = curl[c];
-        }
-      }
-    }
-  }
+  compute_curl_b(data, spacing, light_speed);
 
   // conservative update from the accepted state, then recover primitive variables
+  auto& flux = data.fluid_flux;
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        engine::FluidState   local_fluid    = {};
-        engine::FieldState   accepted_field = {};
-        engine::FieldState   working_field  = {};
-        engine::CurrentState cur            = {};
-        for (int c = 0; c < num_fluid_components; ++c) {
-          local_fluid[c] = data.fluid(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_field_components; ++c) {
-          accepted_field[c] = data.field_cell(iz, iy, ix, c);
-          working_field[c]  = data.work_field_cell(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_current_components; ++c) {
-          cur[c] = data.current_kinetic(iz, iy, ix, c);
-        }
-
-        const auto uc = engine::conservative(local_fluid, accepted_field, parameters);
-        const auto rh = engine::fluid_rhs(delt, working_field, cur, parameters);
-
-        engine::ConservedState fx_minus = {}, fx_plus = {}, fy_minus = {}, fy_plus = {},
-                               fz_minus = {}, fz_plus = {};
-        for (int c = 0; c < num_conserved_components; ++c) {
-          fx_minus[c] = data.fluid_flux(iz, iy, ix - 1, 0, c);
-          fx_plus[c]  = data.fluid_flux(iz, iy, ix, 0, c);
-          fy_minus[c] = data.fluid_flux(iz, iy - 1, ix, 1, c);
-          fy_plus[c]  = data.fluid_flux(iz, iy, ix, 1, c);
-          fz_minus[c] = data.fluid_flux(iz - 1, iy, ix, 2, c);
-          fz_plus[c]  = data.fluid_flux(iz, iy, ix, 2, c);
-        }
-        const auto vc = engine::advance_conserved_fluid(uc, fx_minus, fx_plus, fy_minus, fy_plus,
-                                                        fz_minus, fz_plus, rh, flux_spacing);
-
-        engine::FieldState  work_field = {};
-        engine::VectorState curl_vec   = {};
-        for (int c = 0; c < num_field_components; ++c) {
-          work_field[c] = data.work_field_cell(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_vector_components; ++c) {
-          curl_vec[c] = data.curl_b(iz, iy, ix, c);
-        }
-        const auto primitive = engine::primitive(vc, work_field, curl_vec, cur, parameters);
-        for (int c = 0; c < num_fluid_components; ++c) {
-          data.work_fluid(iz, iy, ix, c) = primitive[c];
-        }
+        const float64* current = &data.current_kinetic(iz, iy, ix, 0);
+        const float64* field   = &data.work_field_cell(iz, iy, ix, 0);
+        float64        uc[num_conserved_components];
+        float64        rh[num_conserved_components];
+        float64        vc[num_conserved_components];
+        engine::conservative(&data.fluid(iz, iy, ix, 0), &data.field_cell(iz, iy, ix, 0),
+                             parameters, uc);
+        engine::fluid_rhs(delt, field, current, parameters, rh);
+        engine::advance_conserved_fluid(uc, &flux(iz, iy, ix - 1, 0, 0), &flux(iz, iy, ix, 0, 0),
+                                        &flux(iz, iy - 1, ix, 1, 0), &flux(iz, iy, ix, 1, 0),
+                                        &flux(iz - 1, iy, ix, 2, 0), &flux(iz, iy, ix, 2, 0), rh,
+                                        flux_spacing, vc);
+        engine::primitive(vc, field, &data.curl_b(iz, iy, ix, 0), current, parameters,
+                          &data.work_fluid(iz, iy, ix, 0));
       }
     }
   }
@@ -996,47 +953,24 @@ void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficie
                                         const engine::FluidParameters& parameters,
                                         const engine::FluxSpacing&     flux_spacing)
 {
-  auto data = get_internal_data();
+  auto  data = get_internal_data();
+  auto& flux = data.fluid_flux;
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        engine::FluidState   initial_fluid = {};
-        engine::FluidState   stage_fluid   = {};
-        engine::FieldState   initial_field = {};
-        engine::FieldState   stage_field   = {};
-        engine::CurrentState cur           = {};
-        for (int c = 0; c < num_fluid_components; ++c) {
-          initial_fluid[c] = data.fluid(iz, iy, ix, c);
-          stage_fluid[c]   = data.work_fluid(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_field_components; ++c) {
-          initial_field[c] = data.field_cell(iz, iy, ix, c);
-          stage_field[c]   = data.work_field_cell(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_current_components; ++c) {
-          cur[c] = data.current_kinetic(iz, iy, ix, c);
-        }
-
-        engine::ConservedState fx_minus = {}, fx_plus = {}, fy_minus = {}, fy_plus = {},
-                               fz_minus = {}, fz_plus = {};
-        for (int c = 0; c < num_conserved_components; ++c) {
-          fx_minus[c] = data.fluid_flux(iz, iy, ix - 1, 0, c);
-          fx_plus[c]  = data.fluid_flux(iz, iy, ix, 0, c);
-          fy_minus[c] = data.fluid_flux(iz, iy - 1, ix, 1, c);
-          fy_plus[c]  = data.fluid_flux(iz, iy, ix, 1, c);
-          fz_minus[c] = data.fluid_flux(iz - 1, iy, ix, 2, c);
-          fz_plus[c]  = data.fluid_flux(iz, iy, ix, 2, c);
-        }
-
-        const auto u0 = engine::conservative(initial_fluid, initial_field, parameters);
-        const auto u1 = engine::conservative(stage_fluid, stage_field, parameters);
-        const auto rh = engine::fluid_rhs(delt, stage_field, cur, parameters);
-        const auto uc =
-            engine::advance_conserved_fluid_rk3(u0, u1, fx_minus, fx_plus, fy_minus, fy_plus,
-                                                fz_minus, fz_plus, rh, flux_spacing, coefficients);
-        for (int c = 0; c < num_conserved_components; ++c) {
-          data.work_conserved(iz, iy, ix, c) = uc[c];
-        }
+        const float64* stage_field = &data.work_field_cell(iz, iy, ix, 0);
+        float64        u0[num_conserved_components];
+        float64        u1[num_conserved_components];
+        float64        rh[num_conserved_components];
+        engine::conservative(&data.fluid(iz, iy, ix, 0), &data.field_cell(iz, iy, ix, 0),
+                             parameters, u0);
+        engine::conservative(&data.work_fluid(iz, iy, ix, 0), stage_field, parameters, u1);
+        engine::fluid_rhs(delt, stage_field, &data.current_kinetic(iz, iy, ix, 0), parameters, rh);
+        engine::advance_conserved_fluid_rk3(u0, u1, &flux(iz, iy, ix - 1, 0, 0),
+                                            &flux(iz, iy, ix, 0, 0), &flux(iz, iy - 1, ix, 1, 0),
+                                            &flux(iz, iy, ix, 1, 0), &flux(iz - 1, iy, ix, 2, 0),
+                                            &flux(iz, iy, ix, 2, 0), rh, flux_spacing, coefficients,
+                                            &data.work_conserved(iz, iy, ix, 0));
       }
     }
   }
@@ -1046,51 +980,14 @@ void HybridChunk::recover_primitive(const engine::FluidParameters& parameters,
                                     const engine::GridSpacing&     spacing)
 {
   auto data = get_internal_data();
-
-  // c * rot(B) of the work field
-  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
-    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
-      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        engine::FieldState xp = {}, xm = {}, yp = {}, ym = {}, zp = {}, zm = {};
-        for (int c = 0; c < num_field_components; ++c) {
-          xp[c] = data.work_field_cell(iz, iy, ix + 1, c);
-          xm[c] = data.work_field_cell(iz, iy, ix - 1, c);
-          yp[c] = data.work_field_cell(iz, iy + 1, ix, c);
-          ym[c] = data.work_field_cell(iz, iy - 1, ix, c);
-          zp[c] = data.work_field_cell(iz + 1, iy, ix, c);
-          zm[c] = data.work_field_cell(iz - 1, iy, ix, c);
-        }
-        const auto curl = engine::curl_magnetic(xp, xm, yp, ym, zp, zm, spacing, light_speed);
-        for (int c = 0; c < num_vector_components; ++c) {
-          data.curl_b(iz, iy, ix, c) = curl[c];
-        }
-      }
-    }
-  }
+  compute_curl_b(data, spacing, light_speed);
 
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        engine::ConservedState uc         = {};
-        engine::FieldState     work_field = {};
-        engine::VectorState    curl_vec   = {};
-        engine::CurrentState   cur        = {};
-        for (int c = 0; c < num_conserved_components; ++c) {
-          uc[c] = data.work_conserved(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_field_components; ++c) {
-          work_field[c] = data.work_field_cell(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_vector_components; ++c) {
-          curl_vec[c] = data.curl_b(iz, iy, ix, c);
-        }
-        for (int c = 0; c < num_current_components; ++c) {
-          cur[c] = data.current_kinetic(iz, iy, ix, c);
-        }
-        const auto primitive = engine::primitive(uc, work_field, curl_vec, cur, parameters);
-        for (int c = 0; c < num_fluid_components; ++c) {
-          data.work_fluid(iz, iy, ix, c) = primitive[c];
-        }
+        engine::primitive(&data.work_conserved(iz, iy, ix, 0), &data.work_field_cell(iz, iy, ix, 0),
+                          &data.curl_b(iz, iy, ix, 0), &data.current_kinetic(iz, iy, ix, 0),
+                          parameters, &data.work_fluid(iz, iy, ix, 0));
       }
     }
   }
@@ -1100,22 +997,18 @@ void HybridChunk::compute_ohm_moment(float64 ion_charge_to_mass, float64 electro
 {
   auto data = get_internal_data();
   data.ohm_moment.fill(0);
-  std::vector<float64> kinetic_charge_to_mass;
-  kinetic_charge_to_mass.reserve(data.particles.size());
-  for (const auto& particle : data.particles) {
-    kinetic_charge_to_mass.push_back(particle->q / particle->m);
-  }
+  const auto charge_to_mass = kinetic_charge_to_mass(data.particles);
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        engine::FluidState wf = {};
-        for (int c = 0; c < num_fluid_components; ++c) {
-          wf[c] = data.work_fluid(iz, iy, ix, c);
+        float64* moment = &data.ohm_moment(iz, iy, ix, 0);
+        engine::accumulate_fluid_moment(&data.work_fluid(iz, iy, ix, 0), ion_charge_to_mass,
+                                        electron_charge_to_mass, moment);
+        if (data.num_species > 0) {
+          engine::accumulate_kinetic_moments(data.num_species,
+                                             &data.moment_kinetic(iz, iy, ix, 0, 0),
+                                             charge_to_mass.data(), moment);
         }
-        engine::accumulate_fluid_moment(wf, ion_charge_to_mass, electron_charge_to_mass,
-                                        data.ohm_moment, iz, iy, ix);
-        engine::accumulate_kinetic_moments(data.moment_kinetic, data.ohm_moment, iz, iy, ix,
-                                           kinetic_charge_to_mass);
       }
     }
   }
@@ -1123,31 +1016,16 @@ void HybridChunk::compute_ohm_moment(float64 ion_charge_to_mass, float64 electro
 
 void HybridChunk::compute_ohm_source(const engine::GridSpacing& spacing)
 {
-  auto data = get_internal_data();
+  auto  data = get_internal_data();
+  auto& m    = data.ohm_moment;
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
-        std::array<float64, num_moment_components> mom   = {};
-        engine::FieldState                         field = {};
-        std::array<float64, num_moment_components> pxp = {}, pxm = {}, pyp = {}, pym = {}, pzp = {},
-                                                   pzm = {};
-        for (int c = 0; c < num_moment_components; ++c) {
-          mom[c] = data.ohm_moment(iz, iy, ix, c);
-          pxp[c] = data.ohm_moment(iz, iy, ix + 1, c);
-          pxm[c] = data.ohm_moment(iz, iy, ix - 1, c);
-          pyp[c] = data.ohm_moment(iz, iy + 1, ix, c);
-          pym[c] = data.ohm_moment(iz, iy - 1, ix, c);
-          pzp[c] = data.ohm_moment(iz + 1, iy, ix, c);
-          pzm[c] = data.ohm_moment(iz - 1, iy, ix, c);
-        }
-        for (int c = 0; c < num_field_components; ++c) {
-          field[c] = data.work_field_cell(iz, iy, ix, c);
-        }
-        const auto src = engine::construct_ohm_source(mom, field, light_speed, spacing.x, spacing.y,
-                                                      spacing.z, pxp, pxm, pyp, pym, pzp, pzm);
-        for (int c = 0; c < num_ohm_source_components; ++c) {
-          data.ohm_source(iz, iy, ix, c) = src[c];
-        }
+        engine::construct_ohm_source(
+            &m(iz, iy, ix, 0), &data.work_field_cell(iz, iy, ix, 0), light_speed, spacing.x,
+            spacing.y, spacing.z, &m(iz, iy, ix + 1, 0), &m(iz, iy, ix - 1, 0),
+            &m(iz, iy + 1, ix, 0), &m(iz, iy - 1, ix, 0), &m(iz + 1, iy, ix, 0),
+            &m(iz - 1, iy, ix, 0), &data.ohm_source(iz, iy, ix, 0));
       }
     }
   }

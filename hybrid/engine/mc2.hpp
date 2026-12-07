@@ -17,11 +17,6 @@ struct Mc2Reconstruction {
   float64 right;
 };
 
-struct HllFluidFlux {
-  ConservedState flux;
-  FieldState     field;
-};
-
 inline float64 limiter_sign(float64 value)
 {
   return std::copysign(1.0, value);
@@ -49,33 +44,41 @@ inline float64 reciprocal_hll_speed(float64 phase_max, float64 phase_min)
   return 1.0 / speed_sum;
 }
 
-inline HllFluidFlux hll_fluid_flux(int direction, const FluidState& left_fluid,
-                                   const FieldState& left_field, const FluidState& right_fluid,
-                                   const FieldState& right_field, float64 phase_max,
-                                   float64 phase_min, float64 time_step,
-                                   const FluidParameters& parameters)
+///
+/// HLL flux of the conservative variables (times the time step) and HLL field at a face along
+/// direction, from the reconstructed left and right states (arrays of engine/fluid.hpp)
+///
+inline void hll_fluid_flux(int direction, const float64 left_fluid[num_fluid_components],
+                           const float64 left_field[num_field_components],
+                           const float64 right_fluid[num_fluid_components],
+                           const float64 right_field[num_field_components], float64 phase_max,
+                           float64 phase_min, float64 time_step, const FluidParameters& parameters,
+                           float64 flux[num_conserved_components],
+                           float64 field[num_field_components])
 {
   if (direction < 0 || direction >= num_phase_directions) {
     throw std::out_of_range("Hybrid HLL fluid direction must be 0, 1, or 2");
   }
   const float64 reciprocal_speed = reciprocal_hll_speed(phase_max, phase_min);
-  const auto    left_flux        = physical_flux(direction, left_fluid, left_field, parameters);
-  const auto    right_flux       = physical_flux(direction, right_fluid, right_field, parameters);
-  const auto    left_conserved   = conservative(left_fluid, left_field, parameters);
-  const auto    right_conserved  = conservative(right_fluid, right_field, parameters);
+  float64       left_flux[num_conserved_components];
+  float64       right_flux[num_conserved_components];
+  float64       left_conserved[num_conserved_components];
+  float64       right_conserved[num_conserved_components];
+  physical_flux(direction, left_fluid, left_field, parameters, left_flux);
+  physical_flux(direction, right_fluid, right_field, parameters, right_flux);
+  conservative(left_fluid, left_field, parameters, left_conserved);
+  conservative(right_fluid, right_field, parameters, right_conserved);
 
-  HllFluidFlux result = {};
   for (int component = 0; component < num_conserved_components; ++component) {
-    result.flux[component] =
+    flux[component] =
         (phase_max * left_flux[component] + phase_min * right_flux[component] -
          phase_max * phase_min * (right_conserved[component] - left_conserved[component])) *
         reciprocal_speed * time_step;
   }
   for (int component = 0; component < num_field_components; ++component) {
-    result.field[component] =
+    field[component] =
         (phase_max * left_field[component] + phase_min * right_field[component]) * reciprocal_speed;
   }
-  return result;
 }
 
 inline float64 hll_edge_electric_positive(float64 left_electric, float64 right_electric,
@@ -139,8 +142,10 @@ inline void compute_mc2_face_fluxes(HybridChunk::DataContainer& data, float64 ti
     for (int iz = z_begin; iz <= z_end; ++iz) {
       for (int iy = y_begin; iy <= y_end; ++iy) {
         for (int ix = x_begin; ix <= x_end; ++ix) {
-          FluidState left_fluid = {}, right_fluid = {};
-          FieldState left_field = {}, right_field = {};
+          float64 left_fluid[num_fluid_components]  = {};
+          float64 right_fluid[num_fluid_components] = {};
+          float64 left_field[num_field_components]  = {};
+          float64 right_field[num_field_components] = {};
           for (int component = 0; component < num_fluid_components; ++component) {
             const auto reconstructed =
                 mc2_face_pair(data.work_fluid, direction, iz, iy, ix, component);
@@ -162,21 +167,21 @@ inline void compute_mc2_face_fluxes(HybridChunk::DataContainer& data, float64 ti
               right_field[component] = reconstructed[1];
             }
           }
-          const auto flux =
-              hll_fluid_flux(direction, left_fluid, left_field, right_fluid, right_field,
-                             data.phase_face(iz, iy, ix, direction, 0),
-                             data.phase_face(iz, iy, ix, direction, 1), time_step, parameters);
+          float64* flux  = &data.fluid_flux(iz, iy, ix, direction, 0);
+          float64* field = &face_field(iz, iy, ix, 0);
+          hll_fluid_flux(direction, left_fluid, left_field, right_fluid, right_field,
+                         data.phase_face(iz, iy, ix, direction, 0),
+                         data.phase_face(iz, iy, ix, direction, 1), time_step, parameters, flux,
+                         field);
           for (int component = 0; component < num_conserved_components; ++component) {
-            if (!std::isfinite(flux.flux[component])) {
+            if (!std::isfinite(flux[component])) {
               throw std::runtime_error("Hybrid MC2 produced non-finite fluid flux");
             }
-            data.fluid_flux(iz, iy, ix, direction, component) = flux.flux[component];
           }
           for (int component = 0; component < num_field_components; ++component) {
-            if (!std::isfinite(flux.field[component])) {
+            if (!std::isfinite(field[component])) {
               throw std::runtime_error("Hybrid MC2 produced non-finite face field");
             }
-            face_field(iz, iy, ix, component) = flux.field[component];
           }
         }
       }
