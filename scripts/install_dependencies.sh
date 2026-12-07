@@ -170,9 +170,13 @@ install_dependency mdspan \
   -DMDSPAN_ENABLE_BENCHMARKS=OFF -DMDSPAN_CXX_STANDARD=17
 
 # ── Catch2 ───────────────────────────────────────────────────────────────
+# Build Catch2 as C++17 like PIC-NIX: its library only provides the
+# std::string_view StringMaker when compiled as C++17, and some compilers
+# (Apple Clang) default to an older standard.
 install_dependency Catch2 \
   https://github.com/catchorg/Catch2.git v3.16.0 \
-  -DBUILD_TESTING=OFF -DCATCH_BUILD_TESTING=OFF -DCATCH_INSTALL_DOCS=OFF
+  -DBUILD_TESTING=OFF -DCATCH_BUILD_TESTING=OFF -DCATCH_INSTALL_DOCS=OFF \
+  -DCMAKE_CXX_STANDARD=17
 
 # ── done ────────────────────────────────────────────────────────────────
 cat <<EOF
