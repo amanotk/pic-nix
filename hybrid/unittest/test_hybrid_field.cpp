@@ -1,5 +1,5 @@
 // -*- C++ -*-
-#include "engine/field.hpp"
+#include "engine/mc2.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

@@ -4,7 +4,7 @@
 
 #include "example/beam/beam_chunk.hpp"
 
-#include "engine/field.hpp"
+#include "engine/mc2.hpp"
 #include "engine/moment.hpp"
 #include "nix/cfgparser.hpp"
 

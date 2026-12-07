@@ -103,7 +103,7 @@ enum HaloTarget {
   HaloMoment,             ///< moment_kinetic with BoundaryMomentCopy
   HaloMomentAccum,        ///< moment_kinetic with BoundaryMomentAccum
   HaloPhaseCell,          ///< phase_cell with BoundaryCopy9
-  HaloFieldFlux,          ///< field_flux with BoundaryCopy6
+  HaloFieldFlux,          ///< Mc2Solver::edge_electric with BoundaryCopy6
   HaloOhmMoment,          ///< ohm_moment with BoundaryCopy10
   HaloWorkFluid,          ///< work_fluid with BoundaryCopy10
   HaloWorkFieldCell,      ///< work_field_cell with BoundaryCopy6

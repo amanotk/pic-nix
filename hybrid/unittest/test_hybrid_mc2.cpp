@@ -1,5 +1,6 @@
 // -*- C++ -*-
 #include "engine/mc2.hpp"
+#include "hybrid_chunk.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -113,29 +114,30 @@ TEST_CASE("nonuniform MC2 keeps directional face states and assembles edge elect
           data.work_field_staggered(iz, iy, ix, component) = value + 0.5;
         }
         for (int direction = 0; direction < hybrid::num_phase_directions; ++direction) {
-          data.phase_face(iz, iy, ix, direction, 0) = 2;
-          data.phase_face(iz, iy, ix, direction, 1) = 1;
+          data.mc2.phase_face(iz, iy, ix, direction, 0) = 2;
+          data.mc2.phase_face(iz, iy, ix, direction, 1) = 1;
         }
       }
     }
   }
 
-  hybrid::engine::compute_mc2_face_fluxes(data, 0.01, parameters());
-  hybrid::engine::compute_mc2_edge_electric(data);
+  data.mc2.compute_face_fluxes(data.work_fluid, data.work_field_cell, data.work_field_staggered,
+                               0.01, parameters());
+  data.mc2.compute_edge_electric(data.light_speed);
 
   const int iz = data.Lbz;
   const int iy = data.Lby;
   const int ix = data.Lbx;
-  REQUIRE(data.solver_field_x(iz, iy, ix, hybrid::field_component::electric_x) == 0);
-  REQUIRE(data.solver_field_y(iz, iy, ix, hybrid::field_component::electric_y) == 0);
-  REQUIRE(data.solver_field_z(iz, iy, ix, hybrid::field_component::electric_z) == 0);
-  REQUIRE(data.solver_field_x(iz, iy, ix, hybrid::field_component::electric_y) != 0);
-  REQUIRE(data.solver_field_y(iz, iy, ix, hybrid::field_component::electric_x) != 0);
-  REQUIRE(data.solver_field_z(iz, iy, ix, hybrid::field_component::electric_x) != 0);
-  REQUIRE(data.solver_field_x(iz, iy, ix, hybrid::field_component::magnetic_x) ==
+  REQUIRE(data.mc2.face_field_x(iz, iy, ix, hybrid::field_component::electric_x) == 0);
+  REQUIRE(data.mc2.face_field_y(iz, iy, ix, hybrid::field_component::electric_y) == 0);
+  REQUIRE(data.mc2.face_field_z(iz, iy, ix, hybrid::field_component::electric_z) == 0);
+  REQUIRE(data.mc2.face_field_x(iz, iy, ix, hybrid::field_component::electric_y) != 0);
+  REQUIRE(data.mc2.face_field_y(iz, iy, ix, hybrid::field_component::electric_x) != 0);
+  REQUIRE(data.mc2.face_field_z(iz, iy, ix, hybrid::field_component::electric_x) != 0);
+  REQUIRE(data.mc2.face_field_x(iz, iy, ix, hybrid::field_component::magnetic_x) ==
           data.work_field_staggered(iz, iy, ix, hybrid::field_component::magnetic_x));
   for (int component = 0; component < hybrid::num_vector_components; ++component) {
-    REQUIRE(std::isfinite(data.field_flux(iz, iy, ix, component)));
-    REQUIRE(data.field_flux(iz, iy, ix, component) != 0);
+    REQUIRE(std::isfinite(data.mc2.edge_electric(iz, iy, ix, component)));
+    REQUIRE(data.mc2.edge_electric(iz, iy, ix, component) != 0);
   }
 }

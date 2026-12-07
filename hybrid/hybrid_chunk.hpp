@@ -4,8 +4,8 @@
 
 #include "hybrid.hpp"
 
-#include "engine/field.hpp"
 #include "engine/fluid.hpp"
+#include "engine/mc2.hpp"
 #include "engine/phasespeed.hpp"
 #include "engine/rk3.hpp"
 
@@ -61,20 +61,15 @@ public:
     nix::Array4D<float64>& current_kinetic;
     ParticleVec&           particles;
     nix::Array5D<float64>& phase_cell;
-    nix::Array5D<float64>& phase_face;
     nix::Array4D<float64>& curl_b;
     nix::Array4D<float64>& ohm_moment;
-    nix::Array5D<float64>& fluid_flux;
-    nix::Array4D<float64>& field_flux;
     nix::Array4D<float64>& work_fluid;
     nix::Array4D<float64>& work_field_cell;
     nix::Array4D<float64>& work_field_staggered;
-    nix::Array4D<float64>& solver_field_x;
-    nix::Array4D<float64>& solver_field_y;
-    nix::Array4D<float64>& solver_field_z;
     nix::Array4D<float64>& ohm_source;
     nix::Array3D<float64>& filter_scratch;
     nix::Array4D<float64>& work_conserved;
+    engine::Mc2Solver&     mc2;
   };
 
 protected:
@@ -92,21 +87,17 @@ protected:
   ParticleVec           particles;
 
   nix::Array5D<float64> phase_cell;
-  nix::Array5D<float64> phase_face;
   nix::Array4D<float64> curl_b;
   nix::Array4D<float64> ohm_moment;
 
-  nix::Array5D<float64> fluid_flux;
-  nix::Array4D<float64> field_flux;
   nix::Array4D<float64> work_fluid;
   nix::Array4D<float64> work_field_cell;
   nix::Array4D<float64> work_field_staggered;
-  nix::Array4D<float64> solver_field_x;
-  nix::Array4D<float64> solver_field_y;
-  nix::Array4D<float64> solver_field_z;
   nix::Array4D<float64> ohm_source;
   nix::Array3D<float64> filter_scratch;
   nix::Array4D<float64> work_conserved;
+
+  engine::Mc2Solver mc2; ///< MC2 fluxes and magnetic update with their work arrays
 
   /// copy the interior layer to the ghost layers along each dimension without extent
   template <typename Array>
@@ -208,7 +199,7 @@ public:
   /// MC2 fluid fluxes at faces and HLL electric fields at edges from the work state
   void compute_mc2_flux(float64 delt, const engine::FluidParameters& parameters);
 
-  /// constrained-transport update of the staggered magnetic field (needs the field_flux halo)
+  /// constrained-transport update of the staggered magnetic field (needs the edge electric halo)
   void advance_magnetic(float64 delt, const engine::GridSpacing& spacing);
 
   /// interpolate the staggered magnetic field to cell centers (needs its halo)
@@ -219,7 +210,7 @@ public:
                      const engine::GridSpacing& spacing, const engine::FluxSpacing& flux_spacing);
 
   /// RK3 stage of the constrained-transport update of the staggered magnetic field (needs the
-  /// field_flux halo)
+  /// edge electric halo)
   void advance_magnetic_rk3(float64 delt, const engine::GridSpacing& spacing,
                             const engine::Rk3Coefficients& coefficients);
 

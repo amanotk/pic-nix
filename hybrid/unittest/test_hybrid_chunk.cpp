@@ -101,17 +101,17 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(data.moment_kinetic.shape() == std::array<size_t, 5>{6, 7, 8, 2, 10});
   REQUIRE(data.current_kinetic.shape() == std::array<size_t, 4>{6, 7, 8, 4});
   REQUIRE(data.phase_cell.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
-  REQUIRE(data.phase_face.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
+  REQUIRE(data.mc2.phase_face.shape() == std::array<size_t, 5>{6, 7, 8, 3, 3});
   REQUIRE(data.curl_b.shape() == std::array<size_t, 4>{6, 7, 8, 3});
   REQUIRE(data.ohm_moment.shape() == std::array<size_t, 4>{6, 7, 8, 10});
-  REQUIRE(data.fluid_flux.shape() == std::array<size_t, 5>{6, 7, 8, 3, 5});
-  REQUIRE(data.field_flux.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(data.mc2.fluid_flux.shape() == std::array<size_t, 5>{6, 7, 8, 3, 5});
+  REQUIRE(data.mc2.edge_electric.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.work_fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
   REQUIRE(data.work_field_cell.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.work_field_staggered.shape() == std::array<size_t, 4>{6, 7, 8, 6});
-  REQUIRE(data.solver_field_x.shape() == std::array<size_t, 4>{6, 7, 8, 6});
-  REQUIRE(data.solver_field_y.shape() == std::array<size_t, 4>{6, 7, 8, 6});
-  REQUIRE(data.solver_field_z.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(data.mc2.face_field_x.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(data.mc2.face_field_y.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(data.mc2.face_field_z.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(data.ohm_source.shape() == std::array<size_t, 4>{6, 7, 8, 4});
   REQUIRE(data.filter_scratch.shape() == std::array<size_t, 3>{6, 7, 8});
   REQUIRE(data.particles.size() == 2);
@@ -135,17 +135,17 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   fill_sequence(src.current_kinetic, 70);
 
   fill_sequence(src.phase_cell, 120);
-  fill_sequence(src.phase_face, 130);
+  fill_sequence(src.mc2.phase_face, 130);
   fill_sequence(src.curl_b, 140);
   fill_sequence(src.ohm_moment, 150);
-  fill_sequence(src.fluid_flux, 170);
-  fill_sequence(src.field_flux, 180);
+  fill_sequence(src.mc2.fluid_flux, 170);
+  fill_sequence(src.mc2.edge_electric, 180);
   fill_sequence(src.work_fluid, 190);
   fill_sequence(src.work_field_cell, 200);
   fill_sequence(src.work_field_staggered, 210);
-  fill_sequence(src.solver_field_x, 240);
-  fill_sequence(src.solver_field_y, 250);
-  fill_sequence(src.solver_field_z, 260);
+  fill_sequence(src.mc2.face_field_x, 240);
+  fill_sequence(src.mc2.face_field_y, 250);
+  fill_sequence(src.mc2.face_field_z, 260);
   fill_sequence(src.ohm_source, 270);
   fill_sequence(src.filter_scratch, 280);
 
@@ -234,17 +234,17 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   }
 
   REQUIRE(array_is_zero(dst.phase_cell));
-  REQUIRE(array_is_zero(dst.phase_face));
+  REQUIRE(array_is_zero(dst.mc2.phase_face));
   REQUIRE(array_is_zero(dst.curl_b));
   REQUIRE(array_is_zero(dst.ohm_moment));
-  REQUIRE(array_is_zero(dst.fluid_flux));
-  REQUIRE(array_is_zero(dst.field_flux));
+  REQUIRE(array_is_zero(dst.mc2.fluid_flux));
+  REQUIRE(array_is_zero(dst.mc2.edge_electric));
   REQUIRE(array_is_zero(dst.work_fluid));
   REQUIRE(array_is_zero(dst.work_field_cell));
   REQUIRE(array_is_zero(dst.work_field_staggered));
-  REQUIRE(array_is_zero(dst.solver_field_x));
-  REQUIRE(array_is_zero(dst.solver_field_y));
-  REQUIRE(array_is_zero(dst.solver_field_z));
+  REQUIRE(array_is_zero(dst.mc2.face_field_x));
+  REQUIRE(array_is_zero(dst.mc2.face_field_y));
+  REQUIRE(array_is_zero(dst.mc2.face_field_z));
   REQUIRE(array_is_zero(dst.ohm_source));
   REQUIRE(array_is_zero(dst.filter_scratch));
   REQUIRE(restored.get_size_byte() == size);

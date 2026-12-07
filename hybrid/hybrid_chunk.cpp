@@ -61,20 +61,15 @@ HybridChunk::DataContainer HybridChunk::get_internal_data()
           current_kinetic,
           particles,
           phase_cell,
-          phase_face,
           curl_b,
           ohm_moment,
-          fluid_flux,
-          field_flux,
           work_fluid,
           work_field_cell,
           work_field_staggered,
-          solver_field_x,
-          solver_field_y,
-          solver_field_z,
           ohm_source,
           filter_scratch,
-          work_conserved};
+          work_conserved,
+          mc2};
   // clang-format on
 }
 
@@ -176,18 +171,12 @@ void HybridChunk::allocate()
   current_kinetic.resize({nz, ny, nx, num_current_components});
 
   phase_cell.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
-  phase_face.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
   curl_b.resize({nz, ny, nx, num_vector_components});
   ohm_moment.resize({nz, ny, nx, num_moment_components});
 
-  fluid_flux.resize({nz, ny, nx, num_phase_directions, num_conserved_components});
-  field_flux.resize({nz, ny, nx, num_field_components});
   work_fluid.resize({nz, ny, nx, num_fluid_components});
   work_field_cell.resize({nz, ny, nx, num_field_components});
   work_field_staggered.resize({nz, ny, nx, num_field_components});
-  solver_field_x.resize({nz, ny, nx, num_field_components});
-  solver_field_y.resize({nz, ny, nx, num_field_components});
-  solver_field_z.resize({nz, ny, nx, num_field_components});
   ohm_source.resize({nz, ny, nx, num_ohm_source_components});
   filter_scratch.resize({nz, ny, nx});
   work_conserved.resize({nz, ny, nx, num_conserved_components});
@@ -198,20 +187,16 @@ void HybridChunk::allocate()
   moment_kinetic.fill(0);
   current_kinetic.fill(0);
   phase_cell.fill(0);
-  phase_face.fill(0);
   curl_b.fill(0);
   ohm_moment.fill(0);
-  fluid_flux.fill(0);
-  field_flux.fill(0);
   work_fluid.fill(0);
   work_field_cell.fill(0);
   work_field_staggered.fill(0);
-  solver_field_x.fill(0);
-  solver_field_y.fill(0);
-  solver_field_z.fill(0);
   ohm_source.fill(0);
   filter_scratch.fill(0);
   work_conserved.fill(0);
+
+  mc2.allocate(dims, boundary_margin);
 }
 
 void HybridChunk::allocate_mpi_buffers()
@@ -528,7 +513,7 @@ void with_halo_array(HybridChunk::DataContainer& data, HaloTarget target, F&& f)
   case HaloPhaseCell:
     return f(data.phase_cell);
   case HaloFieldFlux:
-    return f(data.field_flux);
+    return f(data.mc2.edge_electric);
   case HaloOhmMoment:
     return f(data.ohm_moment);
   case HaloWorkFluid:
@@ -770,40 +755,7 @@ void HybridChunk::compute_phase_speed_cell(const engine::PhaseSpeedParameters& p
 
 void HybridChunk::compute_phase_speed_face()
 {
-  auto data = get_internal_data();
-  // x-direction faces: max of the two adjacent cells
-  for (int iz = 0; iz < static_cast<int>(data.phase_face.shape()[0]); ++iz) {
-    for (int iy = 0; iy < static_cast<int>(data.phase_face.shape()[1]); ++iy) {
-      for (int ix = data.Lbx - 1; ix <= data.Ubx; ++ix) {
-        data.phase_face(iz, iy, ix, 0, 0) =
-            std::max(data.phase_cell(iz, iy, ix, 0, 0), data.phase_cell(iz, iy, ix + 1, 0, 0));
-        data.phase_face(iz, iy, ix, 0, 1) =
-            std::max(data.phase_cell(iz, iy, ix, 0, 1), data.phase_cell(iz, iy, ix + 1, 0, 1));
-      }
-    }
-  }
-  // y-direction faces
-  for (int iz = 0; iz < static_cast<int>(data.phase_face.shape()[0]); ++iz) {
-    for (int iy = data.Lby - 1; iy <= data.Uby; ++iy) {
-      for (int ix = 0; ix < static_cast<int>(data.phase_face.shape()[2]); ++ix) {
-        data.phase_face(iz, iy, ix, 1, 0) =
-            std::max(data.phase_cell(iz, iy, ix, 1, 0), data.phase_cell(iz, iy + 1, ix, 1, 0));
-        data.phase_face(iz, iy, ix, 1, 1) =
-            std::max(data.phase_cell(iz, iy, ix, 1, 1), data.phase_cell(iz, iy + 1, ix, 1, 1));
-      }
-    }
-  }
-  // z-direction faces
-  for (int iz = data.Lbz - 1; iz <= data.Ubz; ++iz) {
-    for (int iy = 0; iy < static_cast<int>(data.phase_face.shape()[1]); ++iy) {
-      for (int ix = 0; ix < static_cast<int>(data.phase_face.shape()[2]); ++ix) {
-        data.phase_face(iz, iy, ix, 2, 0) =
-            std::max(data.phase_cell(iz, iy, ix, 2, 0), data.phase_cell(iz + 1, iy, ix, 2, 0));
-        data.phase_face(iz, iy, ix, 2, 1) =
-            std::max(data.phase_cell(iz, iy, ix, 2, 1), data.phase_cell(iz + 1, iy, ix, 2, 1));
-      }
-    }
-  }
+  mc2.compute_phase_face(phase_cell);
 }
 
 float64 HybridChunk::get_max_courant_number(float64 delt) const
@@ -827,28 +779,13 @@ float64 HybridChunk::get_max_courant_number(float64 delt) const
 
 void HybridChunk::compute_mc2_flux(float64 delt, const engine::FluidParameters& parameters)
 {
-  auto data = get_internal_data();
-  engine::compute_mc2_face_fluxes(data, delt, parameters);
-  engine::compute_mc2_edge_electric(data);
+  mc2.compute_face_fluxes(work_fluid, work_field_cell, work_field_staggered, delt, parameters);
+  mc2.compute_edge_electric(light_speed);
 }
 
 void HybridChunk::advance_magnetic(float64 delt, const engine::GridSpacing& spacing)
 {
-  auto  data = get_internal_data();
-  auto& e    = data.field_flux;
-  for (int iz = data.Lbz - 1; iz <= data.Ubz; ++iz) {
-    for (int iy = data.Lby - 1; iy <= data.Uby; ++iy) {
-      for (int ix = data.Lbx - 1; ix <= data.Ubx; ++ix) {
-        for (int component = 0; component < num_vector_components; ++component) {
-          data.work_field_staggered(iz, iy, ix, component) = e(iz, iy, ix, component);
-        }
-        engine::constrained_transport_magnetic(
-            &data.field_staggered(iz, iy, ix, 0), &e(iz, iy, ix, 0), &e(iz, iy, ix - 1, 0),
-            &e(iz, iy - 1, ix, 0), &e(iz - 1, iy, ix, 0), spacing, light_speed, delt,
-            &data.work_field_staggered(iz, iy, ix, field_component::magnetic_x));
-      }
-    }
-  }
+  mc2.advance_magnetic(field_staggered, work_field_staggered, spacing, light_speed, delt);
 }
 
 void HybridChunk::magnetic_face_to_cell()
@@ -885,7 +822,7 @@ void HybridChunk::advance_fluid(float64 delt, const engine::FluidParameters& par
   compute_curl_b(data, spacing, light_speed);
 
   // conservative update from the accepted state, then recover primitive variables
-  auto& flux = data.fluid_flux;
+  auto& flux = data.mc2.fluid_flux;
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
@@ -911,42 +848,8 @@ void HybridChunk::advance_fluid(float64 delt, const engine::FluidParameters& par
 void HybridChunk::advance_magnetic_rk3(float64 delt, const engine::GridSpacing& spacing,
                                        const engine::Rk3Coefficients& coefficients)
 {
-  // legacy RK3::push_substep: B = c0 * B(n) + c1 * B + c2 * (-c dt rot E)
-  const float64 cdtx = light_speed * delt * (1 / spacing.x);
-  const float64 cdty = light_speed * delt * (1 / spacing.y);
-  const float64 cdtz = light_speed * delt * (1 / spacing.z);
-  const float64 c0   = coefficients.initial;
-  const float64 c1   = coefficients.current;
-  const float64 c2   = coefficients.increment;
-
-  constexpr int ex = field_component::electric_x;
-  constexpr int ey = field_component::electric_y;
-  constexpr int ez = field_component::electric_z;
-  constexpr int bx = field_component::magnetic_x;
-  constexpr int by = field_component::magnetic_y;
-  constexpr int bz = field_component::magnetic_z;
-
-  auto& e = field_flux;
-  auto& b = work_field_staggered;
-  for (int iz = Lbz - 1; iz <= Ubz; ++iz) {
-    for (int iy = Lby - 1; iy <= Uby; ++iy) {
-      for (int ix = Lbx - 1; ix <= Ubx; ++ix) {
-        // edge electric field of the stage
-        for (int c = ex; c <= ez; ++c) {
-          b(iz, iy, ix, c) = e(iz, iy, ix, c);
-        }
-        b(iz, iy, ix, bx) = c0 * field_staggered(iz, iy, ix, bx) + c1 * b(iz, iy, ix, bx) +
-                            c2 * (-cdty * (e(iz, iy, ix, ez) - e(iz, iy - 1, ix, ez)) +
-                                  cdtz * (e(iz, iy, ix, ey) - e(iz - 1, iy, ix, ey)));
-        b(iz, iy, ix, by) = c0 * field_staggered(iz, iy, ix, by) + c1 * b(iz, iy, ix, by) +
-                            c2 * (-cdtz * (e(iz, iy, ix, ex) - e(iz - 1, iy, ix, ex)) +
-                                  cdtx * (e(iz, iy, ix, ez) - e(iz, iy, ix - 1, ez)));
-        b(iz, iy, ix, bz) = c0 * field_staggered(iz, iy, ix, bz) + c1 * b(iz, iy, ix, bz) +
-                            c2 * (-cdtx * (e(iz, iy, ix, ey) - e(iz, iy, ix - 1, ey)) +
-                                  cdty * (e(iz, iy, ix, ex) - e(iz, iy - 1, ix, ex)));
-      }
-    }
-  }
+  mc2.advance_magnetic_rk3(field_staggered, work_field_staggered, spacing, light_speed, delt,
+                           coefficients);
 }
 
 void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficients& coefficients,
@@ -954,7 +857,7 @@ void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficie
                                         const engine::FluxSpacing&     flux_spacing)
 {
   auto  data = get_internal_data();
-  auto& flux = data.fluid_flux;
+  auto& flux = data.mc2.fluid_flux;
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
     for (int iy = data.Lby; iy <= data.Uby; ++iy) {
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
