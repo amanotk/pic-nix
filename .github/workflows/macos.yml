@@ -16,7 +16,7 @@ on:
       - .github/workflows/macos.yml
 
 jobs:
-  build-test:
+  macos-build-test:
     runs-on: macos-latest
     timeout-minutes: 45
     env:
