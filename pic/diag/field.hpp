@@ -4,6 +4,7 @@
 
 #include "chunk_writer.hpp"
 #include "nix/diag/adios.hpp"
+#include "nix/diag/metadata.hpp"
 
 #include <map>
 
@@ -215,13 +216,9 @@ protected:
       json root;
 
       // meta data
-      root["meta"] = {{"endian", nix::get_endian_flag()},
-                      {"rawfile", fn_data},
-                      {"layout", nix::ARRAY_LAYOUT},
-                      {"decimate", decimate},
-                      {"time", data.curtime},
-                      {"step", data.curstep},
-                      {"chunk_id_range", chunk_id_range}};
+      root["meta"] =
+          nix::make_metadata(diag_name, fn_data, data.curtime, data.curstep, chunk_id_range);
+      root["meta"]["decimate"] = decimate;
       // dataset
       root["dataset"] = dataset;
 

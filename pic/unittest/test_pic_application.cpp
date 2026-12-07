@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -951,6 +952,66 @@ TEST_CASE("restarted runs append to history, resource, and log streams", "[np=1]
     CHECK(resource_restarts == std::vector<int>{4, 4});
     CHECK(log_steps == expected_steps);
     CHECK(log_restarts == std::vector<int>{4, 4});
+  }
+}
+
+TEST_CASE("raw JSON metadata records the diagnostic that wrote it", "[np=1][np=8]")
+{
+  int nprocess = get_mpi_size();
+  int rank     = get_mpi_rank();
+
+  if (nprocess != 1 && nprocess != 8) {
+    SUCCEED("Skipping test: only np=1 or np=8 are supported.");
+    return;
+  }
+
+  namespace fs = std::filesystem;
+
+  // custom prefixes do not tell which diagnostic wrote the files
+  const std::map<std::string, std::string> prefixes = {
+      {"field", "emf"}, {"particle", "sample"}, {"tracker", "orbit"}, {"load", "balance"}};
+
+  std::string diagnostics;
+  for (const auto& [name, prefix] : prefixes) {
+    diagnostics += fmt::format("\n[[diagnostic]]\n  name = '{}'\n  prefix = '{}'\n"
+                               "  begin = 0\n  interval = 1\n",
+                               name, prefix);
+  }
+
+  const GridConfig grid_config = GridConfig{8, 8, 8, 2, 2, 2};
+  const char*      tmpdir_env  = std::getenv("PICNIX_TMPDIR");
+  const fs::path   basedir = fs::absolute(tmpdir_env != nullptr ? tmpdir_env : ".") / "metadata";
+
+  if (rank == 0) {
+    fs::remove_all(basedir);
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+
+  auto config_path = write_restart_config(grid_config, rank, basedir, diagnostics);
+  REQUIRE(run_test_application(config_path, {}, 1) == 0);
+
+  std::map<std::string, std::string> recorded;
+  if (rank == 0) {
+    for (const auto& [name, prefix] : prefixes) {
+      std::ifstream ifs(basedir / prefix / fmt::format("{}.json", nix::format_step(0)));
+      if (ifs.is_open() == false) {
+        continue;
+      }
+      json root        = json::parse(ifs);
+      recorded[prefix] = root["meta"].value("diagnostic", std::string{});
+    }
+  }
+
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (rank == 0) {
+    fs::remove_all(basedir);
+  }
+  cleanup_config_and_tmpdir(config_path, rank);
+
+  if (rank == 0) {
+    for (const auto& [name, prefix] : prefixes) {
+      CHECK(recorded[prefix] == name);
+    }
   }
 }
 
