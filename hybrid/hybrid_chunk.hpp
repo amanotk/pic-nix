@@ -106,6 +106,13 @@ protected:
   /// side: -1 = lower, +1 = upper)
   bool is_physical_boundary(int dir, int side) const;
 
+  /// neighbor offset along z, y, x: 1, or 0 along a dimension without extent, whose ghost
+  /// layers hold copies of the interior layer
+  std::array<int, 3> get_stride() const
+  {
+    return {has_zdim() ? 1 : 0, has_ydim() ? 1 : 0, has_xdim() ? 1 : 0};
+  }
+
   /// mirror boundary (legacy SymmetricBoundary) for the array of a halo target at every
   /// non-periodic domain boundary of the chunk
   void set_mirror_boundary(HaloTarget target);

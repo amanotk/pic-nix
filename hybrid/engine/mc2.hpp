@@ -190,9 +190,11 @@ inline float64 hll_edge_electric_negative(float64 left_electric, float64 right_e
 }
 
 inline std::array<float64, 2> mc2_face_pair(const nix::Array4D<float64>& array, int direction,
-                                            int iz, int iy, int ix, int component)
+                                            int iz, int iy, int ix, int component, int stride = 1)
 {
+  // stride 0 along a dimension without extent: the reconstruction of a constant is exact
   const auto value = [&](int offset) {
+    offset *= stride;
     return array(iz + (direction == 2 ? offset : 0), iy + (direction == 1 ? offset : 0),
                  ix + (direction == 0 ? offset : 0), component);
   };
@@ -215,8 +217,9 @@ public:
   nix::Array5D<float64> fluid_flux;    ///< HLL fluid flux times the time step [z, y, x, dir, c]
   nix::Array4D<float64> edge_electric; ///< electric field at cell edges (components 0-2)
 
-  /// allocate the work arrays for a chunk of dims cells with boundary_margin ghost cells
-  void allocate(const int dims[3], int boundary_margin)
+  /// allocate the work arrays for a chunk of dims cells with boundary_margin ghost cells;
+  /// has_dim (z, y, x) tells the dimensions with extent
+  void allocate(const int dims[3], int boundary_margin, const bool has_dim[3])
   {
     Lbz = Lby = Lbx = boundary_margin;
     Ubz             = boundary_margin + dims[0] - 1;
@@ -226,6 +229,19 @@ public:
     const size_t nz = dims[0] + 2 * boundary_margin;
     const size_t ny = dims[1] + 2 * boundary_margin;
     const size_t nx = dims[2] + 2 * boundary_margin;
+
+    // Along a dimension without extent, every ghost layer of the input holds a copy of the
+    // interior one. The solver therefore works on the interior layer only and reads its
+    // neighbors there with stride 0, which gives the same result as reading the copies.
+    const int lower[3] = {Lbz, Lby, Lbx};
+    const int upper[3] = {Ubz, Uby, Ubx};
+    const int size[3]  = {static_cast<int>(nz), static_cast<int>(ny), static_cast<int>(nx)};
+    for (int dim = 0; dim < 3; ++dim) {
+      stride[dim]     = has_dim[dim] ? 1 : 0;
+      all_begin[dim]  = has_dim[dim] ? 0 : lower[dim];
+      all_end[dim]    = has_dim[dim] ? size[dim] - 1 : upper[dim];
+      face_begin[dim] = has_dim[dim] ? lower[dim] - 1 : lower[dim];
+    }
     phase_face.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
     face_field_x.resize({nz, ny, nx, num_field_components});
     face_field_y.resize({nz, ny, nx, num_field_components});
@@ -243,36 +259,40 @@ public:
   /// maximum phase speeds at the faces from the cell values phase_cell (with its halo)
   void compute_phase_face(const nix::Array5D<float64>& phase_cell)
   {
+    const int sz = stride[0];
+    const int sy = stride[1];
+    const int sx = stride[2];
+
     // x-direction faces: max of the two adjacent cells
-    for (int iz = 0; iz < static_cast<int>(phase_face.shape()[0]); ++iz) {
-      for (int iy = 0; iy < static_cast<int>(phase_face.shape()[1]); ++iy) {
-        for (int ix = Lbx - 1; ix <= Ubx; ++ix) {
+    for (int iz = all_begin[0]; iz <= all_end[0]; ++iz) {
+      for (int iy = all_begin[1]; iy <= all_end[1]; ++iy) {
+        for (int ix = face_begin[2]; ix <= Ubx; ++ix) {
           phase_face(iz, iy, ix, 0, 0) =
-              std::max(phase_cell(iz, iy, ix, 0, 0), phase_cell(iz, iy, ix + 1, 0, 0));
+              std::max(phase_cell(iz, iy, ix, 0, 0), phase_cell(iz, iy, ix + sx, 0, 0));
           phase_face(iz, iy, ix, 0, 1) =
-              std::max(phase_cell(iz, iy, ix, 0, 1), phase_cell(iz, iy, ix + 1, 0, 1));
+              std::max(phase_cell(iz, iy, ix, 0, 1), phase_cell(iz, iy, ix + sx, 0, 1));
         }
       }
     }
     // y-direction faces
-    for (int iz = 0; iz < static_cast<int>(phase_face.shape()[0]); ++iz) {
-      for (int iy = Lby - 1; iy <= Uby; ++iy) {
-        for (int ix = 0; ix < static_cast<int>(phase_face.shape()[2]); ++ix) {
+    for (int iz = all_begin[0]; iz <= all_end[0]; ++iz) {
+      for (int iy = face_begin[1]; iy <= Uby; ++iy) {
+        for (int ix = all_begin[2]; ix <= all_end[2]; ++ix) {
           phase_face(iz, iy, ix, 1, 0) =
-              std::max(phase_cell(iz, iy, ix, 1, 0), phase_cell(iz, iy + 1, ix, 1, 0));
+              std::max(phase_cell(iz, iy, ix, 1, 0), phase_cell(iz, iy + sy, ix, 1, 0));
           phase_face(iz, iy, ix, 1, 1) =
-              std::max(phase_cell(iz, iy, ix, 1, 1), phase_cell(iz, iy + 1, ix, 1, 1));
+              std::max(phase_cell(iz, iy, ix, 1, 1), phase_cell(iz, iy + sy, ix, 1, 1));
         }
       }
     }
     // z-direction faces
-    for (int iz = Lbz - 1; iz <= Ubz; ++iz) {
-      for (int iy = 0; iy < static_cast<int>(phase_face.shape()[1]); ++iy) {
-        for (int ix = 0; ix < static_cast<int>(phase_face.shape()[2]); ++ix) {
+    for (int iz = face_begin[0]; iz <= Ubz; ++iz) {
+      for (int iy = all_begin[1]; iy <= all_end[1]; ++iy) {
+        for (int ix = all_begin[2]; ix <= all_end[2]; ++ix) {
           phase_face(iz, iy, ix, 2, 0) =
-              std::max(phase_cell(iz, iy, ix, 2, 0), phase_cell(iz + 1, iy, ix, 2, 0));
+              std::max(phase_cell(iz, iy, ix, 2, 0), phase_cell(iz + sz, iy, ix, 2, 0));
           phase_face(iz, iy, ix, 2, 1) =
-              std::max(phase_cell(iz, iy, ix, 2, 1), phase_cell(iz + 1, iy, ix, 2, 1));
+              std::max(phase_cell(iz, iy, ix, 2, 1), phase_cell(iz + sz, iy, ix, 2, 1));
         }
       }
     }
@@ -295,12 +315,13 @@ public:
       auto&     face_field = direction == 0   ? face_field_x
                              : direction == 1 ? face_field_y
                                               : face_field_z;
-      const int z_begin    = direction == 2 ? Lbz - 1 : 0;
-      const int z_end      = direction == 2 ? Ubz : static_cast<int>(face_field.shape()[0]) - 1;
-      const int y_begin    = direction == 1 ? Lby - 1 : 0;
-      const int y_end      = direction == 1 ? Uby : static_cast<int>(face_field.shape()[1]) - 1;
-      const int x_begin    = direction == 0 ? Lbx - 1 : 0;
-      const int x_end      = direction == 0 ? Ubx : static_cast<int>(face_field.shape()[2]) - 1;
+      const int z_begin    = direction == 2 ? face_begin[0] : all_begin[0];
+      const int z_end      = direction == 2 ? Ubz : all_end[0];
+      const int y_begin    = direction == 1 ? face_begin[1] : all_begin[1];
+      const int y_end      = direction == 1 ? Uby : all_end[1];
+      const int x_begin    = direction == 0 ? face_begin[2] : all_begin[2];
+      const int x_end      = direction == 0 ? Ubx : all_end[2];
+      const int step       = stride[2 - direction];
 
       for (int iz = z_begin; iz <= z_end; ++iz) {
         for (int iy = y_begin; iy <= y_end; ++iy) {
@@ -310,9 +331,10 @@ public:
             float64 left_field[num_field_components]  = {};
             float64 right_field[num_field_components] = {};
             for (int component = 0; component < num_fluid_components; ++component) {
-              const auto reconstructed = mc2_face_pair(fluid, direction, iz, iy, ix, component);
-              left_fluid[component]    = reconstructed[0];
-              right_fluid[component]   = reconstructed[1];
+              const auto reconstructed =
+                  mc2_face_pair(fluid, direction, iz, iy, ix, component, step);
+              left_fluid[component]  = reconstructed[0];
+              right_fluid[component] = reconstructed[1];
             }
             for (int component = 0; component < num_field_components; ++component) {
               if (component == field_component::electric_x + direction) {
@@ -324,7 +346,7 @@ public:
                 right_field[component] = normal;
               } else {
                 const auto reconstructed =
-                    mc2_face_pair(field_cell, direction, iz, iy, ix, component);
+                    mc2_face_pair(field_cell, direction, iz, iy, ix, component, step);
                 left_field[component]  = reconstructed[0];
                 right_field[component] = reconstructed[1];
               }
@@ -363,52 +385,57 @@ public:
     const auto positive = [&](const nix::Array4D<float64>& array, int direction, int iz, int iy,
                               int ix, int electric_component, int magnetic_component,
                               float64 phase_max, float64 phase_min) {
-      const auto electric = mc2_face_pair(array, direction, iz, iy, ix, electric_component);
-      const auto magnetic = mc2_face_pair(array, direction, iz, iy, ix, magnetic_component);
+      const int  step     = stride[2 - direction];
+      const auto electric = mc2_face_pair(array, direction, iz, iy, ix, electric_component, step);
+      const auto magnetic = mc2_face_pair(array, direction, iz, iy, ix, magnetic_component, step);
       return hll_edge_electric_positive(electric[0], electric[1], magnetic[0], magnetic[1],
                                         phase_max, phase_min, light_speed);
     };
     const auto negative = [&](const nix::Array4D<float64>& array, int direction, int iz, int iy,
                               int ix, int electric_component, int magnetic_component,
                               float64 phase_max, float64 phase_min) {
-      const auto electric = mc2_face_pair(array, direction, iz, iy, ix, electric_component);
-      const auto magnetic = mc2_face_pair(array, direction, iz, iy, ix, magnetic_component);
+      const int  step     = stride[2 - direction];
+      const auto electric = mc2_face_pair(array, direction, iz, iy, ix, electric_component, step);
+      const auto magnetic = mc2_face_pair(array, direction, iz, iy, ix, magnetic_component, step);
       return hll_edge_electric_negative(electric[0], electric[1], magnetic[0], magnetic[1],
                                         phase_max, phase_min, light_speed);
     };
 
-    for (int iz = Lbz - 1; iz <= Ubz; ++iz) {
-      for (int iy = Lby - 1; iy <= Uby; ++iy) {
-        for (int ix = Lbx - 1; ix <= Ubx; ++ix) {
-          auto vmax = phase_average(0, 0, iz, iy, ix, iz, iy + 1, ix);
-          auto vmin = phase_average(0, 1, iz, iy, ix, iz, iy + 1, ix);
+    const int sz = stride[0];
+    const int sy = stride[1];
+    const int sx = stride[2];
+    for (int iz = face_begin[0]; iz <= Ubz; ++iz) {
+      for (int iy = face_begin[1]; iy <= Uby; ++iy) {
+        for (int ix = face_begin[2]; ix <= Ubx; ++ix) {
+          auto vmax = phase_average(0, 0, iz, iy, ix, iz, iy + sy, ix);
+          auto vmin = phase_average(0, 1, iz, iy, ix, iz, iy + sy, ix);
           edge_electric(iz, iy, ix, field_component::electric_z) +=
               positive(face_field_y, 0, iz, iy, ix, field_component::electric_z,
                        field_component::magnetic_y, vmax, vmin);
-          vmax = phase_average(0, 0, iz, iy, ix, iz + 1, iy, ix);
-          vmin = phase_average(0, 1, iz, iy, ix, iz + 1, iy, ix);
+          vmax = phase_average(0, 0, iz, iy, ix, iz + sz, iy, ix);
+          vmin = phase_average(0, 1, iz, iy, ix, iz + sz, iy, ix);
           edge_electric(iz, iy, ix, field_component::electric_y) +=
               negative(face_field_z, 0, iz, iy, ix, field_component::electric_y,
                        field_component::magnetic_z, vmax, vmin);
 
-          vmax = phase_average(1, 0, iz, iy, ix, iz + 1, iy, ix);
-          vmin = phase_average(1, 1, iz, iy, ix, iz + 1, iy, ix);
+          vmax = phase_average(1, 0, iz, iy, ix, iz + sz, iy, ix);
+          vmin = phase_average(1, 1, iz, iy, ix, iz + sz, iy, ix);
           edge_electric(iz, iy, ix, field_component::electric_x) +=
               positive(face_field_z, 1, iz, iy, ix, field_component::electric_x,
                        field_component::magnetic_z, vmax, vmin);
-          vmax = phase_average(1, 0, iz, iy, ix, iz, iy, ix + 1);
-          vmin = phase_average(1, 1, iz, iy, ix, iz, iy, ix + 1);
+          vmax = phase_average(1, 0, iz, iy, ix, iz, iy, ix + sx);
+          vmin = phase_average(1, 1, iz, iy, ix, iz, iy, ix + sx);
           edge_electric(iz, iy, ix, field_component::electric_z) +=
               negative(face_field_x, 1, iz, iy, ix, field_component::electric_z,
                        field_component::magnetic_x, vmax, vmin);
 
-          vmax = phase_average(2, 0, iz, iy, ix, iz, iy, ix + 1);
-          vmin = phase_average(2, 1, iz, iy, ix, iz, iy, ix + 1);
+          vmax = phase_average(2, 0, iz, iy, ix, iz, iy, ix + sx);
+          vmin = phase_average(2, 1, iz, iy, ix, iz, iy, ix + sx);
           edge_electric(iz, iy, ix, field_component::electric_y) +=
               positive(face_field_x, 2, iz, iy, ix, field_component::electric_y,
                        field_component::magnetic_x, vmax, vmin);
-          vmax = phase_average(2, 0, iz, iy, ix, iz, iy + 1, ix);
-          vmin = phase_average(2, 1, iz, iy, ix, iz, iy + 1, ix);
+          vmax = phase_average(2, 0, iz, iy, ix, iz, iy + sy, ix);
+          vmin = phase_average(2, 1, iz, iy, ix, iz, iy + sy, ix);
           edge_electric(iz, iy, ix, field_component::electric_x) +=
               negative(face_field_y, 2, iz, iy, ix, field_component::electric_x,
                        field_component::magnetic_y, vmax, vmin);
@@ -430,16 +457,19 @@ public:
                         nix::Array4D<float64>& work_field_staggered, const GridSpacing& spacing,
                         float64 light_speed, float64 delt)
   {
-    auto& e = edge_electric;
-    for (int iz = Lbz - 1; iz <= Ubz; ++iz) {
-      for (int iy = Lby - 1; iy <= Uby; ++iy) {
-        for (int ix = Lbx - 1; ix <= Ubx; ++ix) {
+    auto&     e  = edge_electric;
+    const int sz = stride[0];
+    const int sy = stride[1];
+    const int sx = stride[2];
+    for (int iz = face_begin[0]; iz <= Ubz; ++iz) {
+      for (int iy = face_begin[1]; iy <= Uby; ++iy) {
+        for (int ix = face_begin[2]; ix <= Ubx; ++ix) {
           for (int component = 0; component < num_vector_components; ++component) {
             work_field_staggered(iz, iy, ix, component) = e(iz, iy, ix, component);
           }
           constrained_transport_magnetic(
-              &field_staggered(iz, iy, ix, 0), &e(iz, iy, ix, 0), &e(iz, iy, ix - 1, 0),
-              &e(iz, iy - 1, ix, 0), &e(iz - 1, iy, ix, 0), spacing, light_speed, delt,
+              &field_staggered(iz, iy, ix, 0), &e(iz, iy, ix, 0), &e(iz, iy, ix - sx, 0),
+              &e(iz, iy - sy, ix, 0), &e(iz - sz, iy, ix, 0), spacing, light_speed, delt,
               &work_field_staggered(iz, iy, ix, field_component::magnetic_x));
         }
       }
@@ -468,36 +498,43 @@ public:
     constexpr int by = field_component::magnetic_y;
     constexpr int bz = field_component::magnetic_z;
 
-    auto& e = edge_electric;
-    auto& b = work_field_staggered;
-    for (int iz = Lbz - 1; iz <= Ubz; ++iz) {
-      for (int iy = Lby - 1; iy <= Uby; ++iy) {
-        for (int ix = Lbx - 1; ix <= Ubx; ++ix) {
+    auto&     e  = edge_electric;
+    auto&     b  = work_field_staggered;
+    const int sz = stride[0];
+    const int sy = stride[1];
+    const int sx = stride[2];
+    for (int iz = face_begin[0]; iz <= Ubz; ++iz) {
+      for (int iy = face_begin[1]; iy <= Uby; ++iy) {
+        for (int ix = face_begin[2]; ix <= Ubx; ++ix) {
           // edge electric field of the stage
           for (int c = ex; c <= ez; ++c) {
             b(iz, iy, ix, c) = e(iz, iy, ix, c);
           }
           b(iz, iy, ix, bx) = c0 * field_staggered(iz, iy, ix, bx) + c1 * b(iz, iy, ix, bx) +
-                              c2 * (-cdty * (e(iz, iy, ix, ez) - e(iz, iy - 1, ix, ez)) +
-                                    cdtz * (e(iz, iy, ix, ey) - e(iz - 1, iy, ix, ey)));
+                              c2 * (-cdty * (e(iz, iy, ix, ez) - e(iz, iy - sy, ix, ez)) +
+                                    cdtz * (e(iz, iy, ix, ey) - e(iz - sz, iy, ix, ey)));
           b(iz, iy, ix, by) = c0 * field_staggered(iz, iy, ix, by) + c1 * b(iz, iy, ix, by) +
-                              c2 * (-cdtz * (e(iz, iy, ix, ex) - e(iz - 1, iy, ix, ex)) +
-                                    cdtx * (e(iz, iy, ix, ez) - e(iz, iy, ix - 1, ez)));
+                              c2 * (-cdtz * (e(iz, iy, ix, ex) - e(iz - sz, iy, ix, ex)) +
+                                    cdtx * (e(iz, iy, ix, ez) - e(iz, iy, ix - sx, ez)));
           b(iz, iy, ix, bz) = c0 * field_staggered(iz, iy, ix, bz) + c1 * b(iz, iy, ix, bz) +
-                              c2 * (-cdtx * (e(iz, iy, ix, ey) - e(iz, iy, ix - 1, ey)) +
-                                    cdty * (e(iz, iy, ix, ex) - e(iz, iy - 1, ix, ex)));
+                              c2 * (-cdtx * (e(iz, iy, ix, ey) - e(iz, iy, ix - sx, ey)) +
+                                    cdty * (e(iz, iy, ix, ex) - e(iz, iy - sy, ix, ex)));
         }
       }
     }
   }
 
 private:
-  int Lbz = 0;
-  int Ubz = 0;
-  int Lby = 0;
-  int Uby = 0;
-  int Lbx = 0;
-  int Ubx = 0;
+  int stride[3]     = {1, 1, 1}; ///< neighbor offset along z, y, x (0 without extent)
+  int all_begin[3]  = {};        ///< first cell along z, y, x including ghost cells
+  int all_end[3]    = {};        ///< last cell along z, y, x including ghost cells
+  int face_begin[3] = {};        ///< first face (lower ghost face) along z, y, x
+  int Lbz           = 0;
+  int Ubz           = 0;
+  int Lby           = 0;
+  int Uby           = 0;
+  int Lbx           = 0;
+  int Ubx           = 0;
 };
 } // namespace hybrid::engine
 
