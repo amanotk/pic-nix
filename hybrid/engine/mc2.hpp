@@ -43,7 +43,7 @@ inline float64 edge_electric_average(float64 value00, float64 value01, float64 v
   return 0.25 * (value00 + value01 + value10 + value11);
 }
 
-/// c * rot(B) / (4 pi) at a cell from the cell fields of its six neighbors
+/// c * rot(B) (the current density) at a cell from the cell fields of its six neighbors
 inline void curl_magnetic(const float64 x_plus[num_field_components],
                           const float64 x_minus[num_field_components],
                           const float64 y_plus[num_field_components],
@@ -52,9 +52,9 @@ inline void curl_magnetic(const float64 x_plus[num_field_components],
                           const float64 z_minus[num_field_components], const GridSpacing& spacing,
                           float64 light_speed, float64 curl[num_vector_components])
 {
-  const float64 cdx = 0.5 * light_speed / spacing.x / nix::math::pi4;
-  const float64 cdy = 0.5 * light_speed / spacing.y / nix::math::pi4;
-  const float64 cdz = 0.5 * light_speed / spacing.z / nix::math::pi4;
+  const float64 cdx = 0.5 * light_speed / spacing.x;
+  const float64 cdy = 0.5 * light_speed / spacing.y;
+  const float64 cdz = 0.5 * light_speed / spacing.z;
   curl[0] = cdy * (y_plus[field_component::magnetic_z] - y_minus[field_component::magnetic_z]) -
             cdz * (z_plus[field_component::magnetic_y] - z_minus[field_component::magnetic_y]);
   curl[1] = cdz * (z_plus[field_component::magnetic_x] - z_minus[field_component::magnetic_x]) -

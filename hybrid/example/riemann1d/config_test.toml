@@ -39,16 +39,16 @@
   ohm_tolerance = 1.0e-10
   mie = 100.0
   lp = 1.0e-4
-  bn = 2.658680776358274
+  bn = 0.75
   # left state
   n_l = 1.0
   un_l = 0.0
   ut_l = 0.0
   p_l = 1.0
-  bt_l = 3.5449077018110318
+  bt_l = 1.0
   # right state
   n_r = 0.125
   un_r = 0.0
   ut_r = 0.0
   p_r = 0.1
-  bt_r = -3.5449077018110318
+  bt_r = -1.0

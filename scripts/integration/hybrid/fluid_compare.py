@@ -11,8 +11,10 @@ Usage:
     python3 -I fluid_compare.py --legacy circular.h5 --port data [--stride 4]
         [--legacy-stride 1] [--rtol R]
 
-The difference of each array is reported relative to the maximum absolute value of the
-legacy array, or as an absolute difference where the legacy array is zero (e.g. the initial
+The legacy code uses Gaussian units and the port rationalized Lorentz-Heaviside units, so
+the legacy electric and magnetic fields are divided by sqrt(4 pi) before the comparison; the
+fluid variables are the same in both. The difference of each array is reported relative to the
+maximum absolute value of the legacy array, or as an absolute difference where the legacy array is zero (e.g. the initial
 electric field). The script exits with status 1 if any difference exceeds `--rtol`.
 """
 
@@ -82,11 +84,13 @@ def main() -> int:
 
     chunkmap = load_chunkmap(args.port)
     status = True
+    # legacy dataset, port dataset, components, and the factor from Gaussian to the port's units
+    field_scale = 1 / np.sqrt(4 * np.pi)
     groups = {
-        "E": ("eb", "field_cell", slice(0, 3)),
-        "B": ("eb", "field_cell", slice(3, 6)),
-        "electron": ("up", "fluid", slice(0, 5)),
-        "ion": ("up", "fluid", slice(5, 10)),
+        "E": ("eb", "field_cell", slice(0, 3), field_scale),
+        "B": ("eb", "field_cell", slice(3, 6), field_scale),
+        "electron": ("up", "fluid", slice(0, 5), 1.0),
+        "ion": ("up", "fluid", slice(5, 10), 1.0),
     }
 
     with h5py.File(args.legacy, "r") as legacy:
@@ -108,8 +112,8 @@ def main() -> int:
                 )
                 return 2
             errors = []
-            for legacy_name, port_name, components in groups.values():
-                expected = legacy[legacy_name][index][..., components]
+            for legacy_name, port_name, components, factor in groups.values():
+                expected = legacy[legacy_name][index][..., components] * factor
                 actual = port[port_name][..., components]
                 if expected.shape != actual.shape:
                     print(f"shape differs: {actual.shape} vs {expected.shape}")

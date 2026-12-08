@@ -25,7 +25,7 @@ TEST_CASE("edge electric average matches legacy four-cell stencil")
   REQUIRE(hybrid::engine::edge_electric_average(1.0, -0.5, 2.5, 4.0) == Catch::Approx(1.75));
 }
 
-TEST_CASE("cell-centered curl uses legacy c over four pi scaling")
+TEST_CASE("cell-centered curl gives c rot B")
 {
   const hybrid::engine::GridSpacing spacing                               = {0.5, 2.0, 4.0};
   float64                           x_plus[hybrid::num_field_components]  = {};
@@ -51,9 +51,9 @@ TEST_CASE("cell-centered curl uses legacy c over four pi scaling")
   float64 curl[hybrid::num_vector_components];
   hybrid::engine::curl_magnetic(x_plus, x_minus, y_plus, y_minus, z_plus, z_minus, spacing, 20.0,
                                 curl);
-  REQUIRE(curl[0] == Catch::Approx(6.0 / nix::math::pi4).epsilon(tolerance));
-  REQUIRE(curl[1] == Catch::Approx(-21.0 / nix::math::pi4).epsilon(tolerance));
-  REQUIRE(curl[2] == Catch::Approx(36.0 / nix::math::pi4).epsilon(tolerance));
+  REQUIRE(curl[0] == Catch::Approx(6.0).epsilon(tolerance));
+  REQUIRE(curl[1] == Catch::Approx(-21.0).epsilon(tolerance));
+  REQUIRE(curl[2] == Catch::Approx(36.0).epsilon(tolerance));
 }
 
 TEST_CASE("constrained transport updates face magnetic field from edge electric curl")

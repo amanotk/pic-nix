@@ -36,7 +36,7 @@ The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `C
 |---|---|
 | `Ns` | Number of kinetic species; must be `1`. |
 | `Npc` | Number of ions per cell. |
-| `betae` | Electron pressure $p_e$ in units of $`B_0^2 / 4 \pi`$, as in the legacy code (electron beta $2 \, \beta_e$). |
+| `betae` | Electron pressure $p_e$ in units of $`B_0^2`$ (electron beta $2 \, \beta_e$; the same value as the legacy `betae`). |
 | `vpa` | Ion thermal speed $`\sqrt{T_\parallel / m_i}`$ along the magnetic field. |
 | `vpe` | Ion thermal speed $`\sqrt{T_\perp / m_i}`$ across the magnetic field. |
 

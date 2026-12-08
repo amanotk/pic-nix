@@ -16,8 +16,8 @@ inline void fluid_to_moment(const float64 fluid[num_fluid_components], float64 i
 {
   const float64* e                = &fluid[0];
   const float64* i                = &fluid[5];
-  const float64  ion_linear       = nix::math::pi4 * ion_charge_to_mass;
-  const float64  electron_linear  = nix::math::pi4 * electron_charge_to_mass;
+  const float64  ion_linear       = ion_charge_to_mass;
+  const float64  electron_linear  = electron_charge_to_mass;
   const float64  ion_squared      = ion_linear * ion_charge_to_mass;
   const float64  electron_squared = electron_linear * electron_charge_to_mass;
   moment[0]                       = electron_squared * e[0] + ion_squared * i[0];
@@ -57,7 +57,7 @@ inline void accumulate_kinetic_moments(int num_species, const float64* moment,
                                        float64        ohm_moment[num_moment_components])
 {
   for (int species = 0; species < num_species; ++species) {
-    const float64 linear  = nix::math::pi4 * charge_to_mass[species];
+    const float64 linear  = charge_to_mass[species];
     const float64 squared = linear * charge_to_mass[species];
     for (int component = 0; component < num_moment_components; ++component) {
       const float64 weight = component <= moment_component::momentum_z ? squared : linear;

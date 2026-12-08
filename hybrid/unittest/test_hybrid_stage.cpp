@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "engine/fluid_primitives.hpp"
 #include "engine/mc2.hpp"
+#include "test_hybrid_units.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -57,10 +58,16 @@ TEST_CASE("local field and fluid stage recovers primitive variables")
 {
   const float64 updated[hybrid::num_conserved_components] = {
       2.0524999999999998, 0.10300000000000005, 0.14950000000000005, 0.1275, 2.775853524205847};
-  const float64 field[hybrid::num_field_components]     = {0.2, -0.3, 0.1, 0.8, 1.2, -0.4};
-  const float64 curl_b[hybrid::num_vector_components]   = {0.05, -0.02, 0.03};
-  const float64 current[hybrid::num_current_components] = {1.4, 0.2, -0.5, 0.7};
-  const hybrid::engine::FluidParameters parameters      = {20.0, 5.0 / 3.0, -2.0, 1.0, 0.7};
+  // Gaussian test values, converted with test_hybrid_units.hpp
+  using hybrid_test::charge_scale;
+  const float64 gaussian_field[hybrid::num_field_components]     = {0.2, -0.3, 0.1, 0.8, 1.2, -0.4};
+  const float64 gaussian_curl_b[hybrid::num_vector_components]   = {0.05, -0.02, 0.03};
+  const float64 gaussian_current[hybrid::num_current_components] = {1.4, 0.2, -0.5, 0.7};
+  const auto    field   = hybrid_test::scaled(gaussian_field, hybrid_test::field_scale);
+  const auto    curl_b  = hybrid_test::scaled(gaussian_curl_b, charge_scale);
+  const auto    current = hybrid_test::scaled(gaussian_current, charge_scale);
+  const hybrid::engine::FluidParameters parameters = {20.0, 5.0 / 3.0, -2.0 * charge_scale,
+                                                      1.0 * charge_scale, 0.7};
 
   float64 primitive[hybrid::num_fluid_components];
   hybrid::engine::primitive(updated, field, curl_b, current, parameters, primitive);

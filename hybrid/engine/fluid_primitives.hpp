@@ -42,10 +42,9 @@ inline void conservative(const float64          fluid[num_fluid_components],
                          const FluidParameters& parameters,
                          float64                conserved[num_conserved_components])
 {
-  constexpr float64 inverse_four_pi = 1.0 / nix::math::pi4;
-  const float64*    electron        = &fluid[0];
-  const float64*    ion             = &fluid[5];
-  conserved[0]                      = ion[0] + electron[0];
+  const float64* electron = &fluid[0];
+  const float64* ion      = &fluid[5];
+  conserved[0]            = ion[0] + electron[0];
   for (int component = 0; component < 3; ++component) {
     conserved[component + 1] = ion[0] * ion[component + 1] + electron[0] * electron[component + 1];
   }
@@ -53,9 +52,8 @@ inline void conservative(const float64          fluid[num_fluid_components],
   const float64 electron_kinetic =
       0.5 * electron[0] *
       (electron[1] * electron[1] + electron[2] * electron[2] + electron[3] * electron[3]);
-  const float64 magnetic =
-      0.5 * (field[3] * field[3] + field[4] * field[4] + field[5] * field[5]) * inverse_four_pi;
-  conserved[4] = ion_kinetic + electron_kinetic +
+  const float64 magnetic = 0.5 * (field[3] * field[3] + field[4] * field[4] + field[5] * field[5]);
+  conserved[4]           = ion_kinetic + electron_kinetic +
                  (ion[4] + electron[4]) / (parameters.adiabatic_index - 1.0) + magnetic;
 }
 
@@ -65,8 +63,7 @@ inline void primitive(const float64          conserved[num_conserved_components]
                       const float64          current[num_current_components],
                       const FluidParameters& parameters, float64 fluid[num_fluid_components])
 {
-  constexpr float64 epsilon         = 1.0e-32;
-  constexpr float64 inverse_four_pi = 1.0 / nix::math::pi4;
+  constexpr float64 epsilon = 1.0e-32;
   const float64 signal = parameters.ion_charge_to_mass / (parameters.ion_charge_to_mass + epsilon);
   const float64 inverse_charge_difference =
       1.0 / (parameters.ion_charge_to_mass - parameters.electron_charge_to_mass);
@@ -88,8 +85,7 @@ inline void primitive(const float64          conserved[num_conserved_components]
   const float64 electron_kinetic =
       0.5 * electron[0] *
       (electron[1] * electron[1] + electron[2] * electron[2] + electron[3] * electron[3]);
-  const float64 magnetic =
-      0.5 * (field[3] * field[3] + field[4] * field[4] + field[5] * field[5]) * inverse_four_pi;
+  const float64 magnetic = 0.5 * (field[3] * field[3] + field[4] * field[4] + field[5] * field[5]);
   const float64 pressure = (conserved[4] - ion_kinetic - electron_kinetic - magnetic) *
                            (parameters.adiabatic_index - 1.0);
   electron[4] = parameters.electron_entropy * std::pow(electron[0], parameters.adiabatic_index);
@@ -183,19 +179,17 @@ inline void physical_flux(int direction, const float64 fluid[num_fluid_component
   if (direction < 0 || direction >= num_vector_components) {
     throw std::out_of_range("Hybrid fluid flux direction must be 0, 1, or 2");
   }
-  constexpr float64 inverse_four_pi    = 1.0 / nix::math::pi4;
-  const float64*    electron           = &fluid[0];
-  const float64*    ion                = &fluid[5];
-  const int         normal_velocity    = direction + 1;
-  const float64     ion_mass_flux      = ion[0] * ion[normal_velocity];
-  const float64     electron_mass_flux = electron[0] * electron[normal_velocity];
-  const float64 ion_specific_kinetic = 0.5 * (ion[1] * ion[1] + ion[2] * ion[2] + ion[3] * ion[3]);
-  const float64 electron_specific_kinetic =
+  const float64* electron             = &fluid[0];
+  const float64* ion                  = &fluid[5];
+  const int      normal_velocity      = direction + 1;
+  const float64  ion_mass_flux        = ion[0] * ion[normal_velocity];
+  const float64  electron_mass_flux   = electron[0] * electron[normal_velocity];
+  const float64  ion_specific_kinetic = 0.5 * (ion[1] * ion[1] + ion[2] * ion[2] + ion[3] * ion[3]);
+  const float64  electron_specific_kinetic =
       0.5 * (electron[1] * electron[1] + electron[2] * electron[2] + electron[3] * electron[3]);
   const float64* magnetic = &field[3];
   const float64  magnetic_energy =
-      0.5 * (magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2]) *
-      inverse_four_pi;
+      0.5 * (magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2]);
   const float64 total_pressure = magnetic_energy + ion[4] + electron[4];
   const float64 poynting[3]    = {
       field[1] * field[5] - field[2] * field[4],
@@ -206,14 +200,14 @@ inline void physical_flux(int direction, const float64 fluid[num_fluid_component
   flux[0] = ion_mass_flux + electron_mass_flux;
   for (int component = 0; component < 3; ++component) {
     const float64 pressure = component == direction ? total_pressure : 0;
-    const float64 stress   = magnetic[direction] * magnetic[component] * inverse_four_pi;
+    const float64 stress   = magnetic[direction] * magnetic[component];
     flux[component + 1]    = ion_mass_flux * ion[component + 1] +
                           electron_mass_flux * electron[component + 1] + pressure - stress;
   }
   flux[4] = ion_mass_flux * ion_specific_kinetic + electron_mass_flux * electron_specific_kinetic +
             parameters.adiabatic_index / (parameters.adiabatic_index - 1.0) *
                 (ion[4] * ion[normal_velocity] + electron[4] * electron[normal_velocity]) +
-            parameters.light_speed * poynting[direction] * inverse_four_pi;
+            parameters.light_speed * poynting[direction];
 }
 } // namespace hybrid::engine
 

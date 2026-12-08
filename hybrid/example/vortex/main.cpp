@@ -5,7 +5,7 @@
 /// Port of the legacy Hybrid3D `fluid/vortex` problem in the x-y plane. The unit square is
 /// doubly periodic, and the initial state is the standard Orszag-Tang vortex with density
 /// gamma^2, pressure gamma (shared equally by ions and electrons), velocity (-sin 2 pi y,
-/// sin 2 pi x) and magnetic field sqrt(4 pi) (-sin 2 pi y, sin 4 pi x). The ions are a fluid
+/// sin 2 pi x) and magnetic field (-sin 2 pi y, sin 4 pi x). The ions are a fluid
 /// (Ns = 0), so the application advances the model with the RK3 integrator.
 ///
 #include "hybrid/hybrid_application.hpp"
@@ -54,7 +54,7 @@ public:
     // one period across the domain in each direction
     const float64 kx = nix::math::pi2 / gxlim[2];
     const float64 ky = nix::math::pi2 / gylim[2];
-    const float64 b0 = std::sqrt(nix::math::pi4);
+    const float64 b0 = 1.0;
     const float64 rc = 1 / light_speed;
 
     namespace fc = hybrid::fluid_component;

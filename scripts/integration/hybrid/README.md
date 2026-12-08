@@ -25,6 +25,7 @@ The one-step and four-step cases use one MPI rank, an $8 \times 2 \times 2$ grid
 - Moments retain `[time,z,y,x,species,component]` order.  
 - Particle IDs are decoded from raw `int64` bits and records are sorted by ID per species and time.  
 - Derived arrays include legacy energy partitions, density and transverse-magnetic Fourier modes, and SSOR2 convergence history.  
+- Fields are in the Gaussian units of the legacy code; the port uses rationalized Lorentz–Heaviside units, in which the electric and magnetic fields are smaller by $`\sqrt{4 \pi}`$.  
 
 The fixtures are for validation, not initialization. The production port uses decomposition-independent initialization rather than Hybrid3D's rank-seeded random stream.  
 
@@ -58,6 +59,8 @@ The current faithful backend is the legacy SSOR2 Ohm solver. The optional ellipt
 It needs NumPy, h5py, and msgpack.  
 Legacy output `k * legacy_stride` is compared with port step `k * stride`.  
 Differences are relative to the maximum of the legacy array, or absolute where the legacy array is zero (such as the initial electric field).  
+The legacy code uses Gaussian units, and the port rationalized Lorentz–Heaviside units, as in PIC.  
+The script therefore divides the legacy electric and magnetic fields by $`\sqrt{4 \pi}`$; densities, velocities and pressures are the same in both.  
 
 The legacy fluid drivers never initialize the electron entropy, so their electron pressure is undefined.  
 Patch the driver before building it, as described for each example below.  
@@ -175,5 +178,6 @@ python3 -I scripts/integration/hybrid/anisotropy_compare.py --legacy field.h5 --
 ```
 
 The script sums the power of the transverse magnetic field over $`0.4 \le |k_x| \le 1`$ and fits its growth rate over $4 \le t \le 12$.  
+As in `fluid_compare.py`, it divides the legacy magnetic field by $`\sqrt{4 \pi}`$.  
 Both codes give 0.12 there, and the power agrees within the particle noise up to $t = 20$.  
 In one dimension (`Nx = 256` with the same number of particles per $x$ cell: port `Npc = 256`, legacy `Npc = 64` on `Ny = Nz = 2`), four port and three legacy realizations with $\beta_\parallel = 0.245$ (`vpa = 0.35`, `vpe = 0.70`) gave band growth rates of $0.104 \pm 0.005$ and $0.107 \pm 0.002$ over $`0.55 \le |k_x| \le 0.85`$.  

@@ -92,10 +92,9 @@ inline void rest_frame_phase_speed(const float64               fluid[num_fluid_c
   const auto    kn  = nyquist_wavenumber_squared(parameters);
   const float64 cc  = parameters.light_speed * parameters.light_speed;
   const float64 wpi = fluid[fluid_component::ion_density] * parameters.ion_charge_to_mass *
-                      parameters.ion_charge_to_mass * nix::math::pi4;
+                      parameters.ion_charge_to_mass;
   const float64 wpe = fluid[fluid_component::electron_density] *
-                      parameters.electron_charge_to_mass * parameters.electron_charge_to_mass *
-                      nix::math::pi4;
+                      parameters.electron_charge_to_mass * parameters.electron_charge_to_mass;
   const float64 ro = fluid[fluid_component::electron_density] + fluid[fluid_component::ion_density];
   const float64 pr =
       fluid[fluid_component::electron_pressure] + fluid[fluid_component::ion_pressure];
@@ -105,7 +104,7 @@ inline void rest_frame_phase_speed(const float64               fluid[num_fluid_c
 
   const float64 b2 =
       magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2] + 1.0e-30;
-  const float64 va2  = b2 * (1.0 / nix::math::pi4) / ro;
+  const float64 va2  = b2 / ro;
   const float64 vs2  = parameters.adiabatic_index * pr / ro;
   const float64 beta = vs2 / va2;
 
@@ -129,8 +128,7 @@ inline void default_phase_speed(const float64               fluid[num_fluid_comp
   const auto    kn  = nyquist_wavenumber_squared(parameters);
   const float64 cc  = parameters.light_speed * parameters.light_speed;
   const float64 wpe = fluid[fluid_component::electron_density] *
-                      parameters.electron_charge_to_mass * parameters.electron_charge_to_mass *
-                      nix::math::pi4;
+                      parameters.electron_charge_to_mass * parameters.electron_charge_to_mass;
   const float64 rke = cc / wpe;
   for (int direction = 0; direction < num_phase_directions; ++direction) {
     const int     index = 3 * direction;
@@ -163,9 +161,9 @@ inline void default_phase_speed(const float64 fluid[num_fluid_components],
   const auto    kn  = nyquist_wavenumber_squared(parameters);
   const float64 cc  = parameters.light_speed * parameters.light_speed;
   float64       wpi = fluid[fluid_component::ion_density] * parameters.ion_charge_to_mass *
-                parameters.ion_charge_to_mass * nix::math::pi4;
+                parameters.ion_charge_to_mass;
   float64 wpe = fluid[fluid_component::electron_density] * parameters.electron_charge_to_mass *
-                parameters.electron_charge_to_mass * nix::math::pi4;
+                parameters.electron_charge_to_mass;
   float64 ro = fluid[fluid_component::electron_density] + fluid[fluid_component::ion_density];
   float64 pr = fluid[fluid_component::electron_pressure] + fluid[fluid_component::ion_pressure];
   float64 electron_velocity[num_vector_components] = {
@@ -178,7 +176,7 @@ inline void default_phase_speed(const float64 fluid[num_fluid_components],
   for (int species = 0; species < num_species; ++species) {
     const float64* m                      = &moment[species * num_moment_components];
     const float64  qm                     = charge_to_mass[species];
-    const float64  charge_to_mass_squared = nix::math::pi4 * qm * qm;
+    const float64  charge_to_mass_squared = qm * qm;
     const float64  plasma_frequency       = m[moment_component::density] * charge_to_mass_squared;
     ro += m[moment_component::density];
     pr += (m[moment_component::stress_xx] + m[moment_component::stress_yy] +
@@ -201,7 +199,7 @@ inline void default_phase_speed(const float64 fluid[num_fluid_components],
   const float64* magnetic = &field[field_component::magnetic_x];
   const float64  b2 =
       magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2] + 1.0e-30;
-  const float64 va2  = b2 * (1.0 / nix::math::pi4) / ro;
+  const float64 va2  = b2 / ro;
   const float64 vs2  = parameters.adiabatic_index * pr / ro;
   const float64 beta = vs2 / va2;
 

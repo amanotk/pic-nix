@@ -5,7 +5,7 @@ The initial state has uniform density $\rho = \gamma^2$ and pressure $p = \gamma
 
 ```math
 \boldsymbol{v} = (-\sin 2 \pi y, \sin 2 \pi x, 0), \qquad
-\boldsymbol{B} = \sqrt{4 \pi} \, (-\sin 2 \pi y, \sin 4 \pi x, 0), \qquad
+\boldsymbol{B} = (-\sin 2 \pi y, \sin 4 \pi x, 0), \qquad
 \boldsymbol{E} = -\boldsymbol{v} \times \boldsymbol{B} / c .
 ```
 
