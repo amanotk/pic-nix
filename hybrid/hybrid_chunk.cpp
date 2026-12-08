@@ -718,7 +718,7 @@ std::vector<float64> kinetic_charge_to_mass(const HybridChunk::ParticleVec& part
   return result;
 }
 
-/// c * rot(B) / (4 pi) of the work cell field in the interior cells; stride (z, y, x) is the
+/// c * rot(B) of the work cell field in the interior cells; stride (z, y, x) is the
 /// neighbor offset, 0 along a dimension without extent
 void compute_curl_b(HybridChunk::DataContainer& data, const engine::GridSpacing& spacing,
                     float64 light_speed, const std::array<int, 3>& stride)

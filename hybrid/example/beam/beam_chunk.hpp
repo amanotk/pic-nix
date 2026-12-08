@@ -64,10 +64,10 @@ public:
     const float64 roi = 1.0 - nb;
     const float64 rob = nb;
     const float64 pre = betae;
-    const float64 b0  = std::sqrt(nix::math::pi4);
+    const float64 b0  = 1.0;
     const float64 bx  = 1.0 * b0;
 
-    const float64 qmk = light_speed / std::sqrt(nix::math::pi4);
+    const float64 qmk = light_speed;
 
     // adiabatic electrons with the initial pressure and density
     electron_entropy = pre / std::pow(roe, adiabatic_index);

@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "engine/mc2.hpp"
 #include "hybrid_chunk.hpp"
+#include "test_hybrid_units.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -51,10 +52,13 @@ TEST_CASE("HLL fluid flux matches legacy weighted flux and state jump")
 {
   const float64 left_fluid[hybrid::num_fluid_components] = {
       1.2, 0.3, -0.2, 0.4, 0.9485643171120767, 0.8, -0.1, 0.5, -0.3, 0.6};
-  const float64 left_field[hybrid::num_field_components]  = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
-  const float64 right_fluid[hybrid::num_fluid_components] = {1.1, 0.1, 0.25,  -0.15, 0.82,
-                                                             0.9, 0.2, -0.35, 0.45,  0.5};
-  const float64 right_field[hybrid::num_field_components] = {-0.1, 0.4, -0.2, 0.8, 0.6, -0.5};
+  // Gaussian test values, converted with test_hybrid_units.hpp
+  const float64 gaussian_left[hybrid::num_field_components]  = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
+  const float64 right_fluid[hybrid::num_fluid_components]    = {1.1, 0.1, 0.25,  -0.15, 0.82,
+                                                                0.9, 0.2, -0.35, 0.45,  0.5};
+  const float64 gaussian_right[hybrid::num_field_components] = {-0.1, 0.4, -0.2, 0.8, 0.6, -0.5};
+  const auto    left_field  = hybrid_test::scaled(gaussian_left, hybrid_test::field_scale);
+  const auto    right_field = hybrid_test::scaled(gaussian_right, hybrid_test::field_scale);
 
   float64 flux[hybrid::num_conserved_components];
   float64 field[hybrid::num_field_components];
@@ -63,12 +67,14 @@ TEST_CASE("HLL fluid flux matches legacy weighted flux and state jump")
   const float64 expected_flux[hybrid::num_conserved_components] = {
       0.0038620689655172423, -0.0033632709199451815, 0.092168774547560547, -0.0089702281687515147,
       0.020571875999980508};
-  const float64 expected_field[hybrid::num_field_components] = {
+  const float64 gaussian_expected_field[hybrid::num_field_components] = {
       0.07586206896551725, -0.010344827586206907, -0.02413793103448275,
       0.9758620689655173,  -0.16206896551724137,  0.02758620689655175};
   for (int component = 0; component < hybrid::num_conserved_components; ++component) {
     REQUIRE(flux[component] == Catch::Approx(expected_flux[component]).epsilon(tolerance));
   }
+  const auto expected_field =
+      hybrid_test::scaled(gaussian_expected_field, hybrid_test::field_scale);
   for (int component = 0; component < hybrid::num_field_components; ++component) {
     REQUIRE(field[component] == Catch::Approx(expected_field[component]).epsilon(tolerance));
   }

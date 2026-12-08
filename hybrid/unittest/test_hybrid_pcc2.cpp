@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "engine/fluid_primitives.hpp"
 #include "engine/mc2.hpp"
+#include "test_hybrid_units.hpp"
 
 #include <algorithm>
 
@@ -21,11 +22,19 @@ TEST_CASE("PCC2 conservative update and average follow the uniform trajectory")
 {
   const float64 accepted_fluid[hybrid::num_fluid_components] = {
       1.2, 0.3, -0.2, 0.4, 0.9485643171120767, 0.8, -0.1, 0.5, -0.3, 0.6};
-  const float64 accepted_field[hybrid::num_field_components] = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
-  const float64 forcing_field[hybrid::num_field_components]  = {0.2, -0.3, 0.1, 1.3, -0.8, 0.7};
-  const float64 current[hybrid::num_current_components]      = {0.4, -0.2, 0.3, -0.5};
-  const auto    params                                       = fluid_params();
-  const float64 dt                                           = 0.05;
+  // Gaussian test values, converted with test_hybrid_units.hpp
+  using hybrid_test::charge_scale;
+  using hybrid_test::field_scale;
+  const float64 gaussian_accepted[hybrid::num_field_components]  = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
+  const float64 gaussian_forcing[hybrid::num_field_components]   = {0.2, -0.3, 0.1, 1.3, -0.8, 0.7};
+  const float64 gaussian_current[hybrid::num_current_components] = {0.4, -0.2, 0.3, -0.5};
+  const auto    accepted_field = hybrid_test::scaled(gaussian_accepted, field_scale);
+  const auto    forcing_field  = hybrid_test::scaled(gaussian_forcing, field_scale);
+  const auto    current        = hybrid_test::scaled(gaussian_current, charge_scale);
+  auto          params         = fluid_params();
+  params.electron_charge_to_mass *= charge_scale;
+  params.ion_charge_to_mass *= charge_scale;
+  const float64 dt = 0.05;
 
   float64 accepted_cons[hybrid::num_conserved_components];
   float64 rhs[hybrid::num_conserved_components];
@@ -74,7 +83,7 @@ TEST_CASE("PCC2 fluid update uses accepted conservation and working-field forcin
   hybrid::engine::conservative(fluid, accepted_field, params, baseline);
   hybrid::engine::fluid_rhs(0.05, working_field, current, params, forcing);
 
-  REQUIRE(baseline[4] == Catch::Approx(0.1425 + 2.1 + 0.5 / nix::math::pi4));
+  REQUIRE(baseline[4] == Catch::Approx(0.1425 + 2.1 + 0.5));
   REQUIRE(forcing[1] == Catch::Approx(-0.039725));
   REQUIRE(forcing[2] == Catch::Approx(0.021625));
   REQUIRE(forcing[3] == Catch::Approx(-0.007575));

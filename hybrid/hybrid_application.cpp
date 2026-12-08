@@ -335,14 +335,13 @@ HybridApplication::PushParameters HybridApplication::make_push_parameters()
   const float64 dely            = first_chunk.get_dely();
   const float64 delz            = first_chunk.get_delz();
 
-  // Charge-to-mass ratios for the unit ion mass density: qmi = c / (lp * sqrt(4*pi)) makes the
-  // ion inertial length lp, and qme = -mie * qmi. With kinetic ions the ion fluid is inactive
-  // (qmi = 0), as in the legacy beam.
-  const float64 mie   = cfgparser->get_parameter().value("mie", 100.0);
-  const float64 lp    = cfgparser->get_parameter().value("lp", 1.0);
-  const float64 scale = lp * std::sqrt(nix::math::pi4);
-  const float64 qmi   = num_species_ > 0 ? 0.0 : light_speed / scale;
-  const float64 qme   = -light_speed * mie / scale;
+  // Charge-to-mass ratios for the unit ion mass density: qmi = c / lp makes the ion inertial
+  // length c / omega_pi = lp (omega_pi^2 = rho qmi^2), and qme = -mie * qmi. With kinetic ions the
+  // ion fluid is inactive (qmi = 0), as in the legacy beam.
+  const float64 mie = cfgparser->get_parameter().value("mie", 100.0);
+  const float64 lp  = cfgparser->get_parameter().value("lp", 1.0);
+  const float64 qmi = num_species_ > 0 ? 0.0 : light_speed / lp;
+  const float64 qme = -light_speed * mie / lp;
 
   PushParameters param{
       cfgparser->get_delt(),

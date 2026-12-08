@@ -74,7 +74,7 @@ public:
     const Vector ev2 = normalize(cross(ev0, ev1));
     const Vector ev3 = normalize(cross(ev1, ev2));
 
-    // ions: mi = 1, qi / mi = c / sqrt(4 pi); electrons: me = mi / mie
+    // ions: mi = 1, qi / mi = c (lp = 1); electrons: me = mi / mie
     const float64 roi = 1.0;
     const float64 roe = 1.0 / mie;
     const float64 pri = beta / 2;
@@ -82,7 +82,7 @@ public:
 
     // wave amplitudes
     const float64 w0  = get_rmode_frequency(kk, mie);
-    const float64 b0  = std::sqrt(nix::math::pi4);
+    const float64 b0  = 1.0;
     const float64 b1  = bp * b0;
     const float64 e1  = b1 * w0 / (kk * light_speed);
     const float64 vi1 = bp / kk * w0 / (w0 + 1.0);

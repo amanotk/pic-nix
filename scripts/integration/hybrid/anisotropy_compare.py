@@ -5,7 +5,9 @@ The particles of the two codes come from different random sequences, so the comp
 statistical: for both runs, the script sums the power of the transverse magnetic field
 By + i Bz over the wavenumbers kmin <= |kx| <= kmax (averaged over y and z), prints it over
 time, and fits its growth rate between tmin and tmax. The legacy run writes `eb[t, z, y, x, 6]`
-to one HDF5 file (`field.h5`); the port writes `field/<step>.json` under its basedir.
+to one HDF5 file (`field.h5`); the port writes `field/<step>.json` under its basedir. The legacy
+magnetic field (Gaussian units) is divided by sqrt(4 pi) to match the port's rationalized
+Lorentz-Heaviside units.
 
 Usage:
 
@@ -54,7 +56,12 @@ def legacy_series(filename: Path, args) -> tuple:
     with h5py.File(filename, "r") as legacy:
         time = legacy["time"][:]
         power = [
-            band_power(legacy["eb"][i][..., 3:6], args.delh, args.kmin, args.kmax)
+            band_power(
+                legacy["eb"][i][..., 3:6] / np.sqrt(4 * np.pi),
+                args.delh,
+                args.kmin,
+                args.kmax,
+            )
             for i in range(time.shape[0])
         ]
     return time, np.array(power)
