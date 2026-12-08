@@ -27,6 +27,7 @@ The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `C
 | `cfl` | `1.0` | Largest allowed Courant number $`\Delta t \, v_{max} / \min(\Delta x, \Delta y, \Delta z)`$. The run stops if a step exceeds it. |
 | `ohm_max_iterations` | `100` | Iteration limit of the SSOR2 Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the SSOR2 solver stops. |
+| `ohm_log` | `false` | Write the SSOR2 residual history of every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
 | `bp` | | Wave amplitude $`\delta B / B_0`$. |
 | `beta` | | Total plasma beta, shared equally by ions and electrons. |
 

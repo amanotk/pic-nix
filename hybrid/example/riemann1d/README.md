@@ -24,7 +24,7 @@ The field diagnostic writes `data/field/<step>.json` every 64 steps ($\Delta t_{
 
 ## Parameters  
 
-The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`), the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl`, `ohm_max_iterations`, `ohm_tolerance`), and the following:  
+The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`), the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl`, `ohm_max_iterations`, `ohm_tolerance`, `ohm_log`), and the following:  
 
 | Key | Default | Description |
 |---|---|---|

@@ -28,7 +28,7 @@ The field diagnostic writes `data/field/<step>.json` every 64 steps ($\Delta t_{
 
 ## Parameters  
 
-The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`, `lp`) and the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl`, `ohm_max_iterations`, `ohm_tolerance`).  
+The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`, `lp`) and the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl`, `ohm_max_iterations`, `ohm_tolerance`, `ohm_log`).  
 The grid must lie in the $x$–$y$ plane (`Nz = 1`), and one period of the vortex spans the domain in each direction.  
 
 The port's `lp` is the ion inertial length at unit density, while the legacy `lp` refers to the density $\gamma^2$ of the initial state.  

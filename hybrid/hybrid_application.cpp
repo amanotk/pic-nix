@@ -174,6 +174,7 @@ void HybridApplication::read_push_configuration()
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
   cfl_limit_                 = parameter.value("cfl", 1.0);
+  ohm_log_                   = parameter.value("ohm_log", false);
   if (ohm_config_.max_iterations <= 0) {
     throw std::invalid_argument("Hybrid ohm_max_iterations must be positive");
   }
@@ -570,7 +571,11 @@ void HybridApplication::push()
       require_kinetic_particles();
     }
 
+    // SSOR2 history, only kept if requested
     std::ostringstream ssor_log;
+    if (!ohm_log_ || thisrank != 0) {
+      ssor_log.setstate(std::ios_base::badbit);
+    }
 
     {
       StageProfile::Scope copy_scope(profile_, "copy");
@@ -601,10 +606,9 @@ void HybridApplication::push()
       }
     }
 
-    if (thisrank == 0) {
-      StageProfile::Scope         log_scope(profile_, "ssor_log");
-      const std::filesystem::path diagnostic_root = "diagnostics";
-      const auto                  ssor_dir        = diagnostic_root / "ssor";
+    if (ohm_log_ && thisrank == 0) {
+      StageProfile::Scope log_scope(profile_, "ohm_log");
+      const auto          ssor_dir = std::filesystem::path(get_basedir()) / "ssor";
       std::filesystem::create_directories(ssor_dir);
       auto slog = diag::open_output(ssor_dir / ("step_" + std::to_string(curstep + 1) + ".log"));
       slog << ssor_log.str();

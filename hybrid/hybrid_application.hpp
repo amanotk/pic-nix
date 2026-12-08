@@ -65,6 +65,7 @@ protected:
   Integrator          integrator_               = Integrator::Pcc2;
   engine::Ssor2Config ohm_config_               = {100, 1.0e-5};
   float64             cfl_limit_                = 1.0;
+  bool                ohm_log_                  = false; ///< write the SSOR2 history per step
   float64             electron_entropy_         = 0;
   StageProfile        profile_; ///< wall-clock time of the push stages
 
