@@ -1,0 +1,40 @@
+# Small Orszag-Tang vortex problem for the CTest suite (see config.toml)
+#
+# The coarse grid keeps the regression reference small; the tight Ohm tolerance makes the
+# result insensitive to round-off in the iteration count.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[parameter]
+  Nx = 16
+  Ny = 16
+  Nz = 1
+  Cx = 2
+  Cy = 2
+  Cz = 1
+  Ns = 0
+  integrator = 'rk3'
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 2.5e-3
+  delh = 0.0625
+  cfl = 0.5
+  ohm_max_iterations = 1000
+  ohm_tolerance = 1.0e-10
+  mie = 100.0
+  lp = 8.333333333333336e-2

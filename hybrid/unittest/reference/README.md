@@ -9,6 +9,7 @@ Each subdirectory is step 20 of a run (`<step>.json` plus its raw `<step>.data`)
 | `beam_np4/` | `hybrid/example/beam/config_np4.toml` |
 | `circular/` | `hybrid/example/circular/config_test.toml` |
 | `riemann1d/` | `hybrid/example/riemann1d/config_test.toml` |
+| `vortex/` | `hybrid/example/vortex/config_test.toml` |
 
 The tests compare every dataset with `hybrid_compare_field`.  
 Each element must satisfy $`|a - b| \le r_{tol} \max |a|`$, where the maximum runs over the dataset and $`r_{tol}`$ is `HYBRID_REFERENCE_RTOL` (`1.0e-12`) in `hybrid/unittest/CMakeLists.txt`.  
@@ -44,4 +45,5 @@ Diagnostics run before each push, so `-t 0.205` writes steps 0 to 20.
 
 For `circular/`, run `<build>/hybrid/example/circular/main.out -c <src>/hybrid/example/circular/config_test.toml -t 0.68` and copy the same two files.  
 For `riemann1d/`, do the same with `<build>/hybrid/example/riemann1d/main.out -c <src>/hybrid/example/riemann1d/config_test.toml -t 0.0196`.  
-The circular and riemann1d examples have no random initialization, so their references do not depend on the standard library.
+For `vortex/`, do the same with `<build>/hybrid/example/vortex/main.out -c <src>/hybrid/example/vortex/config_test.toml -t 0.0501`.  
+The circular, riemann1d and vortex examples have no random initialization, so their references do not depend on the standard library.

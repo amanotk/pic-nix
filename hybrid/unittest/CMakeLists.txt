@@ -521,3 +521,8 @@ if(TARGET hybrid_riemann1d)
   # time step 9.765625e-4
   add_hybrid_fluid_example_tests(riemann1d 0.0196 0.0098)
 endif()
+
+if(TARGET hybrid_vortex)
+  # time step 2.5e-3
+  add_hybrid_fluid_example_tests(vortex 0.0501 0.0251)
+endif()
