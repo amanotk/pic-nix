@@ -189,6 +189,33 @@ static void push_boris(T_float& ux, T_float& uy, T_float& uz, T_float ex, T_floa
   uz += (vx * by - vy * bx) * bb + ez;
 }
 
+///
+/// Boris pusher for the non-relativistic equation of motion
+///
+/// The velocity (vx, vy, vz) is advanced with the electric impulse (ex, ey, ez) = q E dt / 2m and
+/// the magnetic rotation vector (bx, by, bz) = q B dt / 2mc, both evaluated by the caller.
+///
+template <typename T_float>
+static void push_boris_nonrelativistic(T_float& vx, T_float& vy, T_float& vz, T_float ex,
+                                       T_float ey, T_float ez, T_float bx, T_float by, T_float bz)
+{
+  T_float bb, wx, wy, wz;
+
+  vx += ex;
+  vy += ey;
+  vz += ez;
+
+  bb = 2.0 / (1.0 + bx * bx + by * by + bz * bz);
+
+  wx = vx + (vy * bz - vz * by);
+  wy = vy + (vz * bx - vx * bz);
+  wz = vz + (vx * by - vy * bx);
+
+  vx += (wy * bz - wz * by) * bb + ex;
+  vy += (wz * bx - wx * bz) * bb + ey;
+  vz += (wx * by - wy * bx) * bb + ez;
+}
+
 /// Vay (2008) pusher for equation of motion
 template <typename T_float>
 static void push_vay(T_float& ux, T_float& uy, T_float& uz, T_float ex, T_float ey, T_float ez,

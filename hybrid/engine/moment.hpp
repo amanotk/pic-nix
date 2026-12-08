@@ -6,11 +6,15 @@
 
 #include "hybrid_chunk.hpp"
 
-#include <array>
 #include <stdexcept>
 
 namespace hybrid::engine
 {
+///
+/// Moments of the kinetic species at the cell centers with the second-order shape function. As in
+/// pic_engine::Moment, the contribution of each particle is accumulated locally on its stencil
+/// and then appended to moment_kinetic.
+///
 inline void deposit_moments(HybridChunk::DataContainer& data)
 {
   data.moment_kinetic.fill(0);
@@ -18,54 +22,36 @@ inline void deposit_moments(HybridChunk::DataContainer& data)
   for (int species = 0; species < data.num_species; ++species) {
     auto& particle = *data.particles[species];
     for (int ip = 0; ip < particle.Np; ++ip) {
-      const Position  position = {particle.xu(ip, 0), particle.xu(ip, 1), particle.xu(ip, 2)};
-      const GridIndex anchor   = particle_cell(particle, position);
-      std::array<float64, 5> weight_x = {};
-      std::array<float64, 5> weight_y = {};
-      std::array<float64, 5> weight_z = {};
-      for (int offset = -2; offset <= 2; ++offset) {
-        const int slot = offset + 2;
-        if (particle.has_xdim) {
-          const float64 coordinate =
-              particle.xmin + particle.delx * (anchor[2] + offset - particle.Lbx + 0.5);
-          weight_x[slot] = shape2(position[0], coordinate, 1.0 / particle.delx);
+      const float64 position[3] = {particle.xu(ip, 0), particle.xu(ip, 1), particle.xu(ip, 2)};
+      const auto    shape       = particle_shape(particle, position);
+
+      const float64 vx                           = particle.xu(ip, 3);
+      const float64 vy                           = particle.xu(ip, 4);
+      const float64 vz                           = particle.xu(ip, 5);
+      const float64 value[num_moment_components] = {1,       vx,      vy,      vz,      vx * vx,
+                                                    vy * vy, vz * vz, vx * vy, vx * vz, vy * vz};
+
+      // local contribution
+      float64 local[3][3][3][num_moment_components];
+      for (int jz = 0; jz < shape.sz; ++jz) {
+        for (int jy = 0; jy < shape.sy; ++jy) {
+          for (int jx = 0; jx < shape.sx; ++jx) {
+            const float64 weight = particle.m * shape.wx[jx] * shape.wy[jy] * shape.wz[jz];
+            for (int component = 0; component < num_moment_components; ++component) {
+              local[jz][jy][jx][component] = weight * value[component];
+            }
+          }
         }
-        if (particle.has_ydim) {
-          const float64 coordinate =
-              particle.ymin + particle.dely * (anchor[1] + offset - particle.Lby + 0.5);
-          weight_y[slot] = shape2(position[1], coordinate, 1.0 / particle.dely);
-        }
-        if (particle.has_zdim) {
-          const float64 coordinate =
-              particle.zmin + particle.delz * (anchor[0] + offset - particle.Lbz + 0.5);
-          weight_z[slot] = shape2(position[2], coordinate, 1.0 / particle.delz);
-        }
-      }
-      if (!particle.has_xdim) {
-        weight_x[2] = 1;
-      }
-      if (!particle.has_ydim) {
-        weight_y[2] = 1;
-      }
-      if (!particle.has_zdim) {
-        weight_z[2] = 1;
       }
 
-      const float64                                    vx    = particle.xu(ip, 3);
-      const float64                                    vy    = particle.xu(ip, 4);
-      const float64                                    vz    = particle.xu(ip, 5);
-      const std::array<float64, num_moment_components> value = {
-          1, vx, vy, vz, vx * vx, vy * vy, vz * vz, vx * vy, vx * vz, vy * vz};
-      for (int jz = 0; jz < 5; ++jz) {
-        for (int jy = 0; jy < 5; ++jy) {
-          for (int jx = 0; jx < 5; ++jx) {
-            const float64 weight = particle.m * weight_x[jx] * weight_y[jy] * weight_z[jz];
-            if (weight == 0) {
-              continue;
-            }
+      // append to the global array
+      for (int jz = 0; jz < shape.sz; ++jz) {
+        for (int jy = 0; jy < shape.sy; ++jy) {
+          for (int jx = 0; jx < shape.sx; ++jx) {
+            float64* moment =
+                &data.moment_kinetic(shape.iz0 + jz, shape.iy0 + jy, shape.ix0 + jx, species, 0);
             for (int component = 0; component < num_moment_components; ++component) {
-              data.moment_kinetic(anchor[0] + jz - 2, anchor[1] + jy - 2, anchor[2] + jx - 2,
-                                  species, component) += weight * value[component];
+              moment[component] += local[jz][jy][jx][component];
             }
           }
         }
