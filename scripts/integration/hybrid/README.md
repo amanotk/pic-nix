@@ -1,66 +1,35 @@
-# Hybrid Reference Integration  
+# Hybrid Validation  
 
-`reference.py` generates canonical validation fixtures from Hybrid3D commit `72abdbc`. It runs each configured beam case twice and refuses to update the fixtures unless every canonical array is exactly reproducible.  
+The Hybrid port is validated in two ways: automatically by the CTest suite, and manually against runs of the legacy Hybrid3D code with the scripts in this directory.  
 
-## Requirements  
+## CTest Suite  
 
-- A built Hybrid3D `kinetic/beam` executable.  
-- `mpiexec`.  
-- Python with NumPy and h5py.  
-
-## Generate Fixtures  
+Configure with `-DBUILD_TESTING=ON`, then run:  
 
 ```bash
-python3 scripts/integration/hybrid/reference.py \
-  --executable /path/to/hybrid3d-build/kinetic/beam \
-  --output /tmp/hybrid3d-reference-runs \
-  --repeats 2
+ctest --test-dir build -R hybrid --output-on-failure
 ```
 
-The one-step and four-step cases use one MPI rank, an $8 \times 2 \times 2$ grid, and four particles per cell per species. Configuration, canonical NPZ data, and per-array SHA-256 manifests are stored under `reference/`.  
+Besides the unit tests of the engine kernels, the suite runs every example in `hybrid/example` and checks that:  
 
-## Canonical Data  
+- the output does not depend on the MPI decomposition (`test_hybrid_*_compare_decomposition*`);  
+- a restarted run continues the direct run (`test_hybrid_*_restart*`);  
+- a forced change of chunk ownership leaves the output unchanged, also across a restart (`test_hybrid_beam_rebalance*`);  
+- step 20 reproduces the stored reference in `hybrid/unittest/reference/` (`test_hybrid_*_regression*`; see the README there).  
 
-- Fields and fluids retain `[time,z,y,x,component]` order.  
-- Moments retain `[time,z,y,x,species,component]` order.  
-- Particle IDs are decoded from raw `int64` bits and records are sorted by ID per species and time.  
-- Derived arrays include legacy energy partitions, density and transverse-magnetic Fourier modes, and SSOR2 convergence history.  
-- Fields are in the Gaussian units of the legacy code; the port uses rationalized Lorentz–Heaviside units, in which the electric and magnetic fields are smaller by $`\sqrt{4 \pi}`$.  
+The Ohm solver is the SSOR2 iteration of the legacy code; an optional PETSc backend is deferred and must solve the same discrete Ohm system.  
 
-The fixtures are for validation, not initialization. The production port uses decomposition-independent initialization rather than Hybrid3D's rank-seeded random stream.  
+## Comparison With Legacy Runs  
 
-Verify the checked-in fixture contents against their manifests without a Hybrid3D executable:  
+The scripts need NumPy, h5py and msgpack, and a build of the legacy Hybrid3D code.  
+The legacy code uses Gaussian units, and the port rationalized Lorentz–Heaviside units, as in PIC: the electric and magnetic fields of the port are smaller by $`\sqrt{4 \pi}`$, while densities, velocities and pressures are the same.  
+The scripts convert the legacy fields accordingly.  
 
-```bash
-python3 scripts/integration/hybrid/reference.py --verify-only
-```
-
-## Validate The Port  
-
-The CTest suite exercises the Hybrid port against these fixtures and against decomposition/restart/DLB invariants. Configure with tests enabled, then run:  
-
-```bash
-ctest --test-dir build --output-on-failure
-```
-
-Important Hybrid acceptance checks include:  
-
-- `test_hybrid_shared_state_step0_legacy` and `test_hybrid_shared_state_step1_legacy` compare a one-rank/one-chunk port run initialized from the canonical legacy state at frozen strict tolerances.  
-- `test_hybrid_shared_state_ssor_legacy` compares legacy SSOR2 stage offsets, iteration counts, and rounded residual history.  
-- `test_hybrid_beam_*decomposition*` compares deterministic beam output across rank counts and chunk topologies.  
-- `test_hybrid_beam_restart_np*` compares continuous versus resumed output.  
-- `test_hybrid_beam_rebalance_restart_np2_*` proves a forced chunk ownership change, compares fixed versus rebalanced output, and verifies restart after migration.  
-
-The current faithful backend is the legacy SSOR2 Ohm solver. The optional elliptic/PETSc backend is intentionally deferred and must preserve the same discrete Ohm system when implemented.  
-
-## Quasi-Neutral Two-Fluid Examples  
+### Quasi-Neutral Two-Fluid Examples  
 
 `fluid_compare.py` compares the output of a `hybrid/example` quasi-neutral two-fluid example with the corresponding legacy Hybrid3D `fluid/*` run, output by output.  
-It needs NumPy, h5py, and msgpack.  
 Legacy output `k * legacy_stride` is compared with port step `k * stride`.  
 Differences are relative to the maximum of the legacy array, or absolute where the legacy array is zero (such as the initial electric field).  
-The legacy code uses Gaussian units, and the port rationalized Lorentz–Heaviside units, as in PIC.  
-The script therefore divides the legacy electric and magnetic fields by $`\sqrt{4 \pi}`$; densities, velocities and pressures are the same in both.  
 
 The legacy fluid drivers never initialize the electron entropy, so their electron pressure is undefined.  
 Patch the driver before building it, as described for each example below.  
@@ -70,7 +39,7 @@ Along a dimension without extent the port drops the Laplacian term of the Ohm so
 The SSOR2 iteration therefore converges at a different rate in the two codes, and with the legacy tolerance (`1e-3`) the solutions differ at that level.  
 For the two-dimensional examples, run both codes with a tight Ohm tolerance as described below.  
 
-### Circular Wave  
+#### Circular Wave  
 
 Patch `fluid/circular.cpp` as follows:  
 
@@ -97,7 +66,7 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 The legacy run writes 50 outputs of 4 steps each.  
 The maximum relative difference stays below $5 \times 10^{-10}$ over the five wave periods.  
 
-### Riemann Problem  
+#### Riemann Problem  
 
 The legacy `fluid/riemann1d` splits the pressure equally between ions and electrons, which a single electron entropy cannot represent, because the two states have different entropies.  
 The port uses cold electrons instead, so patch `fluid/riemann1d.cpp` to match:  
@@ -122,7 +91,7 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 
 The maximum relative difference stays below $10^{-8}$ up to $t = 0.5$ (3200 steps), with 1 or 4 chunks.  
 
-### Orszag–Tang Vortex  
+#### Orszag–Tang Vortex  
 
 Patch `fluid/vortex.cpp` as follows:  
 
@@ -152,11 +121,11 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 The legacy run writes 50 outputs, one every 64 steps, and the comparison uses every fifth.  
 The maximum relative difference stays below $2 \times 10^{-9}$ up to $t = 1$ (3200 steps).
 
-## Kinetic Examples  
+### Kinetic Examples  
 
 The particles of the port and the legacy code come from different random sequences, so a kinetic example can only be compared statistically.  
 
-### Ion Temperature Anisotropy  
+#### Ion Temperature Anisotropy  
 
 The legacy `kinetic/anisotropy` needs no patch; only its configuration changes.  
 The legacy code requires at least two cells in every direction, so its two-dimensional run has `Nz = 2` (twice the cells and particles of the port's `Nz = 1`).  
