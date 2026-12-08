@@ -52,15 +52,23 @@ struct OhmSolverCoefficients {
   float64 diagonal_minus_2_laplacian;
 };
 
+///
+/// Coefficients of the discrete Ohm's law: the Laplacian (c / delta)^2 along each dimension and
+/// the diagonal. Along a dimension without extent the ghost cells copy the interior, so the
+/// Laplacian vanishes there; its coefficient is zero, which only removes a term that slows the
+/// convergence of SSOR2 (the ghost cells hold the previous iterate during a sweep).
+///
 inline OhmSolverCoefficients compute_ssor2_coefficients(float64 light_speed, float64 spacing_x,
-                                                        float64 spacing_y, float64 spacing_z)
+                                                        float64 spacing_y, float64 spacing_z,
+                                                        bool has_x = true, bool has_y = true,
+                                                        bool has_z = true)
 {
   const float64 cdx = light_speed / spacing_x;
   const float64 cdy = light_speed / spacing_y;
   const float64 cdz = light_speed / spacing_z;
-  const float64 cx  = cdx * cdx;
-  const float64 cy  = cdy * cdy;
-  const float64 cz  = cdz * cdz;
+  const float64 cx  = has_x ? cdx * cdx : 0.0;
+  const float64 cy  = has_y ? cdy * cdy : 0.0;
+  const float64 cz  = has_z ? cdz * cdz : 0.0;
   return {cx, cy, cz, 2 * (cx + cy + cz)};
 }
 

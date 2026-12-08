@@ -63,19 +63,28 @@ The legacy fluid drivers never initialize the electron entropy, so their electro
 Patch the driver before building it, as described for each example below.  
 Run both codes with one MPI rank; the port gives the same result with any chunk decomposition only to within the Ohm solver tolerance, so use a single chunk for the tightest comparison.  
 
+Along a dimension without extent the port drops the Laplacian term of the Ohm solver, which vanishes for the converged solution, while the legacy code keeps it.  
+The SSOR2 iteration therefore converges at a different rate in the two codes, and with the legacy tolerance (`1e-3`) the solutions differ at that level.  
+For the two-dimensional examples, run both codes with a tight Ohm tolerance as described below.  
+
 ### Circular Wave  
 
-In `fluid/circular.cpp`, set the entropy from the initial state in `Circular::init()`, just before `int_c2f<2>(ebc, ebh)`:  
+Patch `fluid/circular.cpp` as follows:  
 
-```cpp
-entropy = ufp(Lbz,Lby,Lbx,4) / std::pow(ufp(Lbz,Lby,Lbx,0), gam);
-```
+- set the entropy from the initial state in `Circular::init()`, just before `int_c2f<2>(ebc, ebh)`:  
+
+  ```cpp
+  entropy = ufp(Lbz,Lby,Lbx,4) / std::pow(ufp(Lbz,Lby,Lbx,0), gam);
+  ```
+
+- construct the Ohm solver with a tight tolerance, `T_ohm ohm(global, 1000, 1.0e-10);`.  
 
 ```bash
 # legacy, with fluid/circular.cfg (writes circular.h5)
 mpiexec -n 1 /path/to/hybrid3d-build/fluid/circular -c circular.cfg
 
-# port, with Cx = Cy = 1 in a copy of hybrid/example/circular/config.toml
+# port, with Cx = Cy = 1, ohm_max_iterations = 1000 and ohm_tolerance = 1.0e-10
+# in a copy of hybrid/example/circular/config.toml
 mpiexec -n 1 <build>/hybrid/example/circular/main.out -c config.toml -t 6.65
 
 python3 -I scripts/integration/hybrid/fluid_compare.py \
@@ -83,7 +92,7 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 ```
 
 The legacy run writes 50 outputs of 4 steps each.  
-The maximum relative difference stays near $10^{-11}$ over the five wave periods.  
+The maximum relative difference stays below $5 \times 10^{-10}$ over the five wave periods.  
 
 ### Riemann Problem  
 
@@ -123,8 +132,7 @@ Patch `fluid/vortex.cpp` as follows:
 - in `main()`, replace `global.update_delt(pscalc, cfl, global.delt);` with `global.delt = 3.125e-4;`, the smallest time step that the adaptive choice reaches and the port's fixed one;  
 - construct the Ohm solver with a tight tolerance, `T_ohm ohm(global, 1000, 1.0e-10);`.  
 
-The tight tolerance is needed because the legacy grid gives the single $z$ cell the unit length, while the port gives it `delh`.  
-The SSOR2 iteration then converges at a different rate in the two codes, and with the default tolerance (`1e-3`) the solutions differ at that level.  
+The tight tolerance is needed for the reason given above.  
 
 ```bash
 # legacy, with fluid/vortex.cfg (writes vortex.h5)
