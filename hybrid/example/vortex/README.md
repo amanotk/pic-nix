@@ -41,6 +41,6 @@ The legacy code chose it adaptively from `cfl = 0.5`, halving the output interva
 ## Comparison with the legacy code  
 
 `scripts/integration/hybrid/fluid_compare.py` compares the output with a legacy `vortex.h5`; see `scripts/integration/hybrid/README.md` for the patch the legacy driver needs.  
-The legacy grid gives the single $z$ cell the unit length, while the port gives it `delh`.  
-This changes the convergence rate of the SSOR2 Ohm solver but not its solution, so the two codes agree to the solver tolerance: about $10^{-3}$ with the settings of `config.toml`.  
+The port drops the Laplacian term of the SSOR2 Ohm solver along $z$, which has no extent, while the legacy code keeps it.  
+This changes the convergence rate of the solver but not its solution, so the two codes agree to the solver tolerance: about $10^{-3}$ with the settings of `config.toml`.  
 With a tight Ohm tolerance in both codes (`ohm_tolerance = 1e-10`), the port reproduces the legacy run to $2 \times 10^{-9}$ relative up to $t = 1$.  

@@ -350,7 +350,8 @@ HybridApplication::PushParameters HybridApplication::make_push_parameters()
       {light_speed, adiabatic_index, qme, qmi, electron_entropy_},
       {delx, dely, delz},
       {delx, dely, delz},
-      engine::compute_ssor2_coefficients(light_speed, delx, dely, delz),
+      engine::compute_ssor2_coefficients(light_speed, delx, dely, delz, first_chunk.has_xdim(),
+                                         first_chunk.has_ydim(), first_chunk.has_zdim()),
       ohm_config_,
   };
   return param;

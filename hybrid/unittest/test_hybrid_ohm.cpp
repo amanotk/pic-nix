@@ -47,6 +47,25 @@ TEST_CASE("SSOR2 coefficients match legacy light-speed scaled Laplacian")
   REQUIRE(coeff.diagonal_minus_2_laplacian == Catch::Approx(3450.0));
 }
 
+TEST_CASE("SSOR2 coefficients drop the Laplacian along dimensions without extent")
+{
+  // two dimensions (x, y)
+  const auto xy =
+      hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0, true, true, false);
+  REQUIRE(xy.laplacian_x == Catch::Approx(1600.0));
+  REQUIRE(xy.laplacian_y == Catch::Approx(100.0));
+  REQUIRE(xy.laplacian_z == 0.0);
+  REQUIRE(xy.diagonal_minus_2_laplacian == Catch::Approx(3400.0));
+
+  // one dimension (x)
+  const auto x =
+      hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0, true, false, false);
+  REQUIRE(x.laplacian_x == Catch::Approx(1600.0));
+  REQUIRE(x.laplacian_y == 0.0);
+  REQUIRE(x.laplacian_z == 0.0);
+  REQUIRE(x.diagonal_minus_2_laplacian == Catch::Approx(3200.0));
+}
+
 TEST_CASE("SSOR2 update produces legacy relaxed solution")
 {
   const auto    coeff = hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0);
