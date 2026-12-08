@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -254,28 +255,28 @@ void validate_rank5_mode(const nix::Array5D<float64>& array, BoundaryMode mode, 
 void HybridChunk::boundary_pack(nix::Array4D<float64>& array, BoundaryMode mode)
 {
   validate_rank4_mode(array, mode);
-  auto halo = nix::XtensorHaloField3D<HybridChunk>(array, *this);
+  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
   pack_bc_exchange(mpibufvec[mode], halo);
 }
 
 void HybridChunk::boundary_unpack(nix::Array4D<float64>& array, BoundaryMode mode)
 {
   validate_rank4_mode(array, mode);
-  auto halo = nix::XtensorHaloField3D<HybridChunk>(array, *this);
+  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
   unpack_bc_exchange(mpibufvec[mode], halo);
 }
 
 void HybridChunk::boundary_begin(nix::Array4D<float64>& array, BoundaryMode mode)
 {
   validate_rank4_mode(array, mode);
-  auto halo = nix::XtensorHaloField3D<HybridChunk>(array, *this);
+  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
   begin_bc_exchange(mpibufvec[mode], halo);
 }
 
 void HybridChunk::boundary_end(nix::Array4D<float64>& array, BoundaryMode mode)
 {
   validate_rank4_mode(array, mode);
-  auto halo = nix::XtensorHaloField3D<HybridChunk>(array, *this);
+  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
   end_bc_exchange(mpibufvec[mode], halo);
 }
 
@@ -283,10 +284,10 @@ void HybridChunk::boundary_pack(nix::Array5D<float64>& array, BoundaryMode mode)
 {
   validate_rank5_mode(array, mode, num_species);
   if (mode == BoundaryMomentAccum) {
-    auto halo = nix::XtensorHaloMoment3D<HybridChunk>(array, *this);
+    auto halo = AccumulateHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
     pack_bc_exchange(mpibufvec[mode], halo);
   } else {
-    auto halo = Rank5CopyHalo3D<HybridChunk>(array, *this);
+    auto halo = CopyHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
     pack_bc_exchange(mpibufvec[mode], halo);
   }
 }
@@ -295,10 +296,10 @@ void HybridChunk::boundary_unpack(nix::Array5D<float64>& array, BoundaryMode mod
 {
   validate_rank5_mode(array, mode, num_species);
   if (mode == BoundaryMomentAccum) {
-    auto halo = nix::XtensorHaloMoment3D<HybridChunk>(array, *this);
+    auto halo = AccumulateHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
     unpack_bc_exchange(mpibufvec[mode], halo);
   } else {
-    auto halo = Rank5CopyHalo3D<HybridChunk>(array, *this);
+    auto halo = CopyHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
     unpack_bc_exchange(mpibufvec[mode], halo);
   }
 }
@@ -307,10 +308,10 @@ void HybridChunk::boundary_begin(nix::Array5D<float64>& array, BoundaryMode mode
 {
   validate_rank5_mode(array, mode, num_species);
   if (mode == BoundaryMomentAccum) {
-    auto halo = nix::XtensorHaloMoment3D<HybridChunk>(array, *this);
+    auto halo = AccumulateHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
     begin_bc_exchange(mpibufvec[mode], halo);
   } else {
-    auto halo = Rank5CopyHalo3D<HybridChunk>(array, *this);
+    auto halo = CopyHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
     begin_bc_exchange(mpibufvec[mode], halo);
   }
 }
@@ -319,10 +320,10 @@ void HybridChunk::boundary_end(nix::Array5D<float64>& array, BoundaryMode mode)
 {
   validate_rank5_mode(array, mode, num_species);
   if (mode == BoundaryMomentAccum) {
-    auto halo = nix::XtensorHaloMoment3D<HybridChunk>(array, *this);
+    auto halo = AccumulateHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
     end_bc_exchange(mpibufvec[mode], halo);
   } else {
-    auto halo = Rank5CopyHalo3D<HybridChunk>(array, *this);
+    auto halo = CopyHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
     end_bc_exchange(mpibufvec[mode], halo);
   }
 }
@@ -645,6 +646,7 @@ void HybridChunk::fill_inactive_halo(Array& array)
   // differences along that dimension vanish in every stencil.
   const std::array<bool, 3> inactive = {!has_zdim(), !has_ydim(), !has_xdim()};
   const std::array<int, 3>  interior = {Lbz, Lby, Lbx};
+  const auto                stride   = cell_strides(array);
   for (int dim = 0; dim < 3; ++dim) {
     if (!inactive[dim]) {
       continue;
@@ -653,9 +655,16 @@ void HybridChunk::fill_inactive_halo(Array& array)
       if (layer == interior[dim]) {
         continue;
       }
-      auto destination = xt::strided_view(array, make_layer_slice(dim, layer));
-      auto source      = xt::strided_view(array, make_layer_slice(dim, interior[dim]));
-      destination      = source;
+      int bound[3][2]  = {{0, static_cast<int>(array.shape()[0]) - 1},
+                          {0, static_cast<int>(array.shape()[1]) - 1},
+                          {0, static_cast<int>(array.shape()[2]) - 1}};
+      bound[dim][0]    = layer;
+      bound[dim][1]    = layer;
+      const auto shift = static_cast<std::ptrdiff_t>(interior[dim] - layer) *
+                         static_cast<std::ptrdiff_t>(stride[dim]);
+      for_each_cell_row(array, bound, [&](float64* row, size_t count) {
+        std::memcpy(row, row + shift, count * sizeof(float64));
+      });
     }
   }
 }
