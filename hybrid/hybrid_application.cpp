@@ -100,6 +100,7 @@ void HybridApplication::initialize_diagnostic()
 
 void HybridApplication::exchange_halo(std::initializer_list<HaloTarget> targets)
 {
+  StageProfile::Scope scope(profile_, "halo");
   {
     std::array<bool, NumBoundaryModes> used = {};
     for (auto target : targets) {
@@ -265,6 +266,7 @@ void HybridApplication::update_kinetic_moments()
   if (num_species_ == 0) {
     return;
   }
+  StageProfile::Scope scope(profile_, "moment");
 
   if (nprocess == 1 && chunkvec.size() == 1) {
     // legacy periodic accumulation for a single chunk
@@ -355,6 +357,7 @@ HybridApplication::PushParameters HybridApplication::make_push_parameters()
 
 void HybridApplication::compute_phase_speed(const PushParameters& param)
 {
+  StageProfile::Scope scope(profile_, "phase_speed");
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_phase_speed_cell(param.phase);
   }
@@ -381,6 +384,7 @@ void HybridApplication::check_courant_number(const PushParameters& param)
 
 void HybridApplication::advance_field_fluid(const PushParameters& param)
 {
+  StageProfile::Scope scope(profile_, "field_fluid");
   // MC2 fluxes; edge electric values need two ghost cells for the Lb-1 CT update
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_mc2_flux(param.delt, param.fluid);
@@ -405,6 +409,8 @@ void HybridApplication::advance_field_fluid(const PushParameters& param)
 void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, int filter_passes,
                                   std::ostream& log)
 {
+  StageProfile::Scope scope(profile_, "ohm");
+
   // moments and source term
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr)
@@ -426,8 +432,9 @@ void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, 
       },
       [&]() { exchange_halo({HaloWorkFieldCell}); },
       [&](float64 error_sum, float64 norm_sum) {
-        const float64 local_residual[2]  = {error_sum, norm_sum};
-        float64       global_residual[2] = {};
+        StageProfile::Scope reduce_scope(profile_, "ohm_reduce");
+        const float64       local_residual[2]  = {error_sum, norm_sum};
+        float64             global_residual[2] = {};
         MPI_Allreduce(local_residual, global_residual, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         return std::pair{global_residual[0], global_residual[1]};
       },
@@ -459,6 +466,7 @@ void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, 
 
 void HybridApplication::average_work_state()
 {
+  StageProfile::Scope scope(profile_, "average");
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).average_work_state();
   }
@@ -468,8 +476,11 @@ void HybridApplication::average_work_state()
 void HybridApplication::advance_particles(const PushParameters& param, bool rollback)
 {
   // push with the averaged work field
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).push_particle(param.delt);
+  {
+    StageProfile::Scope scope(profile_, "particle_push");
+    for (auto& chunk_ptr : chunkvec) {
+      static_cast<HybridChunk&>(*chunk_ptr).push_particle(param.delt);
+    }
   }
 
   // deposit before sorting so xv remains the accepted particle snapshot
@@ -480,6 +491,7 @@ void HybridApplication::advance_particles(const PushParameters& param, bool roll
       static_cast<HybridChunk&>(*chunk_ptr).rollback_particle();
     }
   } else {
+    StageProfile::Scope scope(profile_, "particle_migrate");
     migrate_particles();
   }
 }
@@ -509,6 +521,7 @@ void HybridApplication::push_pcc2(const PushParameters& param, std::ostream& log
 void HybridApplication::advance_field_fluid_rk3(const PushParameters&          param,
                                                 const engine::Rk3Coefficients& coefficients)
 {
+  StageProfile::Scope scope(profile_, "field_fluid");
   // MC2 fluxes; edge electric values need two ghost cells for the Lb-1 CT update
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_mc2_flux(param.delt, param.fluid);
@@ -546,7 +559,12 @@ void HybridApplication::push_rk3(const PushParameters& param, std::ostream& log)
 
 void HybridApplication::push()
 {
+  const float64 wclock1 = nix::wall_clock();
+  profile_.reset();
+
   try {
+    StageProfile::Scope scope(profile_, "other");
+
     PushParameters param = make_push_parameters();
     if (integrator_ == Integrator::Pcc2) {
       require_kinetic_particles();
@@ -554,8 +572,11 @@ void HybridApplication::push()
 
     std::ostringstream ssor_log;
 
-    for (auto& chunk_ptr : chunkvec) {
-      static_cast<HybridChunk&>(*chunk_ptr).copy_state_to_work();
+    {
+      StageProfile::Scope copy_scope(profile_, "copy");
+      for (auto& chunk_ptr : chunkvec) {
+        static_cast<HybridChunk&>(*chunk_ptr).copy_state_to_work();
+      }
     }
 
     // moments of the accepted particles; the phase speeds are evaluated once per step and
@@ -573,11 +594,15 @@ void HybridApplication::push()
       break;
     }
 
-    for (auto& chunk_ptr : chunkvec) {
-      static_cast<HybridChunk&>(*chunk_ptr).commit_work_to_state();
+    {
+      StageProfile::Scope copy_scope(profile_, "copy");
+      for (auto& chunk_ptr : chunkvec) {
+        static_cast<HybridChunk&>(*chunk_ptr).commit_work_to_state();
+      }
     }
 
     if (thisrank == 0) {
+      StageProfile::Scope         log_scope(profile_, "ssor_log");
       const std::filesystem::path diagnostic_root = "diagnostics";
       const auto                  ssor_dir        = diagnostic_root / "ssor";
       std::filesystem::create_directories(ssor_dir);
@@ -588,5 +613,9 @@ void HybridApplication::push()
     std::cerr << "Hybrid push() failed: " << e.what() << std::endl;
     throw;
   }
+
+  // wall-clock time of the push and of its stages on this rank
+  json log = {{"elapsed", nix::wall_clock() - wclock1}, {"stage", profile_.get_elapsed()}};
+  logger->append(curstep, "push", log);
 }
 } // namespace hybrid
