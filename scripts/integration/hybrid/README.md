@@ -110,6 +110,37 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 
 The maximum relative difference stays below $10^{-8}$ up to $t = 0.5$ (3200 steps), with 1 or 4 chunks.  
 
+### Orszag–Tang Vortex  
+
+Patch `fluid/vortex.cpp` as follows:  
+
+- set the entropy from the initial state in `Vortex::init()`, just before `int_c2f<2>(ebc, ebh)`:  
+
+  ```cpp
+  entropy = ufp(Lbz,Lby,Lbx,4) / std::pow(ufp(Lbz,Lby,Lbx,0), gam);
+  ```
+
+- in `main()`, replace `global.update_delt(pscalc, cfl, global.delt);` with `global.delt = 3.125e-4;`, the smallest time step that the adaptive choice reaches and the port's fixed one;  
+- construct the Ohm solver with a tight tolerance, `T_ohm ohm(global, 1000, 1.0e-10);`.  
+
+The tight tolerance is needed because the legacy grid gives the single $z$ cell the unit length, while the port gives it `delh`.  
+The SSOR2 iteration then converges at a different rate in the two codes, and with the default tolerance (`1e-3`) the solutions differ at that level.  
+
+```bash
+# legacy, with fluid/vortex.cfg (writes vortex.h5)
+mpiexec -n 1 /path/to/hybrid3d-build/fluid/vortex -c vortex.cfg
+
+# port, with Cx = Cy = 1, ohm_max_iterations = 1000 and ohm_tolerance = 1.0e-10
+# in a copy of hybrid/example/vortex/config.toml
+mpiexec -n 1 <build>/hybrid/example/vortex/main.out -c config.toml -t 1.0001
+
+python3 -I scripts/integration/hybrid/fluid_compare.py \
+  --legacy vortex.h5 --legacy-stride 5 --port data --stride 320 --rtol 1e-8
+```
+
+The legacy run writes 50 outputs, one every 64 steps, and the comparison uses every fifth.  
+The maximum relative difference stays below $2 \times 10^{-9}$ up to $t = 1$ (3200 steps).
+
 ## Kinetic Examples  
 
 The particles of the port and the legacy code come from different random sequences, so a kinetic example can only be compared statistically.  

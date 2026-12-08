@@ -523,6 +523,11 @@ if(TARGET hybrid_riemann1d)
   add_hybrid_fluid_example_tests(riemann1d 0.0196 0.0098)
 endif()
 
+if(TARGET hybrid_vortex)
+  # time step 2.5e-3
+  add_hybrid_fluid_example_tests(vortex 0.0501 0.0251)
+endif()
+
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(anisotropy 0.1001 0.0501)
