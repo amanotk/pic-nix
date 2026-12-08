@@ -5,6 +5,7 @@ Each subdirectory is step 20 of a run (`<step>.json` plus its raw `<step>.data`)
 
 | Directory | Configuration |
 |---|---|
+| `anisotropy/` | `hybrid/example/anisotropy/config_test.toml` |
 | `beam/` | `hybrid/example/beam/config.toml` |
 | `beam_np4/` | `hybrid/example/beam/config_np4.toml` |
 | `circular/` | `hybrid/example/circular/config_test.toml` |
@@ -15,8 +16,8 @@ Each element must satisfy $`|a - b| \le r_{tol} \max |a|`$, where the maximum ru
 The tolerance only absorbs round-off from different compilers and flags (e.g. FMA with `-march=native` gives about `1e-15`).  
 Any change to the numerical scheme should show up as a failure.
 
-The beam initialization draws particles with the standard library's random distributions (`std::normal_distribution` and friends, through `nix/random.hpp`).  
-These are implementation-defined, so the reference is tied to libstdc++ (GCC's standard library).  
+The beam and anisotropy initializations draw particles with the standard library's random distributions (`std::normal_distribution` and friends, through `nix/random.hpp`).  
+These are implementation-defined, so their references are tied to libstdc++ (GCC's standard library).  
 A build against another standard library, such as libc++, generates different particles and is not expected to match.
 
 ## Checking a refactor bitwise
@@ -44,4 +45,5 @@ Diagnostics run before each push, so `-t 0.205` writes steps 0 to 20.
 
 For `circular/`, run `<build>/hybrid/example/circular/main.out -c <src>/hybrid/example/circular/config_test.toml -t 0.68` and copy the same two files.  
 For `riemann1d/`, do the same with `<build>/hybrid/example/riemann1d/main.out -c <src>/hybrid/example/riemann1d/config_test.toml -t 0.0196`.  
+For `anisotropy/`, do the same with `<build>/hybrid/example/anisotropy/main.out -c <src>/hybrid/example/anisotropy/config_test.toml -t 0.1001`.  
 The circular and riemann1d examples have no random initialization, so their references do not depend on the standard library.

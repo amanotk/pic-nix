@@ -109,3 +109,32 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 ```
 
 The maximum relative difference stays below $10^{-8}$ up to $t = 0.5$ (3200 steps), with 1 or 4 chunks.  
+
+## Kinetic Examples  
+
+The particles of the port and the legacy code come from different random sequences, so a kinetic example can only be compared statistically.  
+
+### Ion Temperature Anisotropy  
+
+The legacy `kinetic/anisotropy` needs no patch; only its configuration changes.  
+The legacy code requires at least two cells in every direction, so its two-dimensional run has `Nz = 2` (twice the cells and particles of the port's `Nz = 1`).  
+The `chi0` hyper-resistivity of the legacy configuration has no effect, because the legacy Ohm solver never adds it to the electric field.  
+
+A reduced two-dimensional problem (64 x 64 cells, 32 particles per cell, $t \le 20$) is enough:  
+
+```bash
+# legacy, with Nx = Ny = 64, Nz = 2, Npc = 32, tmax = 20.0, Ntf = 200,
+# vpa = 0.7071067811865476 and vpe = 1.4142135623730951 in kinetic/anisotropy.cfg
+# (writes field.h5 every 0.1)
+mpiexec -n 16 /path/to/hybrid3d-build/kinetic/anisotropy -c anisotropy.cfg -x 4 -y 4 -z 1
+
+# port, with Nx = Ny = 64, Npc = 32 and the field diagnostic every 20 steps in a copy of
+# hybrid/example/anisotropy/config.toml
+mpiexec -n 16 <build>/hybrid/example/anisotropy/main.out -c config.toml -t 20.001
+
+python3 -I scripts/integration/hybrid/anisotropy_compare.py --legacy field.h5 --port data
+```
+
+The script sums the power of the transverse magnetic field over $`0.4 \le |k_x| \le 1`$ and fits its growth rate over $4 \le t \le 12$.  
+Both codes give 0.12 there, and the power agrees within the particle noise up to $t = 20$.  
+In one dimension (`Nx = 256` with the same number of particles per $x$ cell: port `Npc = 256`, legacy `Npc = 64` on `Ny = Nz = 2`), four port and three legacy realizations with $\beta_\parallel = 0.245$ (`vpa = 0.35`, `vpe = 0.70`) gave band growth rates of $0.104 \pm 0.005$ and $0.107 \pm 0.002$ over $`0.55 \le |k_x| \le 0.85`$.  

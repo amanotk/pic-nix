@@ -1,0 +1,44 @@
+# Ion temperature anisotropy instability in two dimensions (legacy kinetic/anisotropy)
+#
+# The 64 x 64 domain (in units of the ion inertial length) has the magnetic field along x and
+# T_perp / T_para = 4 with beta_para = 1, so the ion cyclotron instability (linear growth rate
+# 0.28 at k = 0.72) grows from the particle noise and saturates at t ~ 25. t = 30 takes 6000
+# steps: run with `-t 30.001`.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 20
+
+[[diagnostic]]
+  name = 'field'
+  interval = 200
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 200
+
+  [application.rebalance]
+    interval = 1000
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  Nx = 128
+  Ny = 128
+  Nz = 1
+  Cx = 4
+  Cy = 4
+  Cz = 1
+  Ns = 1
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.005
+  delh = 0.5
+  mie = 25.0
+  Npc = 64
+  betae = 0.01
+  vpa = 0.7071067811865476
+  vpe = 1.4142135623730951
