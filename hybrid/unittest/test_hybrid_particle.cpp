@@ -14,13 +14,13 @@
 
 namespace
 {
-hybrid::HybridChunk make_particle_chunk()
+hybrid::HybridChunk make_particle_chunk(int num_species = 1)
 {
   const Dims3D        dims      = {4, 4, 4};
   const Bool3D        has_dim   = {true, true, true};
   const int           offset[3] = {0, 0, 0};
   const int           global[3] = {4, 4, 4};
-  nix::json           config    = {{"Ns", 1},
+  nix::json           config    = {{"Ns", num_species},
                                    {"cc", 10.0},
                                    {"gamma", 5.0 / 3.0},
                                    {"delh", 1.0},
@@ -299,6 +299,47 @@ TEST_CASE("post-push CFL failure restores every particle atomically")
   REQUIRE(particle.xu(1, 0) == 2.5);
   REQUIRE(particle.xu(1, 3) == 4.5);
   REQUIRE(particle_id(particle.xu(1, 6)) == second_id);
+}
+
+TEST_CASE("CFL failure also restores the particles not pushed yet")
+{
+  auto chunk = make_particle_chunk(2);
+  auto data  = chunk.get_internal_data();
+  REQUIRE(data.particles.size() == 2);
+
+  // the first particle of the first species fails the pre-push check
+  const auto initial = [](int species, int ip, int component) {
+    const double position = 1.5 + 0.25 * ip + 0.125 * species;
+    const double velocity = species == 0 && ip == 0 && component == 3 ? 4.0 : 0.1;
+    return component < 3 ? position : velocity;
+  };
+  for (int species = 0; species < 2; ++species) {
+    auto& particle = *data.particles[species];
+    particle.q     = 0;
+    particle.m     = 1;
+    particle.resize(3);
+    particle.Np = 3;
+    for (int ip = 0; ip < 3; ++ip) {
+      for (int component = 0; component < 6; ++component) {
+        particle.xu(ip, component) = initial(species, ip, component);
+      }
+      const int64_t id = 10 * species + ip;
+      std::memcpy(&particle.xu(ip, 6), &id, sizeof(id));
+    }
+    particle.xv.fill(-99);
+  }
+
+  REQUIRE_THROWS_AS(hybrid::engine::push_particles(data, data.field_cell, 0.25),
+                    std::runtime_error);
+  for (int species = 0; species < 2; ++species) {
+    const auto& particle = *data.particles[species];
+    for (int ip = 0; ip < 3; ++ip) {
+      for (int component = 0; component < 6; ++component) {
+        REQUIRE(particle.xu(ip, component) == initial(species, ip, component));
+      }
+      REQUIRE(particle_id(particle.xu(ip, 6)) == 10 * species + ip);
+    }
+  }
 }
 
 TEST_CASE("inactive axes use the center field plane but retain transverse drift and CFL")
