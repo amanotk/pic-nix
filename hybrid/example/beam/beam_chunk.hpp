@@ -77,13 +77,7 @@ public:
     const std::array<float64, 2> species_vt_pa = {vcpa, vbpa};
     const std::array<float64, 2> species_vt_pe = {vcpe, vbpe};
 
-    const auto [local_xmin, local_xmax] = get_xrange();
-    const auto [local_ymin, local_ymax] = get_yrange();
-    const auto [local_zmin, local_zmax] = get_zrange();
-    const auto local_xlen               = local_xmax - local_xmin;
-    const auto local_ylen               = local_ymax - local_ymin;
-    const auto local_zlen               = local_zmax - local_zmin;
-    const int  local_np                 = Npc * dims[2] * dims[1] * dims[0];
+    const int local_np = Npc * dims[2] * dims[1] * dims[0];
 
     std::mt19937_64   mtp(random_seed);
     std::mt19937_64   mtv(random_seed + 1);
@@ -106,9 +100,11 @@ public:
       const int64   id_base = static_cast<int64>(myid) * local_np;
 
       for (int ip = 0; ip < local_np; ++ip) {
-        p.xu(ip, 0) = local_xmin + uniform(mtp) * local_xlen;
-        p.xu(ip, 1) = local_ymin + uniform(mtp) * local_ylen;
-        p.xu(ip, 2) = local_zmin + uniform(mtp) * local_zlen;
+        // positions within the chunk extent; get_xrange() and friends are unbounded along a
+        // dimension without extent, so that particles never leave the chunk along it
+        p.xu(ip, 0) = xlim[0] + uniform(mtp) * xlim[2];
+        p.xu(ip, 1) = ylim[0] + uniform(mtp) * ylim[2];
+        p.xu(ip, 2) = zlim[0] + uniform(mtp) * zlim[2];
 
         p.xu(ip, 3) = normal(mtv) * vt_pa + drift;
         p.xu(ip, 4) = normal(mtv) * vt_pe;

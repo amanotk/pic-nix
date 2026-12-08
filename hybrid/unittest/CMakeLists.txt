@@ -454,11 +454,12 @@ if(TARGET hybrid_beam)
 endif()
 
 #
-# --- Quasi-neutral two-fluid model (RK3 examples) ---
+# --- Examples with a test configuration ---
 #
-# Each example runs steps 0 to 20 with outputs every 4 steps on 1, 2 and 4 ranks; the restart
-# saves midway at <tsave> and resumes to <tmax>. The runs are compared across the
-# decompositions, with the restart, and with the reference in reference/<example>.
+# Each example runs config_test.toml for steps 0 to 20 with outputs every 4 steps on 1, 2 and 4
+# ranks; the restart saves midway at <tsave> and resumes to <tmax>. The runs are compared
+# across the decompositions, with the restart, and with the reference in reference/<example>.
+# The configuration fixes the chunk layout, so the result does not depend on the rank count.
 #
 function(add_hybrid_fluid_example_tests example tmax tsave)
   set(target hybrid_${example})
@@ -525,4 +526,9 @@ endif()
 if(TARGET hybrid_vortex)
   # time step 2.5e-3
   add_hybrid_fluid_example_tests(vortex 0.0501 0.0251)
+endif()
+
+if(TARGET hybrid_anisotropy)
+  # time step 5.0e-3
+  add_hybrid_fluid_example_tests(anisotropy 0.1001 0.0501)
 endif()
