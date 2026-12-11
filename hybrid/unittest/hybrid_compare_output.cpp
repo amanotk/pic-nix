@@ -1,14 +1,15 @@
 // -*- C++ -*-
 ///
-/// @brief Compare two Hybrid field diagnostic outputs of the same step
+/// @brief Compare two Hybrid outputs of the same step
 ///
 /// Usage:
 ///
-///   hybrid_compare_field <dir_a> <dir_b> <step> [--rtol R]
+///   hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R]
 ///
-/// Each directory holds the field diagnostic files `<step>.json` and its raw data file, as
-/// written by hybrid::FieldDiag (e.g. `data/field`). Every dataset must have the same shape
-/// in both outputs, and every element must satisfy
+/// Each directory is the base directory of a run (e.g. `data`), holding the `field` and
+/// `fluid` diagnostics written by hybrid::FieldDiag and hybrid::FluidDiag: `<diag>/<step>.json`
+/// and its raw data file. Every dataset must have the same shape in both outputs, and every
+/// element must satisfy
 ///
 ///   |a - b| <= rtol * max(|a|)
 ///
@@ -36,7 +37,7 @@ namespace
 {
 using json = nlohmann::ordered_json;
 
-struct FieldOutput {
+struct DiagOutput {
   json                                       meta;
   std::map<std::string, json>                dataset;
   std::map<std::string, std::vector<double>> values;
@@ -58,9 +59,9 @@ std::string format_step(int step)
   return buffer;
 }
 
-FieldOutput load_field_output(const std::string& dirname, int step)
+DiagOutput load_diag_output(const std::string& dirname, int step)
 {
-  FieldOutput   output;
+  DiagOutput    output;
   std::string   fn_json = dirname + "/" + format_step(step) + ".json";
   std::ifstream ifs_json(fn_json);
 
@@ -166,53 +167,15 @@ bool compare_dataset(const std::string& name, const std::vector<double>& a,
   return status;
 }
 
-void print_usage()
+/// compare one diagnostic of the two outputs: 0 if they match, 1 if they differ, 2 on an error
+int compare_diag(const std::string& dir_a, const std::string& dir_b, int step, double rtol)
 {
-  std::cerr << "usage: hybrid_compare_field <dir_a> <dir_b> <step> [--rtol R]" << std::endl;
-}
-} // namespace
-
-int main(int argc, char** argv)
-{
-  if (argc != 4 && argc != 6) {
-    print_usage();
-    return 2;
-  }
-
-  std::string dir_a = argv[1];
-  std::string dir_b = argv[2];
-  int         step  = 0;
-  double      rtol  = 0.0;
+  DiagOutput a;
+  DiagOutput b;
 
   try {
-    step = std::stoi(argv[3]);
-    if (argc == 6) {
-      if (std::strcmp(argv[4], "--rtol") != 0) {
-        print_usage();
-        return 2;
-      }
-      rtol = std::stod(argv[5]);
-    }
-  } catch (const std::exception& e) {
-    print_usage();
-    return 2;
-  }
-
-  const char* exact = std::getenv("HYBRID_COMPARE_EXACT");
-  if (exact != nullptr && std::string(exact) == "1") {
-    rtol = 0.0;
-  }
-  if (rtol < 0.0) {
-    print_usage();
-    return 2;
-  }
-
-  FieldOutput a;
-  FieldOutput b;
-
-  try {
-    a = load_field_output(dir_a, step);
-    b = load_field_output(dir_b, step);
+    a = load_diag_output(dir_a, step);
+    b = load_diag_output(dir_b, step);
   } catch (const std::exception& e) {
     std::cerr << "error: " << e.what() << std::endl;
     return 2;
@@ -257,4 +220,53 @@ int main(int argc, char** argv)
   }
 
   return status ? 0 : 1;
+}
+
+void print_usage()
+{
+  std::cerr << "usage: hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R]" << std::endl;
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+  if (argc != 4 && argc != 6) {
+    print_usage();
+    return 2;
+  }
+
+  std::string dir_a = argv[1];
+  std::string dir_b = argv[2];
+  int         step  = 0;
+  double      rtol  = 0.0;
+
+  try {
+    step = std::stoi(argv[3]);
+    if (argc == 6) {
+      if (std::strcmp(argv[4], "--rtol") != 0) {
+        print_usage();
+        return 2;
+      }
+      rtol = std::stod(argv[5]);
+    }
+  } catch (const std::exception& e) {
+    print_usage();
+    return 2;
+  }
+
+  const char* exact = std::getenv("HYBRID_COMPARE_EXACT");
+  if (exact != nullptr && std::string(exact) == "1") {
+    rtol = 0.0;
+  }
+  if (rtol < 0.0) {
+    print_usage();
+    return 2;
+  }
+
+  int result = 0;
+  for (const char* diag : {"field", "fluid"}) {
+    result = std::max(result, compare_diag(dir_a + "/" + diag, dir_b + "/" + diag, step, rtol));
+  }
+
+  return result;
 }

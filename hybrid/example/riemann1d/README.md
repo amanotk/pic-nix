@@ -19,8 +19,22 @@ mpiexec -n 4 ./main.out -c config.toml -t 0.5001
 ```
 
 The run takes 3200 steps to $t = 0.5$.  
-The field diagnostic writes `data/field/<step>.json` every 64 steps ($\Delta t_{out} = 0.01$).  
+The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 64 steps ($\Delta t_{out} = 0.01$).  
 `config_test.toml` is a coarse version used by the CTest suite.  
+
+## Quicklook  
+
+```sh
+python quicklook.py -t 0.1 data/profile.msgpack
+```
+
+For the output nearest to the given time (default $t = 0.1$, the time shown by Brio & Wu), the script writes two figures, with the initial condition as grey dashed lines:  
+
+- `riemann1d-mhd-<step>.png`: ion density, ion pressure, ion velocities $v_x$ and $v_y$, and $B_y$;  
+- `riemann1d-velocity-<step>.png`: electron and ion velocities $v_x$, $v_y$ and $v_z$.  
+
+`-p` changes the file name prefix.  
+The data are read with `picnix.hybrid.Run`.  
 
 ## Parameters  
 

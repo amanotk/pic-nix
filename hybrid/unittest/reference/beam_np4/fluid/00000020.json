@@ -1,6 +1,6 @@
 {
   "meta": {
-    "diagnostic": "field",
+    "diagnostic": "fluid",
     "endian": 1,
     "rawfile": "00000020.data",
     "layout": 1,
@@ -12,24 +12,10 @@
     ]
   },
   "dataset": {
-    "field_cell": {
-      "datatype": "f8",
-      "description": "cell-centered electromagnetic field",
-      "offset": 0,
-      "size": 1536,
-      "ndim": 5,
-      "shape": [
-        4,
-        2,
-        1,
-        4,
-        6
-      ]
-    },
     "fluid": {
       "datatype": "f8",
-      "description": "ion/electron fluid variables",
-      "offset": 1536,
+      "description": "electron and ion fluids",
+      "offset": 0,
       "size": 2560,
       "ndim": 5,
       "shape": [
@@ -43,7 +29,7 @@
     "moment": {
       "datatype": "f8",
       "description": "kinetic moments",
-      "offset": 4096,
+      "offset": 2560,
       "size": 5120,
       "ndim": 6,
       "shape": [

@@ -5,7 +5,8 @@ The particles of the two codes come from different random sequences, so the comp
 statistical: for both runs, the script sums the power of the transverse magnetic field
 By + i Bz over the wavenumbers kmin <= |kx| <= kmax (averaged over y and z), prints it over
 time, and fits its growth rate between tmin and tmax. The legacy run writes `eb[t, z, y, x, 6]`
-to one HDF5 file (`field.h5`); the port writes `field/<step>.json` under its basedir. The legacy
+to one HDF5 file (`field.h5`); the port's `field` diagnostic is read with `picnix.hybrid.Run`
+from its basedir. The legacy
 magnetic field (Gaussian units) is divided by sqrt(4 pi) to match the port's rationalized
 Lorentz-Heaviside units.
 
@@ -16,15 +17,13 @@ Usage:
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
 import h5py
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fluid_compare import assemble, load_chunkmap  # noqa: E402
+import picnix
 
 
 def band_power(b: np.ndarray, delh: float, kmin: float, kmax: float) -> float:
@@ -37,18 +36,12 @@ def band_power(b: np.ndarray, delh: float, kmin: float, kmax: float) -> float:
 
 
 def port_series(basedir: Path, args) -> tuple:
-    chunkmap = load_chunkmap(basedir)
-    time, power = [], []
-    for fn_json in sorted((basedir / "field").glob("*.json")):
-        root = json.loads(fn_json.read_text())
-        entry = root["dataset"]["field_cell"]
-        with open(fn_json.parent / root["meta"]["rawfile"], "rb") as fp:
-            fp.seek(entry["offset"])
-            count = int(np.prod(entry["shape"]))
-            array = np.fromfile(fp, "<f8", count).reshape(entry["shape"])
-        field = assemble(array, chunkmap)
-        time.append(root["meta"]["time"])
-        power.append(band_power(field[..., 3:6], args.delh, args.kmin, args.kmax))
+    run = picnix.hybrid.Run(str(basedir / "profile.msgpack"))
+    time = run.get_time("field")
+    power = [
+        band_power(run.read_at("field", step)["B"], args.delh, args.kmin, args.kmax)
+        for step in run.get_step("field")
+    ]
     return np.array(time), np.array(power)
 
 

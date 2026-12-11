@@ -4,7 +4,7 @@
     "endian": 1,
     "rawfile": "00000020.data",
     "layout": 1,
-    "time": 0.664964136581699,
+    "time": 0.01953125,
     "step": 20,
     "chunk_id_range": [
       0,
@@ -16,28 +16,14 @@
       "datatype": "f8",
       "description": "cell-centered electromagnetic field",
       "offset": 0,
-      "size": 6144,
+      "size": 3072,
       "ndim": 5,
       "shape": [
         4,
         1,
-        4,
-        8,
+        1,
+        16,
         6
-      ]
-    },
-    "fluid": {
-      "datatype": "f8",
-      "description": "ion/electron fluid variables",
-      "offset": 6144,
-      "size": 10240,
-      "ndim": 5,
-      "shape": [
-        4,
-        1,
-        4,
-        8,
-        10
       ]
     }
   }

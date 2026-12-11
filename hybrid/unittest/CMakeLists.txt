@@ -61,9 +61,9 @@ add_test(NAME test_hybrid_ohm_bridge COMMAND test_hybrid_ohm_bridge)
 add_executable(hybrid_shared_state hybrid_shared_state.cpp)
 target_link_libraries(hybrid_shared_state PRIVATE hybrid)
 
-# compare two field diagnostic outputs (bitwise by default, or with --rtol)
-add_executable(hybrid_compare_field hybrid_compare_field.cpp)
-target_link_libraries(hybrid_compare_field PRIVATE nix)
+# compare the field and fluid outputs of two runs (bitwise by default, or with --rtol)
+add_executable(hybrid_compare_output hybrid_compare_output.cpp)
+target_link_libraries(hybrid_compare_output PRIVATE nix)
 
 # reference output for the regression tests; see reference/README.md
 set(HYBRID_REFERENCE_DIR ${CMAKE_CURRENT_LIST_DIR}/reference)
@@ -72,7 +72,8 @@ set(HYBRID_REFERENCE_RTOL 1.0e-12)
 # remove and recreate a run directory before a run
 set(HYBRID_RESET_DIR ${CMAKE_CURRENT_LIST_DIR}/reset_dir.cmake)
 
-# compare the field output of step <step> in <dir_a> and <dir_b> after the tests <depends>
+# compare the field and fluid outputs of step <step> in the base directories <dir_a> and <dir_b>
+# after the tests <depends>
 function(add_hybrid_compare_test name dir_a dir_b step depends)
   set(rtol_args)
   if(ARGC GREATER 5)
@@ -80,7 +81,7 @@ function(add_hybrid_compare_test name dir_a dir_b step depends)
   endif()
   add_test(
     NAME ${name}
-    COMMAND $<TARGET_FILE:hybrid_compare_field> ${dir_a} ${dir_b} ${step} ${rtol_args}
+    COMMAND $<TARGET_FILE:hybrid_compare_output> ${dir_a} ${dir_b} ${step} ${rtol_args}
   )
   set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
 endfunction()
@@ -393,32 +394,32 @@ if(TARGET hybrid_beam)
 
   # decomposition independence
   add_hybrid_compare_test(test_hybrid_beam_compare_decomposition
-    ${bindir}/test_hybrid_beam_short_run_np1/data/field
-    ${bindir}/test_hybrid_beam_short_run_np2/data/field
+    ${bindir}/test_hybrid_beam_short_run_np1/data
+    ${bindir}/test_hybrid_beam_short_run_np2/data
     3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2")
   add_hybrid_compare_test(test_hybrid_beam_compare_decomposition_4chunk
-    ${bindir}/test_hybrid_beam_short_run_4chunk_np1/data/field
-    ${bindir}/test_hybrid_beam_short_run_np4/data/field
+    ${bindir}/test_hybrid_beam_short_run_4chunk_np1/data
+    ${bindir}/test_hybrid_beam_short_run_np4/data
     3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4")
 
   # restart: the resumed run must reproduce the direct run
   foreach(nproc IN ITEMS 1 2 4)
     set(restart test_hybrid_beam_restart_np${nproc})
     add_hybrid_compare_test(${restart}_compare
-      ${bindir}/${restart}/direct/data/field
-      ${bindir}/${restart}/resume/data/field
+      ${bindir}/${restart}/direct/data
+      ${bindir}/${restart}/resume/data
       1 "${restart}_direct;${restart}_resume")
   endforeach()
 
   # rebalance: migration and restart after rebalance must not change the result
   set(rebalance test_hybrid_beam_rebalance_restart_np2)
   add_hybrid_compare_test(${rebalance}_compare_fixed
-    ${bindir}/${rebalance}/fixed/data/field
-    ${bindir}/${rebalance}/direct/data/field
+    ${bindir}/${rebalance}/fixed/data
+    ${bindir}/${rebalance}/direct/data
     2 "${rebalance}_fixed;${rebalance}_direct")
   add_hybrid_compare_test(${rebalance}_compare_resume
-    ${bindir}/${rebalance}/direct/data/field
-    ${bindir}/${rebalance}/resume/data/field
+    ${bindir}/${rebalance}/direct/data
+    ${bindir}/${rebalance}/resume/data
     2 "${rebalance}_direct;${rebalance}_resume")
 
   # regression against the stored reference output (20 steps)
@@ -441,7 +442,7 @@ if(TARGET hybrid_beam)
     )
     add_hybrid_compare_test(${name}_compare
       ${HYBRID_REFERENCE_DIR}/${reference}
-      ${tmpdir}/data/field
+      ${tmpdir}/data
       20 ${name}_run ${HYBRID_REFERENCE_RTOL})
   endfunction()
 
@@ -503,13 +504,13 @@ function(add_hybrid_fluid_example_tests example tmax tsave)
   foreach(nproc IN ITEMS 2 4)
     set(run ${prefix}_run_np${nproc})
     add_hybrid_compare_test(${prefix}_compare_decomposition_np${nproc}
-      ${bindir}/${run_np1}/data/field ${bindir}/${run}/data/field 20 "${run_np1};${run}")
+      ${bindir}/${run_np1}/data ${bindir}/${run}/data 20 "${run_np1};${run}")
   endforeach()
   add_hybrid_compare_test(${restart}_compare
-    ${bindir}/${prefix}_run_np2/data/field ${tmpdir}/resume/data/field 20
+    ${bindir}/${prefix}_run_np2/data ${tmpdir}/resume/data 20
     "${prefix}_run_np2;${restart}_resume")
   add_hybrid_compare_test(${prefix}_regression_np1
-    ${HYBRID_REFERENCE_DIR}/${example} ${bindir}/${run_np1}/data/field 20 ${run_np1}
+    ${HYBRID_REFERENCE_DIR}/${example} ${bindir}/${run_np1}/data 20 ${run_np1}
     ${HYBRID_REFERENCE_RTOL})
 endfunction()
 

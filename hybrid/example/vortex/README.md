@@ -23,7 +23,7 @@ mpiexec -n 4 ./main.out -c config.toml -t 1.0001
 ```
 
 The run takes 3200 steps to $t = 1$.  
-The field diagnostic writes `data/field/<step>.json` every 64 steps ($\Delta t_{out} = 0.02$).  
+The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 64 steps ($\Delta t_{out} = 0.02$).  
 `config_test.toml` is a coarse version used by the CTest suite.  
 
 ## Parameters  

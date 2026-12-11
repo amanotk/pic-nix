@@ -25,7 +25,7 @@ mpiexec -n 16 ./main.out -c config.toml -t 30.001
 ```
 
 The run takes 6000 steps to $t = 30$, with about one million particles; it takes about 7 minutes on 16 cores.  
-The history diagnostic writes `data/history.txt` (the magnetic energy and the ion kinetic energy) every 20 steps, and the field diagnostic writes `data/field/<step>.json` every 200 steps.  
+The history diagnostic writes `data/history.txt` (the magnetic energy and the ion kinetic energy) every 20 steps, and the field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 200 steps.  
 `config_test.toml` is a small version used by the CTest suite.  
 
 ## Parameters  

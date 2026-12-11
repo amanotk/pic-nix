@@ -1,0 +1,152 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+
+import json
+
+import msgpack
+import numpy as np
+import pytest
+
+import picnix
+
+NX, CX, NS = 4, 2, 2
+
+
+def write_grid_step(path, diagnostic, step, arrays):
+    """write the datasets (chunk-major arrays) of one step of a grid diagnostic"""
+    path.mkdir(parents=True, exist_ok=True)
+    raw = path / f"{step:08d}.data"
+    dataset = {}
+    offset = 0
+    with raw.open("wb") as fp:
+        for name, array in arrays.items():
+            data = np.ascontiguousarray(array, dtype="<f8")
+            fp.write(data.tobytes())
+            dataset[name] = {
+                "datatype": "f8",
+                "description": name,
+                "offset": offset,
+                "size": data.nbytes,
+                "ndim": data.ndim,
+                "shape": list(data.shape),
+            }
+            offset += data.nbytes
+    meta = {
+        "diagnostic": diagnostic,
+        "endian": 1,
+        "rawfile": raw.name,
+        "layout": 1,
+        "time": 0.5 * step,
+        "step": step,
+        "chunk_id_range": [0, CX - 1],
+    }
+    (path / f"{step:08d}.json").write_text(
+        json.dumps({"meta": meta, "dataset": dataset})
+    )
+
+
+def chunked(global_array):
+    """split a global (1, 1, NX, ...) array into CX chunks along x"""
+    return np.stack(np.split(global_array, CX, axis=2))
+
+
+def make_run(tmp_path, num_species):
+    """Hybrid run with CX chunks along x; every value encodes its cell and component"""
+    data_dir = tmp_path / "data"
+    ix = np.arange(NX)[None, None, :]
+
+    field = ix[..., None] * 100.0 + np.arange(6)
+    fluid = ix[..., None] * 100.0 + np.arange(10)
+    write_grid_step(data_dir / "field", "field", 2, {"field_cell": chunked(field)})
+    arrays = {"fluid": chunked(fluid)}
+    if num_species > 0:
+        moment = (
+            ix[..., None, None] * 100.0
+            + np.arange(num_species)[:, None] * 10.0
+            + np.arange(10) * 0.1
+        )
+        arrays["moment"] = chunked(moment)
+    write_grid_step(data_dir / "fluid", "fluid", 2, arrays)
+
+    config = {
+        "application": {"basedir": "data"},
+        "parameter": {
+            "Ns": num_species,
+            "Nx": NX,
+            "Ny": 1,
+            "Nz": 1,
+            "Cx": CX,
+            "Cy": 1,
+            "Cz": 1,
+            "delt": 0.5,
+            "delh": 0.25,
+        },
+        "diagnostic": [{"name": "history"}, {"name": "field"}, {"name": "fluid"}],
+    }
+    profile = data_dir / "profile.msgpack"
+    with profile.open("wb") as fp:
+        msgpack.pack(
+            {
+                "timestamp": {},
+                "nprocess": 1,
+                "chunkmap": {
+                    "chunkid": [[list(range(CX))]],
+                    "coord": [[c, 0, 0] for c in range(CX)],
+                },
+                "configuration": config,
+            },
+            fp,
+        )
+    return profile
+
+
+def test_field_is_split_into_e_and_b(tmp_path):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
+    data = run.read_at("field", 2)
+
+    assert set(data) == {"E", "B", "xc", "yc", "zc"}
+    assert data["E"].shape == (1, 1, NX, 3)
+    assert data["B"].shape == (1, 1, NX, 3)
+    ix = np.arange(NX)
+    np.testing.assert_array_equal(data["E"][0, 0], ix[:, None] * 100.0 + [0, 1, 2])
+    np.testing.assert_array_equal(data["B"][0, 0], ix[:, None] * 100.0 + [3, 4, 5])
+    np.testing.assert_allclose(data["xc"], 0.25 * (ix + 0.5))
+
+
+def test_fluid_without_kinetic_species(tmp_path):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
+    data = run.read_at("fluid", 2)
+
+    assert set(data) == {"ele", "ion", "xc", "yc", "zc"}
+    ix = np.arange(NX)
+    np.testing.assert_array_equal(data["ele"][0, 0], ix[:, None] * 100.0 + np.arange(5))
+    np.testing.assert_array_equal(
+        data["ion"][0, 0], ix[:, None] * 100.0 + np.arange(5, 10)
+    )
+    assert run.get_step("fluid").tolist() == [2]
+    assert run.get_time("fluid").tolist() == [1.0]
+
+
+def test_fluid_with_kinetic_species(tmp_path):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, NS)))
+    data = run.read_at("fluid", 2)
+
+    assert set(data) == {"ele", "ion", "kin", "xc", "yc", "zc"}
+    assert data["kin"].shape == (1, 1, NX, NS, 10)
+    np.testing.assert_allclose(
+        data["kin"][0, 0, 3, 1], 300.0 + 10.0 + np.arange(10) * 0.1
+    )
+
+
+def test_raw_reader_is_unchanged(tmp_path):
+    run = picnix.Run(str(make_run(tmp_path, 0)))
+
+    assert set(run.diag_handlers) == {"field", "fluid"}
+    assert set(run.read_at("field", 2)) == {"field_cell", "xc", "yc", "zc"}
+
+
+@pytest.mark.parametrize("prefix", ["field", "fluid"])
+def test_unknown_step_raises(tmp_path, prefix):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
+    with pytest.raises(Exception):
+        run.read_at(prefix, 99)

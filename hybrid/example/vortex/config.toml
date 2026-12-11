@@ -13,6 +13,10 @@
   name = 'field'
   interval = 64
 
+[[diagnostic]]
+  name = 'fluid'
+  interval = 64
+
 [application]
   basedir = 'data'
 

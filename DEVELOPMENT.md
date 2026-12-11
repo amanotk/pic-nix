@@ -68,7 +68,7 @@ cmake -S hybrid -B build-hybrid-standalone \
   -DCMAKE_CXX_COMPILER=mpicxx
 ```
 
-The Hybrid beam tests compare field output with `hybrid_compare_field`.
+The Hybrid tests compare the field and fluid output with `hybrid_compare_output`.
 Runs that differ only in decomposition, restart, or rebalancing must give
 bitwise-identical output, and 20-step runs must match the stored reference in
 `hybrid/unittest/reference/` to a relative tolerance of `1e-12`.
