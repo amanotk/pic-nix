@@ -1,9 +1,10 @@
 # Orszag-Tang vortex in the quasi-neutral two-fluid model (legacy fluid/vortex)
 #
-# The unit square has 100 x 100 cells. The legacy ion inertial length lp = 0.05 refers to the
-# density gamma^2 of the initial state, while the port's lp refers to unit density, so
-# lp = 0.05 * gamma here. The time step is the smallest one that the legacy code selected for
-# cfl = 0.5; t = 1 takes 3200 steps: run with `-t 1.0001` and outputs every 64 steps.
+# The unit square has 100 x 100 cells, so the grid spacing is 1 / Nx. The legacy ion inertial
+# length lp = 0.05 refers to the density gamma^2 of the initial state, while the port's lp refers
+# to unit density, so lp = 0.05 * gamma here. The time step is the smallest one that the legacy
+# code selected for cfl = 0.5; t = 1 takes 3200 steps: run with `-t 1.0001` and outputs every 64
+# steps.
 
 [[diagnostic]]
   name = 'history'
@@ -38,8 +39,7 @@
   cc = 1.0e+4
   gamma = 1.666666666666667
   delt = 3.125e-4
-  delh = 0.01
-  cfl = 0.5
+  cfl_max = 0.5
   ohm_max_iterations = 50
   ohm_tolerance = 1.0e-3
   mie = 100.0

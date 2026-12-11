@@ -43,8 +43,10 @@ The data are read with `picnix.hybrid.Run`.
 
 ## Parameters  
 
-The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`, `lp`) and the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl`, `ohm_max_iterations`, `ohm_tolerance`, `ohm_log`).  
+The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `mie`, `lp`) and the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl_max`, `ohm_max_iterations`, `ohm_tolerance`, `ohm_log`).  
 The grid must lie in the $x$–$y$ plane (`Nz = 1`), and one period of the vortex spans the domain in each direction.  
+The domain is the unit length along its longest direction, so the grid spacing is `delh = 1 / max(Nx, Ny)`; it is derived, and the configuration must not set it.  
+Use `Nx = Ny` for the standard unit square.  
 
 The port's `lp` is the ion inertial length at unit density, while the legacy `lp` refers to the density $\gamma^2$ of the initial state.  
 `config.toml` therefore sets `lp` to $0.05 \, \gamma$, which gives the legacy ion inertial length $0.05$.  

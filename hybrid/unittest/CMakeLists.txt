@@ -10,6 +10,10 @@ target_link_libraries(hybrid_obj_serial PRIVATE Catch2::Catch2 hybrid)
 add_library(hybrid_obj_parallel OBJECT test_parallel.cpp)
 target_link_libraries(hybrid_obj_parallel PRIVATE Catch2::Catch2 hybrid)
 
+add_executable(test_hybrid_cfgparser test_hybrid_cfgparser.cpp)
+target_link_libraries(test_hybrid_cfgparser PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_cfgparser COMMAND test_hybrid_cfgparser)
+
 add_executable(test_hybrid_chunk test_hybrid_chunk.cpp)
 target_link_libraries(test_hybrid_chunk PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_chunk COMMAND test_hybrid_chunk)

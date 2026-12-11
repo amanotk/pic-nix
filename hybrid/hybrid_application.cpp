@@ -1,5 +1,6 @@
 // -*- C++ -*-
 #include "hybrid_application.hpp"
+#include "hybrid_cfgparser.hpp"
 
 #include "hybrid_chunk.hpp"
 #include "hybrid_diag.hpp"
@@ -13,6 +14,7 @@
 #include <array>
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
@@ -32,9 +34,22 @@ int HybridApplicationInterface::get_num_species()
   return static_cast<HybridApplication*>(app_pointer)->get_num_species();
 }
 
+float64 HybridApplicationInterface::get_domain_length(const nix::json&)
+{
+  return 0;
+}
+
 int HybridApplication::get_num_species() const
 {
   return num_species_;
+}
+
+std::unique_ptr<nix::CfgParser> HybridApplication::create_cfgparser()
+{
+  auto interface = std::static_pointer_cast<HybridApplicationInterface>(get_interface());
+  return std::make_unique<HybridCfgParser>([interface](const nix::json& parameter) {
+    return interface != nullptr ? interface->get_domain_length(parameter) : 0.0;
+  });
 }
 
 HybridApplication::HybridApplication(int argc, char** argv, PtrInterface interface)
@@ -175,7 +190,7 @@ void HybridApplication::read_push_configuration()
   // Ohm's law solver and CFL limit
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
-  cfl_limit_                 = parameter.value("cfl", 1.0);
+  cfl_limit_                 = parameter.value("cfl_max", 1.0);
   ohm_log_                   = parameter.value("ohm_log", false);
   if (ohm_config_.max_iterations <= 0) {
     throw std::invalid_argument("Hybrid ohm_max_iterations must be positive");
@@ -183,8 +198,12 @@ void HybridApplication::read_push_configuration()
   if (!std::isfinite(ohm_config_.tolerance) || ohm_config_.tolerance <= 0) {
     throw std::invalid_argument("Hybrid ohm_tolerance must be positive and finite");
   }
+  if (parameter.contains("cfl")) {
+    throw std::invalid_argument("Hybrid `cfl` is renamed to `cfl_max` (the largest allowed "
+                                "Courant number)");
+  }
   if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
-    throw std::invalid_argument("Hybrid cfl must be positive and finite");
+    throw std::invalid_argument("Hybrid cfl_max must be positive and finite");
   }
   {
     const float64 lp = parameter.value("lp", 1.0);
@@ -380,7 +399,7 @@ void HybridApplication::check_courant_number(const PushParameters& param)
   MPI_Allreduce(MPI_IN_PLACE, &courant, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
   if (!(courant <= cfl_limit_)) {
     throw std::runtime_error(fmt::format("Hybrid time step {} violates the CFL condition at step "
-                                         "{}: Courant number {} exceeds cfl = {}",
+                                         "{}: Courant number {} exceeds cfl_max = {}",
                                          param.delt, curstep, courant, cfl_limit_));
   }
 }

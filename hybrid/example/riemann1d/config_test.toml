@@ -37,8 +37,7 @@
   cc = 1.0e+4
   gamma = 2.0
   delt = 9.765625e-4
-  delh = 1.5625e-2
-  cfl = 0.5
+  cfl_max = 0.5
   ohm_max_iterations = 1000
   ohm_tolerance = 1.0e-10
   mie = 100.0

@@ -173,6 +173,32 @@ public:
   {
     return std::make_unique<CircularChunk>(dims, has_dim, id);
   }
+
+  /// The wave has one wavelength across the domain in each direction, so the domain follows from
+  /// the wavenumber k0 = |k|: the longest direction (with Nmax cells) has the length
+  /// 2 pi / k0 * sqrt(sum (Nmax / Ni)^2) over the directions with more than one cell. Without k0,
+  /// the longest direction spans 2 pi.
+  float64 get_domain_length(const nix::json& parameter) override
+  {
+    if (!parameter.contains("k0")) {
+      return nix::math::pi2;
+    }
+    const float64 k0 = parameter["k0"].get<float64>();
+    if (!std::isfinite(k0) || k0 <= 0) {
+      throw std::invalid_argument("Hybrid circular k0 must be positive and finite");
+    }
+
+    const int dims[3] = {parameter.value("Nx", 1), parameter.value("Ny", 1),
+                         parameter.value("Nz", 1)};
+    const int nmax    = std::max({dims[0], dims[1], dims[2]});
+    float64   sum     = 0;
+    for (int n : dims) {
+      if (n > 1) {
+        sum += static_cast<float64>(nmax) * nmax / (static_cast<float64>(n) * n);
+      }
+    }
+    return nix::math::pi2 / k0 * std::sqrt(sum);
+  }
 };
 } // namespace
 

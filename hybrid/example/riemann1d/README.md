@@ -38,7 +38,7 @@ The data are read with `picnix.hybrid.Run`.
 
 ## Parameters  
 
-The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`), the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl`, `ohm_max_iterations`, `ohm_tolerance`, `ohm_log`), and the following:  
+The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `mie`), the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl_max`, `ohm_max_iterations`, `ohm_tolerance`, `ohm_log`), and the following:  
 
 | Key | Default | Description |
 |---|---|---|
@@ -51,6 +51,7 @@ The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `C
 | `bt_l`, `bt_r` | | Transverse magnetic field $B_y$. |
 
 The grid must be one-dimensional (`Ny = Nz = 1`).  
+The domain is the unit length, so the grid spacing is `delh = 1 / Nx`; it is derived, and the configuration must not set it.  
 
 The time step is fixed.  
 The legacy code chose it adaptively from `cfl`, in powers of two below the output interval; with its original settings it used twice the port's value for the first steps and then the port's value.  

@@ -26,28 +26,29 @@ $\omega$ is the positive root of the R-mode dispersion relation, with the wavenu
 (k^2 + M + 1) \, \omega^2 - k^2 (M - 1) \, \omega - k^2 M = 0 .
 ```
 
-The wave spans the $2\pi \times \pi$ domain of `config.toml` (`Nx = 64`, `Ny = 32` with `delh` $= \pi / 32$) once in each direction, so $`\boldsymbol{k} = (1, 2, 0)`$ and $k = \sqrt{5}$.  
-Changing `delh`, `Nx` or `Ny` changes the wavelength, and changing `mie` changes the frequency; either way `delt` and `-t` must be recomputed by hand:  
+The wave spans the domain once in each direction, so the wavenumber `k0` $= |\boldsymbol{k}|$ sets the domain size, and `Nx`, `Ny` set the resolution and the direction of $`\boldsymbol{k}`$.  
+`config.toml` sets `k0` $= \sqrt{5}$ with `Nx = 64` and `Ny = 32`, which gives the $2\pi \times \pi$ domain and $`\boldsymbol{k} = (1, 2, 0)`$.  
+Changing `k0` or the ratio of `Nx` to `Ny` changes the wavelength, and changing `mie` changes the frequency; either way `delt` and `-t` must be recomputed by hand:  
 
-1. Set `delt` to $T / N$ for an integer $N$ that keeps the Courant number below `cfl`. The run stops at the first step if it does not.  
+1. Set `delt` to $T / N$ for an integer $N$ that keeps the Courant number below `cfl_max`. The run stops at the first step if it does not.  
 2. Choose the output `interval` as a divisor of $N$, so that every period ends on an output.  
 3. Pass a run length between $5 T$ and $5 T$ + `delt` with `-t` for five periods. The diagnostics are written before each step while the time is below `-t`, so the last output is at step $5 N$ (the run then takes one more step, which is not written).  
 
 The run length cannot be set in the configuration file.  
 Without `-t`, the run continues until the wall-clock limit `-e` (one hour by default).  
 
-The table lists tested sets with `Nx = 64`, `Ny = 32`, `cfl = 0.5` and 10 outputs per period; with the listed `-t`, the last output of each is at step $5 N$, after five periods.  
+The table lists tested sets with `Nx = 64`, `Ny = 32`, `cfl_max = 0.5` and 10 outputs per period; with the listed `-t`, the last output of each is at step $5 N$, after five periods.  
 The first row is `config.toml`.  
 The error is the relative $L_2$ error of the transverse magnetic field against the analytic wave after five periods, as shown by the quicklook script.  
 
-| `delh` | `mie` | $k$ | $\omega$ | $T$ | $N$ | `delt` | `interval` | `-t` | Courant number | Error |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 0.09817477042468103 ($\pi / 32$) | 25 | 2.2361 | 4.7245 | 1.3299 | 40 | 0.03324820682908495 | 4 | 6.65 | 0.28 | 3.0% |
-| 0.09817477042468103 ($\pi / 32$) | 100 | 2.2361 | 5.5238 | 1.1375 | 80 | 0.014218553168619596 | 8 | 5.69 | 0.40 | 6.1% |
-| 0.19634954084936207 ($\pi / 16$) | 25 | 1.1180 | 1.7545 | 3.5811 | 80 | 0.04476395523758936 | 8 | 17.91 | 0.32 | 3.7% |
-| 0.04908738521234052 ($\pi / 64$) | 25 | 4.4721 | 11.3892 | 0.5517 | 40 | 0.013792028848962402 | 4 | 2.76 | 0.25 | 3.0% |
+| `k0` | `mie` | $\omega$ | $T$ | $N$ | `delt` | `interval` | `-t` | Courant number | Error |
+|---|---|---|---|---|---|---|---|---|---|
+| 2.23606797749979 ($\sqrt{5}$) | 25 | 4.7245 | 1.3299 | 40 | 0.03324820682908495 | 4 | 6.65 | 0.28 | 3.0% |
+| 2.23606797749979 ($\sqrt{5}$) | 100 | 5.5238 | 1.1375 | 80 | 0.014218553168619596 | 8 | 5.69 | 0.40 | 6.1% |
+| 1.118033988749895 ($\sqrt{5} / 2$) | 25 | 1.7545 | 3.5811 | 80 | 0.04476395523758936 | 8 | 17.91 | 0.32 | 3.7% |
+| 4.47213595499958 ($2 \sqrt{5}$) | 25 | 11.3892 | 0.5517 | 40 | 0.013792028848962402 | 4 | 2.76 | 0.25 | 3.0% |
 
-With $N = 40$, the second and third sets exceed `cfl = 0.5` (Courant numbers 0.81 and 0.64), so they use $N = 80$.  
+With $N = 40$, the second and third sets exceed `cfl_max = 0.5` (Courant numbers 0.81 and 0.64), so they use $N = 80$.  
 
 ## Quicklook  
 
@@ -73,12 +74,13 @@ The data are read with `picnix.hybrid.Run`.
 
 ## Parameters  
 
-The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`, and the ion inertial length `lp`, default `1.0`) and the following:  
+The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `mie`, and the ion inertial length `lp`, default `1.0`) and the following; the grid spacing `delh` is derived from `k0` and must not be set:  
 
 | Key | Default | Description |
 |---|---|---|
+| `k0` | see the description | Magnitude of the wave vector, in units of the ion inertial length. The wave spans the domain once in each direction, which fixes the domain size and the grid spacing `delh`. Without `k0`, the longest direction spans $2\pi$. |
 | `integrator` | `pcc2` if `Ns > 0`, else `rk3` | Time integrator. `pcc2` requires kinetic species, `rk3` requires none. |
-| `cfl` | `1.0` | Largest allowed Courant number $`\Delta t \, v_{max} / \min(\Delta x, \Delta y, \Delta z)`$. The run stops if a step exceeds it. |
+| `cfl_max` | `1.0` | Largest allowed Courant number $`\Delta t \, v_{max} / \min(\Delta x, \Delta y, \Delta z)`$. The run stops if a step exceeds it. |
 | `ohm_max_iterations` | `100` | Iteration limit of the SSOR2 Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the SSOR2 solver stops. |
 | `ohm_log` | `false` | Write the SSOR2 residual history of every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
@@ -86,7 +88,7 @@ The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `C
 | `beta` | | Total plasma beta, shared equally by ions and electrons. |
 
 The time step is fixed.  
-The legacy code chose it adaptively by powers of two from `cfl`; `config.toml` sets the value it selected, together with the legacy `cfl = 0.5` and the legacy Ohm solver settings (50 iterations, tolerance `1e-3`).  
+The legacy code chose it adaptively by powers of two from `cfl`; `config.toml` sets the value it selected, together with `cfl_max = 0.5` (the legacy `cfl`) and the legacy Ohm solver settings (50 iterations, tolerance `1e-3`).  
 
 ## Comparison with the legacy code  
 

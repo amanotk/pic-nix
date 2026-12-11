@@ -27,6 +27,11 @@ public:
   PtrChunk create_chunk(Dims3D dims, Bool3D has_dim, int id) override;
 
   virtual int get_num_species();
+
+  /// length of a fixed domain along its longest direction, from the configuration parameters;
+  /// a positive value makes the grid spacing delh = length / max(Nx, Ny, Nz), which the
+  /// configuration must then not set. Zero (the default) reads delh from the configuration.
+  virtual float64 get_domain_length(const nix::json& parameter);
 };
 
 class HybridApplication : public nix::Application
@@ -70,6 +75,8 @@ protected:
   StageProfile        profile_; ///< wall-clock time of the push stages
 
   void initialize(int argc, char** argv) override;
+
+  std::unique_ptr<nix::CfgParser> create_cfgparser() override;
 
   void initialize_diagnostic() override;
 

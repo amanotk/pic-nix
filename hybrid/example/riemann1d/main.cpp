@@ -126,6 +126,12 @@ public:
   {
     return std::make_unique<RiemannChunk>(dims, has_dim, id);
   }
+
+  /// the shock tube spans the unit length along x
+  float64 get_domain_length(const nix::json&) override
+  {
+    return 1.0;
+  }
 };
 
 class RiemannApplication : public hybrid::HybridApplication
