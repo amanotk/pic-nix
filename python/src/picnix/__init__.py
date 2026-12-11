@@ -34,6 +34,7 @@ __all__ = [
     "Run",
     "Tracer",
     "Histogram2D",
+    "get_vector_potential2d",
     "get_wk_spectrum",
     "plot_wk_spectrum",
     "sort_and_split_particle_id",

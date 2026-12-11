@@ -26,6 +26,21 @@ The run takes 3200 steps to $t = 1$.
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 64 steps ($\Delta t_{out} = 0.02$).  
 `config_test.toml` is a coarse version used by the CTest suite.  
 
+## Quicklook  
+
+```sh
+python quicklook.py -t 0.5 data/profile.msgpack
+```
+
+For the output nearest to the given time (default $t = 0.5$), the script writes `vortex-snapshot-<step>.png` with three maps in the $x$–$y$ plane:  
+
+- the mass density $`\rho = \rho_i + \rho_e`$;  
+- the total temperature $`T = (p_i + p_e) / n`$, with the number density $`n = \rho_i / m_i`$ and $`m_i = 1`$;  
+- $`B_z`$, with the in-plane magnetic field lines (contours of the vector potential $`A_z`$, computed for the periodic domain by `picnix.field.get_vector_potential2d`) as black lines.  
+
+`-p` changes the file name prefix.  
+The data are read with `picnix.hybrid.Run`.  
+
 ## Parameters  
 
 The `[parameter]` table takes the common Hybrid keys (`Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `Ns`, `cc`, `gamma`, `delt`, `delh`, `mie`, `lp`) and the RK3 keys described in `hybrid/example/circular/README.md` (`integrator`, `cfl`, `ohm_max_iterations`, `ohm_tolerance`, `ohm_log`).  
