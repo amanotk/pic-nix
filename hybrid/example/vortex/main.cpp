@@ -131,6 +131,12 @@ public:
   {
     return std::make_unique<VortexChunk>(dims, has_dim, id);
   }
+
+  /// the vortex spans the unit square
+  float64 get_domain_length(const nix::json&) override
+  {
+    return 1.0;
+  }
 };
 } // namespace
 

@@ -1,9 +1,10 @@
-# Circularly polarized wave in the quasi-neutral two-fluid model (legacy fluid/circular)
+# Circularly polarized wave in the quasi-neutral two-fluid model
 #
-# The wave vector is (1, 2, 0) on a 2*pi x pi domain; its R-mode frequency for mie = 25 is
-# w0 = 4.724454268675902, so the wave period is 2*pi/w0 = 1.329928273163398. The time step is
-# 1/200 of five periods, which the legacy code selected for cfl = 0.5. Five periods take
-# 200 steps: run with `-t 6.65` and outputs every 4 steps.
+# The wave has one wavelength across the domain in each direction, so k0 = |k| sets the domain:
+# k0 = sqrt(5) with 64 x 32 cells gives the 2*pi x pi domain, the grid spacing 2*pi / Nx and the
+# wave vector (1, 2, 0). Its R-mode frequency for mie = 25 is w0 = 4.724454268675902, so the wave
+# period is 2*pi/w0 = 1.329928273163398. The time step is 1/40 of the period (Courant number
+# 0.28). Five periods take 200 steps: run with `-t 6.65` and outputs every 4 steps.
 
 [[diagnostic]]
   name = 'history'
@@ -38,10 +39,10 @@
   cc = 1.0e+4
   gamma = 1.666666666666667
   delt = 0.03324820682908495
-  delh = 0.09817477042468103
-  cfl = 0.5
+  cfl_max = 0.5
   ohm_max_iterations = 50
   ohm_tolerance = 1.0e-3
   mie = 25.0
+  k0 = 2.23606797749979
   bp = 0.1
   beta = 0.1

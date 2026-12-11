@@ -35,6 +35,10 @@ The legacy fluid drivers never initialize the electron entropy, so their electro
 Patch the driver before building it, as described for each example below.  
 Run both codes with one MPI rank; the port gives the same result with any chunk decomposition only to within the Ohm solver tolerance, so use a single chunk for the tightest comparison.  
 
+The example configurations use the legacy settings: the legacy Ohm solver limits (50 iterations, tolerance `1e-3`), `cfl_max = 0.5` for the legacy `cfl = 0.5`, and a fixed time step that the legacy adaptive choice selects.  
+The legacy code starts from the output interval `tmax / Nt` and halves the step until the Courant condition holds, and it never enlarges the step again.  
+For circular it selects the port's time step from the start; for riemann1d and vortex it starts with larger steps, which the comparisons below remove.  
+
 Along a dimension without extent the port drops the Laplacian term of the Ohm solver, which vanishes for the converged solution, while the legacy code keeps it.  
 The SSOR2 iteration therefore converges at a different rate in the two codes, and with the legacy tolerance (`1e-3`) the solutions differ at that level.  
 For the two-dimensional examples, run both codes with a tight Ohm tolerance as described below.  
@@ -92,6 +96,9 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 The maximum relative difference stays below $10^{-8}$ up to $t = 0.5$ (3200 steps), with 1 or 4 chunks.  
 
 #### Orszag–Tang Vortex  
+
+The legacy `lp` (0.05) is the ion inertial length at the initial density $\gamma^2$, while the port's `lp` refers to unit density, so the port's `config.toml` sets `lp` $= 0.05 \, \gamma$.  
+The legacy code also halves its time step from twice and four times the port's value before $t \approx 0.24$.  
 
 Patch `fluid/vortex.cpp` as follows:  
 
