@@ -115,7 +115,7 @@ public:
 
           const auto ve = rotate({0.0, -ve1 * cosp, +ve1 * sinp});
           const auto vi = rotate({0.0, -vi1 * cosp, +vi1 * sinp});
-          const auto ee = rotate({0.0, -e1 * sinp, +e1 * cosp});
+          const auto ee = rotate({0.0, -e1 * sinp, -e1 * cosp});
           const auto bb = rotate({b0, +b1 * cosp, -b1 * sinp});
 
           fluid(iz, iy, ix, fc::electron_density)    = roe;
