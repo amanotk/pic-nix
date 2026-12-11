@@ -1,6 +1,6 @@
 {
   "meta": {
-    "diagnostic": "field",
+    "diagnostic": "fluid",
     "endian": 1,
     "rawfile": "00000020.data",
     "layout": 1,
@@ -12,24 +12,10 @@
     ]
   },
   "dataset": {
-    "field_cell": {
-      "datatype": "f8",
-      "description": "cell-centered electromagnetic field",
-      "offset": 0,
-      "size": 3072,
-      "ndim": 5,
-      "shape": [
-        4,
-        1,
-        1,
-        16,
-        6
-      ]
-    },
     "fluid": {
       "datatype": "f8",
-      "description": "ion/electron fluid variables",
-      "offset": 3072,
+      "description": "electron and ion fluids",
+      "offset": 0,
       "size": 5120,
       "ndim": 5,
       "shape": [

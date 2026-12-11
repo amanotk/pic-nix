@@ -1,7 +1,7 @@
 # Hybrid regression reference
 
-This directory holds the field diagnostic output that the `test_hybrid_*_regression_*` tests compare against.  
-Each subdirectory is step 20 of a run (`<step>.json` plus its raw `<step>.data`):
+This directory holds the output that the `test_hybrid_*_regression_*` tests compare against.  
+Each subdirectory is step 20 of a run: the `field` and `fluid` diagnostics, each as `<diag>/<step>.json` plus its raw `<diag>/<step>.data`:
 
 | Directory | Configuration |
 |---|---|
@@ -12,7 +12,7 @@ Each subdirectory is step 20 of a run (`<step>.json` plus its raw `<step>.data`)
 | `riemann1d/` | `hybrid/example/riemann1d/config_test.toml` |
 | `vortex/` | `hybrid/example/vortex/config_test.toml` |
 
-The tests compare every dataset with `hybrid_compare_field`.  
+The tests compare every dataset of both diagnostics with `hybrid_compare_output`.  
 Each element must satisfy $`|a - b| \le r_{tol} \max |a|`$, where the maximum runs over the dataset and $`r_{tol}`$ is `HYBRID_REFERENCE_RTOL` (`1.0e-12`) in `hybrid/unittest/CMakeLists.txt`.  
 The tolerance only absorbs round-off from different compilers and flags (e.g. FMA with `-march=native` gives about `1e-15`).  
 Any change to the numerical scheme should show up as a failure.
@@ -38,13 +38,16 @@ From a build directory configured with `-DPICNIX_BUILD_HYBRID=ON`:
 ```sh
 mkdir -p run && cd run
 mpiexec -n 1 <build>/hybrid/example/beam/main.out -c <src>/hybrid/example/beam/config.toml -t 0.205
-command cp -f data/field/00000020.json data/field/00000020.data <src>/hybrid/unittest/reference/beam/
+for diag in field fluid; do
+  mkdir -p <src>/hybrid/unittest/reference/beam/$diag
+  command cp -f data/$diag/00000020.json data/$diag/00000020.data <src>/hybrid/unittest/reference/beam/$diag/
+done
 ```
 
 Repeat with `config_np4.toml` for `beam_np4/`.  
 Diagnostics run before each push, so `-t 0.205` writes steps 0 to 20.
 
-For `circular/`, run `<build>/hybrid/example/circular/main.out -c <src>/hybrid/example/circular/config_test.toml -t 0.68` and copy the same two files.  
+For `circular/`, run `<build>/hybrid/example/circular/main.out -c <src>/hybrid/example/circular/config_test.toml -t 0.68` and copy the same files.  
 For `riemann1d/`, do the same with `<build>/hybrid/example/riemann1d/main.out -c <src>/hybrid/example/riemann1d/config_test.toml -t 0.0196`.  
 For `vortex/`, do the same with `<build>/hybrid/example/vortex/main.out -c <src>/hybrid/example/vortex/config_test.toml -t 0.0501`.  
 For `anisotropy/`, do the same with `<build>/hybrid/example/anisotropy/main.out -c <src>/hybrid/example/anisotropy/config_test.toml -t 0.1001`.  

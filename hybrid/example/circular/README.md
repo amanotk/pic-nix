@@ -14,7 +14,7 @@ mpiexec -n 4 ./main.out -c config.toml -t 6.65
 ```
 
 Five wave periods take 200 steps.  
-The field diagnostic writes `data/field/<step>.json` every 4 steps.  
+The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 4 steps.  
 `config_test.toml` is a coarse version used by the CTest suite.  
 
 ## Parameters  

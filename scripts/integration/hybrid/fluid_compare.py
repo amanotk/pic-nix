@@ -2,8 +2,8 @@
 """Compare a Hybrid quasi-neutral two-fluid example with a legacy Hybrid3D `fluid/*` run.
 
 The legacy run writes every output to one HDF5 file (e.g. `circular.h5` or `riemann1d.h5`)
-with the datasets `eb[t, z, y, x, 6]` and `up[t, z, y, x, 10]`. The port writes
-`field/<step>.json` and its raw data file under its basedir. Legacy output
+with the datasets `eb[t, z, y, x, 6]` and `up[t, z, y, x, 10]`. The port's `field` and
+`fluid` diagnostics are read with `picnix.hybrid.Run` from its basedir. Legacy output
 `k * legacy_stride` corresponds to step `k * stride` of the port.
 
 Usage:
@@ -19,54 +19,13 @@ electric field). The script exits with status 1 if any difference exceeds `--rto
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
 import h5py
-import msgpack
 import numpy as np
 
-
-def load_chunkmap(basedir: Path) -> dict:
-    with open(basedir / "profile.msgpack", "rb") as fp:
-        content = fp.read()
-    unpacker = msgpack.Unpacker(None, max_buffer_size=len(content))
-    unpacker.feed(content)
-    return next(iter(unpacker))["chunkmap"]
-
-
-def assemble(array: np.ndarray, chunkmap: dict) -> np.ndarray:
-    """Stitch chunked data `array[chunk, z, y, x, ...]` into a global array."""
-    chunkid = np.array(chunkmap["chunkid"])
-    coord = np.array(chunkmap["coord"])
-    csh = array.shape[1:4]
-    gsh = tuple(csh[i] * chunkid.shape[i] for i in range(3)) + array.shape[4:]
-    result = np.zeros(gsh, array.dtype)
-    for ii in range(array.shape[0]):
-        cx, cy, cz = coord[ii]
-        result[
-            cz * csh[0] : (cz + 1) * csh[0],
-            cy * csh[1] : (cy + 1) * csh[1],
-            cx * csh[2] : (cx + 1) * csh[2],
-            ...,
-        ] = array[ii]
-    return result
-
-
-def load_port(basedir: Path, step: int, chunkmap: dict) -> dict:
-    fn_json = basedir / "field" / f"{step:08d}.json"
-    root = json.loads(fn_json.read_text())
-    rawfile = fn_json.parent / root["meta"]["rawfile"]
-    result = {"time": root["meta"]["time"]}
-    with open(rawfile, "rb") as fp:
-        for name in ("field_cell", "fluid"):
-            entry = root["dataset"][name]
-            fp.seek(entry["offset"])
-            count = int(np.prod(entry["shape"]))
-            array = np.fromfile(fp, "<f8", count).reshape(entry["shape"])
-            result[name] = assemble(array, chunkmap)
-    return result
+import picnix
 
 
 def main() -> int:
@@ -82,15 +41,17 @@ def main() -> int:
     parser.add_argument("--rtol", type=float, default=1.0e-6, help="relative tolerance")
     args = parser.parse_args()
 
-    chunkmap = load_chunkmap(args.port)
+    run = picnix.hybrid.Run(str(args.port / "profile.msgpack"))
+    steps = set(run.get_step("field").tolist()) & set(run.get_step("fluid").tolist())
     status = True
-    # legacy dataset, port dataset, components, and the factor from Gaussian to the port's units
+    # legacy dataset and components, port diagnostic and key, and the factor from Gaussian to
+    # the port's units
     field_scale = 1 / np.sqrt(4 * np.pi)
     groups = {
-        "E": ("eb", "field_cell", slice(0, 3), field_scale),
-        "B": ("eb", "field_cell", slice(3, 6), field_scale),
-        "electron": ("up", "fluid", slice(0, 5), 1.0),
-        "ion": ("up", "fluid", slice(5, 10), 1.0),
+        "E": ("eb", slice(0, 3), "field", "E", field_scale),
+        "B": ("eb", slice(3, 6), "field", "B", field_scale),
+        "electron": ("up", slice(0, 5), "fluid", "ele", 1.0),
+        "ion": ("up", slice(5, 10), "fluid", "ion", 1.0),
     }
 
     with h5py.File(args.legacy, "r") as legacy:
@@ -101,20 +62,19 @@ def main() -> int:
         )
         for count, index in enumerate(range(0, num_output, args.legacy_stride)):
             step = count * args.stride
-            if not (args.port / "field" / f"{step:08d}.json").exists():
+            if step not in steps:
                 break
-            port = load_port(args.port, step, chunkmap)
-            if not np.isclose(
-                port["time"], legacy["time"][index], rtol=1.0e-12, atol=0
-            ):
+            port = {diag: run.read_at(diag, step) for diag in ("field", "fluid")}
+            time = run.get_time_at("field", step)
+            if not np.isclose(time, legacy["time"][index], rtol=1.0e-12, atol=0):
                 print(
-                    f"time differs at index {index}: {port['time']} vs {legacy['time'][index]}"
+                    f"time differs at index {index}: {time} vs {legacy['time'][index]}"
                 )
                 return 2
             errors = []
-            for legacy_name, port_name, components, factor in groups.values():
+            for legacy_name, components, diag, key, factor in groups.values():
                 expected = legacy[legacy_name][index][..., components] * factor
-                actual = port[port_name][..., components]
+                actual = port[diag][key]
                 if expected.shape != actual.shape:
                     print(f"shape differs: {actual.shape} vs {expected.shape}")
                     return 2
@@ -123,7 +83,7 @@ def main() -> int:
                 errors.append(error / scale if scale > 0 else error)
             status = status and all(error <= args.rtol for error in errors)
             print(
-                f"{index:5d} {step:5d} {port['time']:12.6e} "
+                f"{index:5d} {step:5d} {time:12.6e} "
                 + " ".join(f"{error:10.3e}" for error in errors)
             )
 

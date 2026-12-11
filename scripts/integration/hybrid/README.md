@@ -21,7 +21,7 @@ The Ohm solver is the SSOR2 iteration of the legacy code; an optional PETSc back
 
 ## Comparison With Legacy Runs  
 
-The scripts need NumPy, h5py and msgpack, and a build of the legacy Hybrid3D code.  
+The scripts need NumPy, h5py and the `picnix` package (`python/`), which reads the port's output, and a build of the legacy Hybrid3D code.  
 The legacy code uses Gaussian units, and the port rationalized Lorentz–Heaviside units, as in PIC: the electric and magnetic fields of the port are smaller by $`\sqrt{4 \pi}`$, while densities, velocities and pressures are the same.  
 The scripts convert the legacy fields accordingly.  
 

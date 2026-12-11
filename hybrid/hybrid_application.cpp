@@ -5,6 +5,7 @@
 #include "hybrid_diag.hpp"
 
 #include "diag/field.hpp"
+#include "diag/fluid.hpp"
 #include "diag/history.hpp"
 #include "diag/hybrid_diag.hpp"
 
@@ -96,6 +97,7 @@ void HybridApplication::initialize_diagnostic()
   auto interface = std::static_pointer_cast<HybridApplicationInterface>(get_interface());
   diagvec.push_back(std::make_unique<HistoryDiag>(interface));
   diagvec.push_back(std::make_unique<FieldDiag>(interface));
+  diagvec.push_back(std::make_unique<FluidDiag>(interface));
 }
 
 void HybridApplication::exchange_halo(std::initializer_list<HaloTarget> targets)
