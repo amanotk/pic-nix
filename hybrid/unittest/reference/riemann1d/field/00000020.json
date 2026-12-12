@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "diagnostic": "field",
+    "endian": 1,
+    "rawfile": "00000020.data",
+    "layout": 1,
+    "time": 0.01953125,
+    "step": 20,
+    "chunk_id_range": [
+      0,
+      3
+    ]
+  },
+  "dataset": {
+    "field_cell": {
+      "datatype": "f8",
+      "description": "cell-centered electromagnetic field",
+      "offset": 0,
+      "size": 3072,
+      "ndim": 5,
+      "shape": [
+        4,
+        1,
+        1,
+        16,
+        6
+      ]
+    }
+  }
+}

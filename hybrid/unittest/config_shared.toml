@@ -1,0 +1,41 @@
+[[diagnostic]]
+  name = 'history'
+  interval = 1
+
+[[diagnostic]]
+  name = 'field'
+  interval = 1
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 1
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 1
+
+  [application.rebalance]
+    interval = 100
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  Nx = 8
+  Ny = 2
+  Nz = 2
+  Cx = 1
+  Cy = 1
+  Cz = 1
+  Ns = 2
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.01
+  delh = 0.25
+  Npc = 4
+  Mpc = 16
+  mie = 100.0
+  betae = 1.0
+  vt = 0.70710678118654757

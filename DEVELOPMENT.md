@@ -48,6 +48,34 @@ To build with PETSc explicitly enabled, add
 Configuration for Intel oneAPI compilers is also available via
 `cmake/linux-intel.cmake`.
 
+To build the Hybrid module without PIC or elliptic, configure with:
+
+```sh
+cmake -S . -B build-hybrid \
+  -DBUILD_TESTING=ON \
+  -DPICNIX_BUILD_PIC=OFF \
+  -DPICNIX_BUILD_HYBRID=ON \
+  -DPICNIX_BUILD_ELLIPTIC=OFF \
+  -DPICNIX_ENABLE_PETSC=OFF \
+  -DCMAKE_CXX_COMPILER=mpicxx
+```
+
+The Hybrid module also supports a standalone build:
+
+```sh
+cmake -S hybrid -B build-hybrid-standalone \
+  -DBUILD_TESTING=ON \
+  -DCMAKE_CXX_COMPILER=mpicxx
+```
+
+The Hybrid tests compare the field and fluid output with `hybrid_compare_output`.
+Runs that differ only in decomposition, restart, or rebalancing must give
+bitwise-identical output, and 20-step runs must match the stored reference in
+`hybrid/unittest/reference/` to a relative tolerance of `1e-12`.
+Set `HYBRID_COMPARE_EXACT=1` to require bitwise agreement with the reference,
+e.g. when checking a behavior-preserving refactor; see
+`hybrid/unittest/reference/README.md` for how to regenerate the reference.
+
 ### Build
 
 After configuration, build with:

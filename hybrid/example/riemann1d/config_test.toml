@@ -1,0 +1,57 @@
+# Small Riemann problem for the CTest suite (see config.toml)
+#
+# The grid is 64 cells instead of 400 and the time step grows by the same factor 6.25. Twenty
+# steps resolve the first few cells of the wave fan. The tight Ohm tolerance makes the result
+# insensitive to round-off in the iteration count and to the chunk decomposition.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[parameter]
+  Nx = 64
+  Ny = 1
+  Nz = 1
+  Cx = 4
+  Cy = 1
+  Cz = 1
+  Ns = 0
+  integrator = 'rk3'
+  cc = 1.0e+4
+  gamma = 2.0
+  delt = 9.765625e-4
+  cfl_max = 0.5
+  ohm_max_iterations = 1000
+  ohm_tolerance = 1.0e-10
+  mie = 100.0
+  lp = 1.0e-4
+  bn = 0.75
+  # left state
+  n_l = 1.0
+  un_l = 0.0
+  ut_l = 0.0
+  p_l = 1.0
+  bt_l = 1.0
+  # right state
+  n_r = 0.125
+  un_r = 0.0
+  ut_r = 0.0
+  p_r = 0.1
+  bt_r = -1.0

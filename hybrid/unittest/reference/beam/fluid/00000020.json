@@ -1,0 +1,45 @@
+{
+  "meta": {
+    "diagnostic": "fluid",
+    "endian": 1,
+    "rawfile": "00000020.data",
+    "layout": 1,
+    "time": 0.20000000000000004,
+    "step": 20,
+    "chunk_id_range": [
+      0,
+      1
+    ]
+  },
+  "dataset": {
+    "fluid": {
+      "datatype": "f8",
+      "description": "electron and ion fluids",
+      "offset": 0,
+      "size": 2560,
+      "ndim": 5,
+      "shape": [
+        2,
+        2,
+        2,
+        4,
+        10
+      ]
+    },
+    "moment": {
+      "datatype": "f8",
+      "description": "kinetic moments",
+      "offset": 2560,
+      "size": 5120,
+      "ndim": 6,
+      "shape": [
+        2,
+        2,
+        2,
+        4,
+        2,
+        10
+      ]
+    }
+  }
+}
