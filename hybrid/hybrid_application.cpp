@@ -165,6 +165,11 @@ void HybridApplication::setup_chunks()
   read_push_configuration();
   set_chunk_communicators();
   restore_accepted_halos();
+  // moments of the initial particles, so that the initial output includes them; the push
+  // deposits them again before use, and a restart keeps the loaded moments
+  if (argparser->get_load() == "") {
+    update_kinetic_moments();
+  }
 }
 
 void HybridApplication::read_push_configuration()
