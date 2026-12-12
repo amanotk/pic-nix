@@ -114,22 +114,22 @@ foreach(target IN ITEMS test_hybrid_boundary test_hybrid_particle_transfer test_
   add_hybrid_mpi_test(${target}_np8 ${target} 8)
 endforeach()
 
-if(TARGET hybrid_beam)
-  set(shared_state_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_shared_state)
-  file(MAKE_DIRECTORY ${shared_state_dir})
-  add_test(
-    NAME test_hybrid_shared_state_run
-    COMMAND
-      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_shared_state>
-      -c ${CMAKE_CURRENT_LIST_DIR}/config_shared.toml -t 0.01
-  )
-  set_tests_properties(test_hybrid_shared_state_run PROPERTIES
-    LABELS MPI
-    PROCESSORS 1
-    TIMEOUT 120
-    WORKING_DIRECTORY ${shared_state_dir}
-  )
+set(shared_state_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_shared_state)
+file(MAKE_DIRECTORY ${shared_state_dir})
+add_test(
+  NAME test_hybrid_shared_state_run
+  COMMAND
+    ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_shared_state>
+    -c ${CMAKE_CURRENT_LIST_DIR}/config_shared.toml -t 0.01
+)
+set_tests_properties(test_hybrid_shared_state_run PROPERTIES
+  LABELS MPI
+  PROCESSORS 1
+  TIMEOUT 120
+  WORKING_DIRECTORY ${shared_state_dir}
+)
 
+if(TARGET hybrid_beam)
   function(add_hybrid_zero_step_test name nproc)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
@@ -137,7 +137,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config.toml -t 0
+        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml -t 0
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -159,7 +159,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config.toml -t 0.01
+        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml -t 0.01
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -181,7 +181,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config.toml -t ${tmax}
+        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml -t ${tmax}
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -250,9 +250,9 @@ if(TARGET hybrid_beam)
     )
   endfunction()
 
-  add_hybrid_restart_test(test_hybrid_beam_restart_np1 1 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config.toml)
-  add_hybrid_restart_test(test_hybrid_beam_restart_np2 2 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config.toml)
-  add_hybrid_restart_test(test_hybrid_beam_restart_np4 4 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_np4.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np1 1 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np2 2 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np4 4 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test_np4.toml)
 
   # --- Rebalance path test (interval=1, exercises communicator rebinding) ---
   function(add_hybrid_rebalance_test name nproc)
@@ -363,7 +363,7 @@ if(TARGET hybrid_beam)
   # --- np4 variants (Cx=2,Cy=2,Cz=1) ---
   function(add_hybrid_np4_test name nproc tmax)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
-    set(config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_np4.toml)
+    set(config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test_np4.toml)
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
@@ -450,8 +450,8 @@ if(TARGET hybrid_beam)
       20 ${name}_run ${HYBRID_REFERENCE_RTOL})
   endfunction()
 
-  set(beam_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config.toml)
-  set(beam_np4_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_np4.toml)
+  set(beam_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml)
+  set(beam_np4_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test_np4.toml)
   add_hybrid_regression_test(test_hybrid_beam_regression_np1 1 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_regression_np2 2 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)

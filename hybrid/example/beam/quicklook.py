@@ -1,191 +1,271 @@
-#!/usr/bin/env python3
-"""Analysis plots for the hybrid beam simulation.
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
 
-Reads the field and fluid diagnostics with picnix.hybrid.Run.
+import pathlib
 
-Produces:
-  (1) Snapshot plots: By(x), Vy ions, Vy beam at ~12 evenly-spaced times
-  (2) Fourier mode plot: |FFT(By + i*Bz)| for modes 4,5,6 vs time (log scale)
-
-Usage:
-  python quicklook.py [--basedir data] [--outdir plots] [--select N]
-"""
-
-import argparse
-import sys
-from pathlib import Path
-
-import matplotlib
+import matplotlib as mpl
 import numpy as np
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+mpl.use("Agg") if __name__ == "__main__" else None
+from matplotlib import pyplot as plt  # noqa: E402
+
+# global configuration
+plt.rcParams.update({"font.size": 12})
 
 import picnix  # noqa: E402
 
+# result of linear analysis
+LINEAR_THEORY_NPZ = pathlib.Path(__file__).with_name("beam-linear-theory.npz")
 
-def read_profiles(run, step):
-    """By, Bz, and the y velocity of the core and beam ions along x (at y = z = 0)."""
-    B = run.read_at("field", step)["B"][0, 0]
-    kin = run.read_at("fluid", step)["kin"][0, 0]
-    Vy_ions = kin[:, 0, 2] / (kin[:, 0, 0] + 1e-30)
-    Vy_beam = kin[:, 1, 2] / (kin[:, 1, 0] + 1e-30)
-    return B[:, 1], B[:, 2], Vy_ions, Vy_beam
+# ambient magnetic field
+B0 = 1.0
 
 
-def make_snapshot_plots(run, outdir: Path, n_select: int, steps_all: list[int]):
-    """Generate snapshot plots at evenly-spaced steps."""
-    outdir.mkdir(parents=True, exist_ok=True)
+class Run(picnix.hybrid.Run):
+    def __init__(self, profile):
+        super().__init__(profile)
 
-    idx = np.linspace(0, len(steps_all) - 1, min(n_select, len(steps_all)), dtype=int)
-    select = [steps_all[i] for i in idx]
+        # read and store all data
+        Nstep = len(self.get_step("field"))
+        Ns = self.Ns
+        Nx = self.Nx
+        Ny = self.Ny
+        Nz = self.Nz
+        tt = np.zeros((Nstep,), dtype=np.float64)
+        bb = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
+        um = np.zeros((Nstep, Nz, Ny, Nx, Ns, 10), dtype=np.float64)
 
-    xc = run.xc
+        # read
+        for i, step in enumerate(self.get_step("field")):
+            tt[i] = self.get_time_at("field", step)
+            bb[i, ...] = self.read_at("field", step)["B"]
+            um[i, ...] = self.read_at("fluid", step)["kin"]
 
-    for step in select:
-        By, Bz, Vy_ions, Vy_beam = read_profiles(run, step)
-        t = run.get_time_at("field", step)
-
-        bmax = max(np.abs(By).max(), np.abs(Bz).max())
-        vmax = max(np.abs(Vy_ions).max(), np.abs(Vy_beam).max())
-
-        fig, axs = plt.subplots(3, 1, figsize=(16, 9), sharex=True)
-
-        axs[0].plot(xc, By, "C0-", lw=0.6)
-        axs[0].set_ylabel("By")
-        axs[0].set_title(f"By(x)  step={step}  t={t:.1f}  max|By|={bmax:.3f}")
-        axs[0].grid(True, alpha=0.3)
-
-        axs[1].plot(xc, Vy_ions, "C2-", lw=0.6)
-        axs[1].set_ylabel("Vy ions")
-        axs[1].set_title(f"Vy ions(x)  max|Vy|={vmax:.3f}")
-        axs[1].grid(True, alpha=0.3)
-        if vmax > 0:
-            axs[1].set_ylim(-vmax * 1.15, vmax * 1.15)
-
-        axs[2].plot(xc, Vy_beam, "C3-", lw=0.6)
-        axs[2].set_ylabel("Vy beam")
-        axs[2].set_xlabel("x [c/wp]")
-        axs[2].set_title(f"Vy beam(x)  max|Vy|={np.abs(Vy_beam).max():.3f}")
-        axs[2].grid(True, alpha=0.3)
-        if vmax > 0:
-            axs[2].set_ylim(-vmax * 1.15, vmax * 1.15)
-
-        plt.tight_layout()
-        fout = outdir / f"snapshot_step_{step:06d}.png"
-        fig.savefig(fout, dpi=120)
-        plt.close(fig)
-        print(f"  {fout.name}  |By|={bmax:.4f}")
-
-    print(f"Saved {len(select)} snapshot plots to {outdir}")
-
-
-def make_fourier_plot(run, outdir: Path, steps_all: list[int]):
-    """Plot |FFT(By+i*Bz)| for modes 4,5,6 (positive and negative) vs time."""
-    outdir.mkdir(parents=True, exist_ok=True)
-
-    times = []
-    power_pos = {m: [] for m in [4, 5, 6]}
-    power_neg = {m: [] for m in [4, 5, 6]}
-
-    for step in steps_all:
-        B = run.read_at("field", step)["B"][0, 0]
-        By, Bz = B[:, 1], B[:, 2]
-        gnx = By.size
-
-        complex_b = np.zeros(gnx, dtype=np.complex128)
-        complex_b.real = By
-        complex_b.imag = Bz
-        fft = np.abs(np.fft.fft(complex_b))
-        times.append(run.get_time_at("field", step))
-        for m in [4, 5, 6]:
-            power_pos[m].append(fft[m])  # positive wavenumber
-            power_neg[m].append(fft[gnx - m])  # negative wavenumber
-
-    times = np.array(times)
-    colors = {4: "C0", 5: "C1", 6: "C2"}
-
-    # Positive modes
-    fig, ax = plt.subplots(figsize=(14, 6))
-    for m in [4, 5, 6]:
-        ax.plot(
-            times, np.array(power_pos[m]), color=colors[m], lw=1, label=f"mode +{m}"
+        # store as dict
+        self.data = dict(
+            tt=tt,
+            bb=bb,
+            um=um,
         )
-    ax.set_yscale("log")
-    ax.set_xlabel("Time [c/wp]")
-    ax.set_ylabel("|FFT(By + i Bz)|")
-    ax.set_title("Positive Wavenumber Modes  |FFT(By + i Bz)|")
-    ax.legend()
-    ax.grid(True, alpha=0.3, which="both")
-    plt.tight_layout()
-    fig.savefig(outdir / "fourier_modes_pos.png", dpi=120)
+
+    def linear_theory(self):
+        tt = self.data["tt"]
+        bb = self.data["bb"]
+        Nx = self.Nx
+        delh = self.delh
+
+        # take Fourier transform for transverse B-field in complex representation; the
+        # right-hand mode propagating along +x appears at a positive wavenumber
+        bt = (bb[..., 1] - 1j * bb[..., 2]).mean(axis=(1, 2)) / B0
+        kk = np.fft.fftfreq(Nx, delh) * 2 * np.pi
+        bk = np.fft.fft(bt, axis=-1) / Nx
+
+        # result of linear dispersion analysis
+        disp = np.load(LINEAR_THEORY_NPZ)
+
+        tzero = 20.0
+        mode_to_plot = [3, 4, 5, 6, 7]
+
+        # plot
+        fig, axs = plt.subplots(len(mode_to_plot), figsize=(6, 10), sharex=True)
+        fig.subplots_adjust(
+            top=0.95,
+            bottom=0.05,
+            left=0.15,
+            right=0.95,
+            hspace=0.20,
+            wspace=0.10,
+        )
+
+        for imode, mode in enumerate(mode_to_plot):
+            plt.sca(axs[imode])
+            # plot simulation result
+            gm = np.interp(kk[mode], disp["k"], disp["wim"])
+            plt.plot(tt, np.abs(bk[:, +mode]), "b-", label="simulation")
+            # plot theoretical growth curve
+            izero = tt.searchsorted(tzero)
+            bzero = np.abs(bk[izero, +mode])
+            plt.plot(tt, bzero * np.exp(gm * (tt - tzero)), "r--", label="theory")
+            # appearance
+            plt.title(
+                r"mode = {:d} ($k c/\omega_{{pi}}$ = {:5.3f}, $\gamma/\Omega_{{ci}}$ = {:5.3f})".format(
+                    mode, kk[mode], gm
+                )
+            )
+            plt.semilogy()
+            plt.legend(loc="lower right")
+            plt.ylabel(r"$|B_y - i B_z|/B_0$")
+            plt.ylim(1e-4, 1e0)
+            plt.grid()
+
+        plt.sca(axs[-1])
+        plt.xlim(tt[0], tt[-1])
+        plt.xlabel(r"$\Omega_{ci} t$")
+
+        return fig
+
+    def energy_history(self):
+        tt = self.data["tt"]
+        bb = self.data["bb"]
+        um = self.data["um"]
+
+        # parallel and perpendicular kinetic energies of the core and the beam, and the
+        # energy of the transverse magnetic field, normalized to the initial beam energy
+        Wpar = 0.5 * np.sum(um[..., 4], axis=(1, 2, 3))
+        Wper = 0.5 * np.sum(um[..., 5] + um[..., 6], axis=(1, 2, 3))
+        Wb = 0.5 * np.sum(bb[..., 1] ** 2 + bb[..., 2] ** 2, axis=(1, 2, 3))
+        W0 = Wpar[0, 1] + Wper[0, 1]
+
+        fig, axs = plt.subplots(2, figsize=(8, 6), sharex=True)
+        fig.subplots_adjust(
+            top=0.95,
+            bottom=0.12,
+            left=0.12,
+            right=0.68,
+            hspace=0.10,
+            wspace=0.10,
+        )
+
+        plt.sca(axs[0])
+        plt.plot(tt, Wpar[:, 1] / W0, label="parallel")
+        plt.plot(tt, Wper[:, 1] / W0, label="perpendicular")
+        plt.plot(tt, (Wpar[:, 1] + Wper[:, 1]) / W0, "k-", label="total")
+        plt.ylabel("Beam Energy")
+        plt.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0))
+        plt.grid()
+
+        plt.sca(axs[1])
+        plt.plot(tt, (Wpar[:, 0] - Wpar[0, 0]) / W0, label="core parallel")
+        plt.plot(tt, (Wper[:, 0] - Wper[0, 0]) / W0, label="core perpendicular")
+        plt.plot(tt, Wb / W0, label="wave")
+        plt.ylabel("Energy Change")
+        plt.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0))
+        plt.xlabel(r"$\Omega_{ci} t$")
+        plt.xlim(tt[0], tt[-1])
+        plt.grid()
+
+        for ax in axs:
+            ax.set_axisbelow(True)
+        fig.align_ylabels(axs)
+
+        return fig
+
+    def helicity_decomposition(self):
+        Nx = self.Nx
+        xc = self.xc
+        tt = self.data["tt"]
+        bb = self.data["bb"]
+
+        # show time evolution with helicity decomposition
+        by = bb[..., 1].mean(axis=(1, 2)) / B0
+        bz = bb[..., 2].mean(axis=(1, 2)) / B0
+        bt = by - 1j * bz
+        bk = np.fft.fft(bt, axis=-1)
+        bp = np.zeros_like(bk)
+        bm = np.zeros_like(bk)
+
+        ip = np.arange(0, Nx // 2 + 1, 1)
+        im = np.arange(Nx, Nx // 2 - 1, -1)
+        im[0] = 0
+
+        # positive helicity
+        bp[...] = 0.0
+        bp[..., ip] = bk[..., ip]
+        bp = np.fft.ifft(bp, axis=-1)
+        bpz = -bp.imag
+
+        # negative helicity
+        bm[...] = 0.0
+        bm[..., im] = bk[..., im]
+        bm = np.fft.ifft(bm, axis=-1)
+        bmz = -bm.imag
+
+        # plot
+        fig = plt.figure(1, figsize=(8, 4), dpi=120)
+        fig.subplots_adjust(
+            top=0.85,
+            bottom=0.15,
+            left=0.10,
+            right=0.95,
+            hspace=0.10,
+            wspace=0.20,
+        )
+        gridspec = fig.add_gridspec(
+            2,
+            3,
+            height_ratios=[2, 50],
+            width_ratios=[1, 1, 1],
+            hspace=0.05,
+            wspace=0.25,
+        )
+
+        axs = [0] * 3
+        cxs = [0] * 3
+        for i in range(3):
+            axs[i] = fig.add_subplot(gridspec[1, i])
+            cxs[i] = fig.add_subplot(gridspec[0, i])
+
+        X, T = np.broadcast_arrays(xc[None, :], tt[:, None])
+
+        plt.sca(axs[0])
+        plt.pcolormesh(X, T, bz, shading="nearest", clim=[-1.0, +1.0])
+        plt.colorbar(cax=cxs[0], orientation="horizontal")
+        cxs[0].xaxis.set_ticks_position("top")
+        cxs[0].set_title(r"$B_z$ (raw)")
+
+        plt.sca(axs[1])
+        plt.pcolormesh(X, T, bpz, shading="nearest", clim=[-1.0, +1.0])
+        plt.colorbar(cax=cxs[1], orientation="horizontal")
+        cxs[1].xaxis.set_ticks_position("top")
+        cxs[1].set_title(r"$B_z^{+}$")
+
+        plt.sca(axs[2])
+        plt.pcolormesh(X, T, bmz, shading="nearest", clim=[-0.1, +0.1])
+        plt.colorbar(cax=cxs[2], orientation="horizontal")
+        cxs[2].xaxis.set_ticks_position("top")
+        cxs[2].set_title(r"$B_z^{-}$")
+
+        for ax in axs:
+            ax.set_xlabel(r"$x / c/\omega_{pi}$")
+            ax.xaxis.set_minor_locator(mpl.ticker.MultipleLocator(10.0))
+            ax.yaxis.set_minor_locator(mpl.ticker.MultipleLocator(5.0))
+        axs[0].set_ylabel(r"$\Omega_{ci} t$")
+
+        return fig
+
+
+def doit_job(profile, prefix):
+    run = Run(profile)
+
+    # comparison with linear theory
+    fig = run.linear_theory()
+    fig.savefig("{:s}-linear.png".format(prefix))
     plt.close(fig)
 
-    # Negative modes
-    fig, ax = plt.subplots(figsize=(14, 6))
-    for m in [4, 5, 6]:
-        ax.plot(
-            times, np.array(power_neg[m]), color=colors[m], lw=1, label=f"mode -{m}"
-        )
-    ax.set_yscale("log")
-    ax.set_xlabel("Time [c/wp]")
-    ax.set_ylabel("|FFT(By + i Bz)|")
-    ax.set_title("Negative Wavenumber Modes  |FFT(By + i Bz)|")
-    ax.legend()
-    ax.grid(True, alpha=0.3, which="both")
-    plt.tight_layout()
-    fig.savefig(outdir / "fourier_modes_neg.png", dpi=120)
+    # energy history
+    fig = run.energy_history()
+    fig.savefig("{:s}-energy.png".format(prefix))
     plt.close(fig)
 
-    print(f"Saved {outdir / 'fourier_modes_pos.png'}")
-    print(f"Saved {outdir / 'fourier_modes_neg.png'}")
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Analysis plots for hybrid beam simulation."
-    )
-    parser.add_argument(
-        "--basedir",
-        type=Path,
-        default=Path("data"),
-        help="Diagnostic output directory (default: data)",
-    )
-    parser.add_argument(
-        "--outdir",
-        type=Path,
-        default=Path("plots"),
-        help="Output directory for plots (default: plots)",
-    )
-    parser.add_argument(
-        "--select",
-        type=int,
-        default=12,
-        help="Number of snapshot steps to plot (default: 12)",
-    )
-    args = parser.parse_args()
-
-    if not args.basedir.is_dir():
-        print(f"Error: basedir not found: {args.basedir}", file=sys.stderr)
-        return 1
-
-    run = picnix.hybrid.Run(str(args.basedir / "profile.msgpack"))
-    steps_all = run.get_step("field").tolist()
-    if not steps_all:
-        print(f"Error: no field snapshots in {args.basedir}/field/", file=sys.stderr)
-        return 1
-
-    print(
-        f"Config: Nx={run.Nx} Cx={run.Cx} delh={run.delh}"
-        f"  snapshots: {steps_all[0]}..{steps_all[-1]} ({len(steps_all)})"
-    )
-
-    make_snapshot_plots(run, args.outdir, args.select, steps_all)
-    make_fourier_plot(run, args.outdir, steps_all)
-
-    print(f"\nDone. Plots in {args.outdir.resolve()}")
-    return 0
+    # time evolution with helicity decomposition
+    fig = run.helicity_decomposition()
+    fig.savefig("{:s}-helicity.png".format(prefix))
+    plt.close(fig)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Quicklook Script")
+    parser.add_argument(
+        "-p",
+        "--prefix",
+        type=str,
+        default="beam",
+        help="Prefix used for output image files",
+    )
+    parser.add_argument("profile", nargs=1, help="run profile")
+
+    args = parser.parse_args()
+    profile = args.profile[0]
+    doit_job(profile, args.prefix)

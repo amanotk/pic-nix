@@ -2,14 +2,15 @@
 #include "hybrid_application.hpp"
 #include "hybrid_chunk.hpp"
 
-#include "example/beam/beam_chunk.hpp"
-
 #include "engine/mc2.hpp"
 #include "engine/moment.hpp"
 #include "nix/cfgparser.hpp"
+#include "nix/random.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -17,12 +18,84 @@
 
 namespace
 {
-class BeamSharedInterface : public hybrid::HybridApplicationInterface
+// kinetic ions at rest: Ns species, each a Maxwellian of density 1 / Ns and thermal speed vt, in
+// the uniform magnetic field along x; the electrons are an adiabatic fluid of pressure betae
+class KineticChunk : public hybrid::HybridChunk
+{
+public:
+  using HybridChunk::HybridChunk;
+
+  void setup(nix::json& config) override
+  {
+    HybridChunk::setup(config);
+
+    const int     seed  = option.value("random_seed", 42) + 1000 * myid;
+    const int     Npc   = config["Npc"].get<int>();
+    const float64 mie   = config["mie"].get<float64>();
+    const float64 betae = config["betae"].get<float64>();
+    const float64 vt    = config["vt"].get<float64>();
+    if (num_species <= 0 || Npc <= 0) {
+      throw std::invalid_argument("Shared Hybrid state requires kinetic particles");
+    }
+
+    const float64 roe = 1.0 / mie;
+    const float64 pre = betae;
+    const float64 bx  = 1.0;
+    electron_entropy  = pre / std::pow(roe, adiabatic_index);
+
+    const float64 mass     = 1.0 / (num_species * Npc);
+    const int     local_np = Npc * dims[2] * dims[1] * dims[0];
+
+    std::mt19937_64   mtp(seed);
+    std::mt19937_64   mtv(seed + 1);
+    nix::rand_uniform uniform(0.0, 1.0);
+    nix::rand_normal  normal(0.0, 1.0);
+
+    particles.clear();
+    for (int species = 0; species < num_species; ++species) {
+      particles.push_back(std::make_shared<nix::XtensorParticle>(local_np * 2, *this));
+      auto& p = *particles.back();
+      p.q     = light_speed * mass;
+      p.m     = mass;
+      p.Np    = local_np;
+      for (int ip = 0; ip < local_np; ++ip) {
+        p.xu(ip, 0)           = xlim[0] + uniform(mtp) * xlim[2];
+        p.xu(ip, 1)           = ylim[0] + uniform(mtp) * ylim[2];
+        p.xu(ip, 2)           = zlim[0] + uniform(mtp) * zlim[2];
+        p.xu(ip, 3)           = normal(mtv) * vt;
+        p.xu(ip, 4)           = normal(mtv) * vt;
+        p.xu(ip, 5)           = normal(mtv) * vt;
+        const std::int64_t id = static_cast<std::int64_t>(myid) * local_np + ip;
+        std::memcpy(&p.xu(ip, 6), &id, sizeof(id));
+      }
+      p.count(0, p.Np - 1, true, order);
+      p.sort();
+    }
+
+    namespace fc = hybrid::fluid_component;
+    namespace ec = hybrid::field_component;
+    fluid.fill(0);
+    field_cell.fill(0);
+    field_staggered.fill(0);
+    for (int iz = 0; iz < static_cast<int>(fluid.shape()[0]); ++iz) {
+      for (int iy = 0; iy < static_cast<int>(fluid.shape()[1]); ++iy) {
+        for (int ix = 0; ix < static_cast<int>(fluid.shape()[2]); ++ix) {
+          fluid(iz, iy, ix, fc::electron_density)     = roe;
+          fluid(iz, iy, ix, fc::electron_pressure)    = pre;
+          field_cell(iz, iy, ix, ec::magnetic_x)      = bx;
+          field_staggered(iz, iy, ix, ec::magnetic_x) = bx;
+        }
+      }
+    }
+  }
+};
+
+class KineticInterface : public hybrid::HybridApplicationInterface
 {
 public:
   nix::Application::PtrChunk create_chunk(Dims3D dims, Bool3D has_dim, int id) override
   {
-    return std::make_unique<hybrid::beam::BeamChunk>(dims, has_dim, id);
+    return std::make_unique<KineticChunk>(dims, has_dim, id);
   }
 };
 
@@ -117,7 +190,7 @@ protected:
 
 int main(int argc, char** argv)
 {
-  auto                   interface = std::make_shared<BeamSharedInterface>();
+  auto                   interface = std::make_shared<KineticInterface>();
   SharedStateApplication application(argc, argv, interface);
   return application.main();
 }
