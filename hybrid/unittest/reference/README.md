@@ -6,8 +6,8 @@ Each subdirectory is step 20 of a run: the `field` and `fluid` diagnostics, each
 | Directory | Configuration |
 |---|---|
 | `anisotropy/` | `hybrid/example/anisotropy/config_test.toml` |
-| `beam/` | `hybrid/example/beam/config.toml` |
-| `beam_np4/` | `hybrid/example/beam/config_np4.toml` |
+| `beam/` | `hybrid/example/beam/config_test.toml` |
+| `beam_np4/` | `hybrid/example/beam/config_test_np4.toml` |
 | `circular/` | `hybrid/example/circular/config_test.toml` |
 | `riemann1d/` | `hybrid/example/riemann1d/config_test.toml` |
 | `vortex/` | `hybrid/example/vortex/config_test.toml` |
@@ -37,14 +37,14 @@ From a build directory configured with `-DPICNIX_BUILD_HYBRID=ON`:
 
 ```sh
 mkdir -p run && cd run
-mpiexec -n 1 <build>/hybrid/example/beam/main.out -c <src>/hybrid/example/beam/config.toml -t 0.205
+mpiexec -n 1 <build>/hybrid/example/beam/main.out -c <src>/hybrid/example/beam/config_test.toml -t 0.205
 for diag in field fluid; do
   mkdir -p <src>/hybrid/unittest/reference/beam/$diag
   command cp -f data/$diag/00000020.json data/$diag/00000020.data <src>/hybrid/unittest/reference/beam/$diag/
 done
 ```
 
-Repeat with `config_np4.toml` for `beam_np4/`.  
+Repeat with `config_test_np4.toml` for `beam_np4/`.  
 Diagnostics run before each push, so `-t 0.205` writes steps 0 to 20.
 
 For `circular/`, run `<build>/hybrid/example/circular/main.out -c <src>/hybrid/example/circular/config_test.toml -t 0.68` and copy the same files.  

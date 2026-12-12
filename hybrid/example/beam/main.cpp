@@ -2,10 +2,11 @@
 ///
 /// @brief Ion beam in the hybrid model
 ///
-/// Two kinetic ion species fill a periodic domain with a uniform magnetic field along x: a core
-/// of density 1 - nb drifting at -nb * vbd and a beam of density nb drifting at vbd, each a
-/// bi-Maxwellian sampled with a reproducible random sequence per chunk. The electrons are an
-/// adiabatic fluid.
+/// Electromagnetic ion beam instability (Amano 2018, Run-2A). Two kinetic ion species fill a
+/// periodic domain with a uniform magnetic field along x: a core of density 1 - nb and a beam of
+/// density nb, streaming along the field at the relative speed vbd. Each is a bi-Maxwellian, and
+/// the drifts (-nb * vbd for the core, (1 - nb) * vbd for the beam) give zero net current in the
+/// rest frame of the electrons, an adiabatic fluid with the plasma beta betae.
 ///
 #include "hybrid/hybrid_application.hpp"
 #include "hybrid/hybrid_chunk.hpp"
@@ -34,9 +35,7 @@ public:
     // incorporate chunk ID so each chunk gets a distinct, reproducible sequence
     random_seed += 1000 * myid;
     int     Npc   = config["Npc"].get<int>();
-    int     Mpc   = config["Mpc"].get<int>();
     float64 mie   = config["mie"].get<float64>();
-    float64 tie   = config["tie"].get<float64>();
     float64 betae = config["betae"].get<float64>();
     float64 nb    = config["nb"].get<float64>();
     float64 vcpa  = config["vcpa"].get<float64>();
@@ -48,13 +47,12 @@ public:
     if (num_species != 2) {
       throw std::invalid_argument("Hybrid beam setup requires exactly two kinetic species");
     }
-    if (Npc <= 0 || Mpc < Npc) {
-      throw std::invalid_argument("Hybrid beam particle counts must be positive with Mpc >= Npc");
+    if (Npc <= 0) {
+      throw std::invalid_argument("Hybrid beam Npc must be positive");
     }
-    if (!std::isfinite(mie) || mie <= 0 || !std::isfinite(tie) || tie <= 0 ||
-        !std::isfinite(betae) || betae <= 0) {
+    if (!std::isfinite(mie) || mie <= 0 || !std::isfinite(betae) || betae < 0) {
       throw std::invalid_argument(
-          "Hybrid beam mass ratio and temperatures must be positive and finite");
+          "Hybrid beam mie must be positive and betae nonnegative, both finite");
     }
     if (!std::isfinite(nb) || nb <= 0 || nb >= 1) {
       throw std::invalid_argument(
@@ -69,8 +67,8 @@ public:
     const float64 roe = 1.0 / mie;
     const float64 roi = 1.0 - nb;
     const float64 rob = nb;
-    const float64 pre = betae;
     const float64 b0  = 1.0;
+    const float64 pre = 0.5 * betae * b0 * b0;
     const float64 bx  = 1.0 * b0;
 
     const float64 qmk = light_speed;
@@ -78,8 +76,9 @@ public:
     // adiabatic electrons with the initial pressure and density
     electron_entropy = pre / std::pow(roe, adiabatic_index);
 
-    const std::array<float64, 2> species_mass  = {roi / Npc, rob / Npc};
-    const std::array<float64, 2> species_drift = {-vbd * nb, vbd};
+    const std::array<float64, 2> species_mass = {roi / Npc, rob / Npc};
+    // zero net current: (1 - nb) * (-nb * vbd) + nb * (1 - nb) * vbd = 0
+    const std::array<float64, 2> species_drift = {-nb * vbd, (1 - nb) * vbd};
     const std::array<float64, 2> species_vt_pa = {vcpa, vbpa};
     const std::array<float64, 2> species_vt_pe = {vcpe, vbpe};
 
