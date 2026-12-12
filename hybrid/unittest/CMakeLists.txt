@@ -114,22 +114,22 @@ foreach(target IN ITEMS test_hybrid_boundary test_hybrid_particle_transfer test_
   add_hybrid_mpi_test(${target}_np8 ${target} 8)
 endforeach()
 
-if(TARGET hybrid_beam)
-  set(shared_state_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_shared_state)
-  file(MAKE_DIRECTORY ${shared_state_dir})
-  add_test(
-    NAME test_hybrid_shared_state_run
-    COMMAND
-      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_shared_state>
-      -c ${CMAKE_CURRENT_LIST_DIR}/config_shared.toml -t 0.01
-  )
-  set_tests_properties(test_hybrid_shared_state_run PROPERTIES
-    LABELS MPI
-    PROCESSORS 1
-    TIMEOUT 120
-    WORKING_DIRECTORY ${shared_state_dir}
-  )
+set(shared_state_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_shared_state)
+file(MAKE_DIRECTORY ${shared_state_dir})
+add_test(
+  NAME test_hybrid_shared_state_run
+  COMMAND
+    ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_shared_state>
+    -c ${CMAKE_CURRENT_LIST_DIR}/config_shared.toml -t 0.01
+)
+set_tests_properties(test_hybrid_shared_state_run PROPERTIES
+  LABELS MPI
+  PROCESSORS 1
+  TIMEOUT 120
+  WORKING_DIRECTORY ${shared_state_dir}
+)
 
+if(TARGET hybrid_beam)
   function(add_hybrid_zero_step_test name nproc)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
