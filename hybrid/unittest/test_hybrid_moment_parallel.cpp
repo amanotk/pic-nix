@@ -182,7 +182,7 @@ public:
   void add_chunk(std::unique_ptr<hybrid::HybridChunk> chunk)
   {
     // setup_chunks() is bypassed, so take the species count from the chunks
-    num_species_ = chunk->get_num_species();
+    model_.num_kinetic_species = chunk->get_num_species();
     chunkvec.push_back(std::move(chunk));
   }
 

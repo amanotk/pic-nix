@@ -3,6 +3,7 @@
 #define _HYBRID_CFGPARSER_HPP_
 
 #include "hybrid.hpp"
+#include "hybrid_model.hpp"
 #include "nix/cfgparser.hpp"
 
 #include <algorithm>
@@ -21,6 +22,9 @@ namespace hybrid
 /// `delh = length / max(Nx, Ny, Nz)`, and the configuration must not set `delh` itself. Without a
 /// fixed domain (a length of zero), `delh` is read from the configuration as before.
 ///
+/// The model parameters are checked and completed by normalize_parameters() (hybrid_model.hpp):
+/// `Ns` defaults to 0 and `model` follows from it.
+///
 class HybridCfgParser : public nix::CfgParser
 {
 public:
@@ -34,6 +38,10 @@ public:
   bool validate(nix::json& object) override
   {
     if (object["parameter"].is_object() && derive_grid_spacing(object["parameter"]) == false) {
+      return false;
+    }
+    if (object["parameter"].is_object() &&
+        normalize_parameters(object["parameter"], std::cerr) == false) {
       return false;
     }
     return nix::CfgParser::validate(object);

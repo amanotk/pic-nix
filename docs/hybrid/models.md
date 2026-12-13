@@ -29,12 +29,21 @@ with a constrained-transport update that keeps $`\nabla \cdot \boldsymbol{B}`$
 at round-off. The fluid equations use the MC2 scheme with HLL fluxes. See
 T. Amano, J. Comput. Phys. 366, 366 (2018) for the model and the scheme.  
 
-**Hybrid** (`Ns > 0`). The ions are kinetic particles of `Ns` species, and
-their moments (density, momentum, and stress) enter Ohm's law and the fluid
-equations. The predictor-corrector integrator `pcc2` advances the particles and
-the fields together. The ion fluid of the `fluid` diagnostic is inactive.  
+The `model` key selects the model. When it is omitted, it follows from `Ns`:
+`hybrid` with kinetic species, `qntf` without.  
 
-**Quasi-neutral two-fluid** (`Ns = 0`). Both ions and electrons are fluids,
+**Hybrid** (`model = "hybrid"`, `Ns > 0`). The ions are kinetic particles of
+`Ns` species, and their moments (density, momentum, and stress) enter Ohm's
+law and the fluid equations. The predictor-corrector integrator `pcc2` advances
+the particles and the fields together. The ion fluid of the `fluid` diagnostic
+is inactive: an example sets its initial density to zero, and its
+charge-to-mass ratio is then zero. A nonzero initial ion fluid density (the
+generalized hybrid model, with a charged ion fluid) is rejected, because it is
+not implemented yet. The run log records the model and the charge-to-mass
+ratios at the start.  
+
+**Quasi-neutral two-fluid** (`model = "qntf"`, `Ns = 0`). Both ions and
+electrons are fluids,
 advanced by the third-order TVD Runge-Kutta integrator `rk3`. Ohm's law is
 solved before the first step, so the initial electric field of an example only
 serves as a starting guess.  
@@ -47,9 +56,9 @@ Hybrid uses the rationalized Lorentz-Heaviside units of the PIC module (see
 - the Alfvén speed is $`v_A^2 = B^2 / \rho`$, without a factor $4 \pi$; the
   kinetic examples and `circular` set $B_0 = 1$ and the ion mass density to
   1, so that velocities are in units of the Alfvén speed;  
-- the ion charge-to-mass ratio is `cc / lp`, so `lp` is the ion inertial
-  length at unit ion mass density, and the electron charge-to-mass ratio is
-  `-mie` times the ion one;  
+- the ion charge-to-mass ratio, of the kinetic ions and of the ion fluid, is
+  `cc / lp`, so `lp` is the ion inertial length at unit ion mass density, and
+  the electron charge-to-mass ratio is `-mie` times the ion one;  
 - with `lp = 1`, lengths are in units of the ion inertial length
   $`c / \omega_{pi}`$ and times in units of the inverse ion cyclotron
   frequency $`\Omega_{ci}^{-1}`$.  
@@ -72,12 +81,13 @@ The Hybrid module reads these `[parameter]` keys:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `Ns` | `0` | Number of kinetic ion species; selects the model. |
-| `integrator` | `"pcc2"` if `Ns > 0`, else `"rk3"` | Time integrator; must match `Ns`. |
-| `cc` | Required | Speed of light. |
-| `gamma` | Required | Adiabatic index. |
-| `mie` | `100.0` | Ion-to-electron mass ratio. |
-| `lp` | `1.0` | Ion inertial length at unit ion mass density. |
+| `Ns` | `0` | Number of kinetic ion species. |
+| `model` | `"hybrid"` if `Ns > 0`, else `"qntf"` | Model: `"qntf"` requires `Ns = 0`, `"hybrid"` requires `Ns > 0`. |
+| `integrator` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integrator; must be the one of the model. |
+| `cc` | Required | Speed of light; positive. |
+| `gamma` | Required | Adiabatic index; above one. |
+| `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
+| `lp` | `1.0` | Ion inertial length at unit ion mass density; positive. |
 | `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
 | `ohm_max_iterations` | `100` | Iteration limit of the SSOR2 Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the SSOR2 solver stops. |

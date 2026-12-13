@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <string>
 
 namespace
 {
@@ -75,4 +76,92 @@ TEST_CASE("HybridCfgParser requires delh without a fixed domain")
   object["parameter"]["delh"] = 0.5;
   REQUIRE(parser.validate(object));
   REQUIRE(object["parameter"]["delh"].get<float64>() == 0.5);
+}
+
+namespace
+{
+/// configuration without a fixed domain, with the given extra parameters
+nix::json model_configuration(const nix::json& extra)
+{
+  auto object                  = configuration(8, 1, 1);
+  object["parameter"]["delh"]  = 1.0;
+  object["parameter"]["cc"]    = 1.0e+4;
+  object["parameter"]["gamma"] = 5.0 / 3.0;
+  for (const auto& [key, value] : extra.items()) {
+    object["parameter"][key] = value;
+  }
+  return object;
+}
+
+bool validates(const nix::json& extra)
+{
+  hybrid::HybridCfgParser parser;
+  auto                    object = model_configuration(extra);
+  return parser.validate(object);
+}
+} // namespace
+
+TEST_CASE("HybridCfgParser defaults Ns to 0 and the model to qntf")
+{
+  hybrid::HybridCfgParser parser;
+  auto                    object = model_configuration(nix::json::object());
+  REQUIRE(parser.validate(object));
+  REQUIRE(object["parameter"]["Ns"].get<int>() == 0);
+  REQUIRE(object["parameter"]["model"].get<std::string>() == "qntf");
+
+  const auto model = hybrid::make_model(object["parameter"]);
+  REQUIRE(model.kind == hybrid::ModelKind::Qntf);
+  REQUIRE(model.num_kinetic_species == 0);
+  REQUIRE(model.ion_fluid);
+}
+
+TEST_CASE("HybridCfgParser chooses the hybrid model for kinetic species")
+{
+  hybrid::HybridCfgParser parser;
+  auto                    object = model_configuration({{"Ns", 2}});
+  REQUIRE(parser.validate(object));
+  REQUIRE(object["parameter"]["model"].get<std::string>() == "hybrid");
+
+  const auto model = hybrid::make_model(object["parameter"]);
+  REQUIRE(model.kind == hybrid::ModelKind::Hybrid);
+  REQUIRE(model.num_kinetic_species == 2);
+  // standard hybrid until the application finds a nonzero ion fluid density
+  REQUIRE_FALSE(model.ion_fluid);
+  REQUIRE(model.fluid_ion_charge_to_mass() == 0);
+}
+
+TEST_CASE("HybridCfgParser accepts a model that matches the kinetic species")
+{
+  REQUIRE(validates({{"model", "qntf"}}));
+  REQUIRE(validates({{"model", "qntf"}, {"Ns", 0}, {"integrator", "rk3"}}));
+  REQUIRE(validates({{"model", "hybrid"}, {"Ns", 1}, {"integrator", "pcc2"}}));
+}
+
+TEST_CASE("HybridCfgParser rejects invalid model parameters")
+{
+  REQUIRE_FALSE(validates({{"Ns", -1}}));
+  REQUIRE_FALSE(validates({{"Ns", 1.5}}));
+  REQUIRE_FALSE(validates({{"model", "qntf"}, {"Ns", 2}}));
+  REQUIRE_FALSE(validates({{"model", "hybrid"}}));
+  REQUIRE_FALSE(validates({{"model", "mhd"}}));
+  REQUIRE_FALSE(validates({{"model", 1}}));
+  REQUIRE_FALSE(validates({{"integrator", "pcc2"}}));
+  REQUIRE_FALSE(validates({{"Ns", 2}, {"integrator", "rk3"}}));
+  REQUIRE_FALSE(validates({{"lp", 0.0}}));
+  REQUIRE_FALSE(validates({{"lp", -1.0}}));
+  REQUIRE_FALSE(validates({{"mie", 0.0}}));
+  REQUIRE_FALSE(validates({{"cc", 0.0}}));
+  REQUIRE_FALSE(validates({{"gamma", 1.0}}));
+}
+
+TEST_CASE("Hybrid units give the charge-to-mass ratios of the ion inertial length")
+{
+  const auto units = hybrid::make_units({{"cc", 1.0e+4}, {"gamma", 5.0 / 3.0}, {"lp", 2.0}});
+  REQUIRE(units.mie == 100.0);
+  REQUIRE(units.ion_charge_to_mass() == 1.0e+4 / 2.0);
+  REQUIRE(units.electron_charge_to_mass() == -1.0e+4 * 100.0 / 2.0);
+
+  const auto defaults = hybrid::make_units({{"cc", 3.0}, {"gamma", 2.0}});
+  REQUIRE(defaults.lp == 1.0);
+  REQUIRE(defaults.ion_charge_to_mass() == 3.0);
 }

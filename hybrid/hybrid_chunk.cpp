@@ -433,7 +433,7 @@ void HybridChunk::setup(nix::json& config)
     option = nix::json::object();
   }
   order           = particle_order;
-  num_species     = config["Ns"].get<int>();
+  num_species     = config.value("Ns", 0);
   light_speed     = config["cc"].get<float64>();
   adiabatic_index = config["gamma"].get<float64>();
   // cold electrons unless the example sets the entropy of its initial state

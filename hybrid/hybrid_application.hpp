@@ -3,6 +3,7 @@
 #define _HYBRID_APPLICATION_HPP_
 
 #include "hybrid.hpp"
+#include "hybrid_model.hpp"
 #include "hybrid_profile.hpp"
 
 #include "engine/fluid_primitives.hpp"
@@ -66,12 +67,12 @@ protected:
 
   MpiCommVec          mpicommvec;
   bool                communicators_initialized = false;
-  int                 num_species_              = 0;
-  Integrator          integrator_               = Integrator::Pcc2;
-  engine::Ssor2Config ohm_config_               = {100, 1.0e-5};
-  float64             cfl_limit_                = 1.0;
-  bool                ohm_log_                  = false; ///< write the SSOR2 history per step
-  float64             electron_entropy_         = 0;
+  Model               model_;
+  Integrator          integrator_       = Integrator::Pcc2;
+  engine::Ssor2Config ohm_config_       = {100, 1.0e-5};
+  float64             cfl_limit_        = 1.0;
+  bool                ohm_log_          = false; ///< write the SSOR2 history per step
+  float64             electron_entropy_ = 0;
   StageProfile        profile_; ///< wall-clock time of the push stages
 
   void initialize(int argc, char** argv) override;
@@ -87,6 +88,13 @@ protected:
   bool rebalance() override;
 
   void set_chunk_communicators();
+
+  /// check the parameters of the chunks (set up or restored) against the model
+  void check_chunk_model() const;
+
+  /// decide whether the ion fluid of a hybrid model carries charge, from its density in the
+  /// accepted state: exactly zero everywhere gives standard hybrid
+  void infer_ion_fluid();
 
   /// read the time integration parameters and check them against the chunks
   void read_push_configuration();
