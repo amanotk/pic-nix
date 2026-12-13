@@ -88,3 +88,9 @@ The kinetic path keeps a fixed `delt`: PCC2 assumes it and particle outputs are 
 
 ## Phase speed for the HLL dissipation
 The HLL phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber. In kinetic runs it is several Alfvén speeds and the resulting numerical dissipation damps the particle noise too strongly, which cools the ions (a few percent energy loss in the firehose example). The choice of phase speed for kinetic runs should be revisited.
+
+## Open review findings (PR #47)
+Two findings from the automated review of PR #47 were accepted as valid and deferred. Neither affects the current examples or test configurations.
+
+- **`lp` with kinetic ions.** A non-unit `lp` scales the electron charge-to-mass ratio (`qme = -cc mie / lp`), but the kinetic ions in the beam and anisotropy examples keep `qmk = cc`. The charges then no longer balance, and the density ratio changes instead of the ion inertial length. Fix: use `qmk = cc / lp` in both examples (or reject a non-unit `lp` with kinetic ions), and add a test with `lp != 1`. No configuration sets `lp` today.  
+- **Default of `Ns`.** `docs/hybrid/models.md` gives `Ns` a default of 0, but `HybridChunk::setup` reads `config["Ns"]` without a default, so a configuration that omits it fails during chunk setup. Fix: supply `Ns = 0` during configuration normalization so that the chunks and the saved profile both see it (or document `Ns` as required). Every configuration sets `Ns` today.  
