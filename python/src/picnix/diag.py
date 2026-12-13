@@ -12,6 +12,7 @@ import numpy as np
 
 from picnix import (
     DEFAULT_FIELD_PREFIX,
+    DEFAULT_FLUID_PREFIX,
     DEFAULT_LOAD_PREFIX,
     DEFAULT_PARTICLE_PREFIX,
     DEFAULT_TRACER_PREFIX,
@@ -158,6 +159,9 @@ class DiagHandler(object):
         elif config["name"] == "field":
             prefix = config.get("prefix", DEFAULT_FIELD_PREFIX)
             handler = FieldDiagHandler(prefix, basedir, iomode)
+        elif config["name"] == "fluid":
+            prefix = config.get("prefix", DEFAULT_FLUID_PREFIX)
+            handler = FluidDiagHandler(prefix, basedir, iomode)
         elif config["name"] == "particle":
             prefix = config.get("prefix", DEFAULT_PARTICLE_PREFIX)
             handler = ParticleDiagHandler(prefix, basedir, iomode)
@@ -200,8 +204,8 @@ class LoadDiagHandler(DiagHandler):
 
 
 class FieldDiagHandler(DiagHandler):
-    def __init__(self, prefix, basedir, iomode):
-        super().__init__("field", prefix, basedir, iomode)
+    def __init__(self, prefix, basedir, iomode, name="field"):
+        super().__init__(name, prefix, basedir, iomode)
 
     def is_chunked_data_conversion_required(self):
         return True
@@ -238,6 +242,13 @@ class FieldDiagHandler(DiagHandler):
             raise ValueError("Invalid decimate value: {}".format(decimate))
 
         return grid_per_chunk * num_chunk
+
+
+class FluidDiagHandler(FieldDiagHandler):
+    """Grid data of the plasma fluids and moments (Hybrid), stored like the field"""
+
+    def __init__(self, prefix, basedir, iomode):
+        super().__init__(prefix, basedir, iomode, name="fluid")
 
 
 class ParticleDiagHandler(DiagHandler):

@@ -1,0 +1,1056 @@
+// -*- C++ -*-
+#include "hybrid_chunk.hpp"
+
+#include "hybrid_halo.hpp"
+
+#include "engine/filter.hpp"
+#include "engine/mc2.hpp"
+#include "engine/moment.hpp"
+#include "engine/ohm_bridge.hpp"
+#include "engine/particle.hpp"
+
+#include "nix/xtensor/xtensor_halo3d.hpp"
+
+#include <xtensor/xstrided_view.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+namespace hybrid
+{
+HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
+    : base_type(dims, has_dim, id), order(particle_order), num_species(0), light_speed(0),
+      adiabatic_index(0), electron_entropy(0)
+{
+  load.resize(NumLoadModes);
+  mpibufvec.resize(NumBoundaryModes);
+  for (int i = 0; i < NumBoundaryModes; i++) {
+    mpibufvec[i]       = std::make_shared<MpiBuffer>();
+    mpibufvec[i]->mode = i;
+  }
+  reset_load();
+}
+
+HybridChunk::DataContainer HybridChunk::get_internal_data()
+{
+  // clang-format off
+  return {boundary_margin,
+          Lbx,
+          Ubx,
+          Lby,
+          Uby,
+          Lbz,
+          Ubz,
+          order,
+          num_species,
+          light_speed,
+          adiabatic_index,
+          electron_entropy,
+          load,
+          option,
+          fluid,
+          field_cell,
+          field_staggered,
+          moment_kinetic,
+          current_kinetic,
+          particles,
+          phase_cell,
+          curl_b,
+          work_fluid,
+          work_field_cell,
+          work_field_staggered,
+          filter_scratch,
+          work_conserved,
+          mc2,
+          ohm};
+  // clang-format on
+}
+
+int HybridChunk::get_order() const
+{
+  return order;
+}
+
+int HybridChunk::get_num_species() const
+{
+  return num_species;
+}
+
+float64 HybridChunk::get_electron_entropy() const
+{
+  return electron_entropy;
+}
+
+int64_t HybridChunk::get_size_byte() const
+{
+  return const_cast<HybridChunk*>(this)->pack(nullptr, 0);
+}
+
+int HybridChunk::pack(void* buffer, int address)
+{
+  if (!exchanges_idle()) {
+    throw std::runtime_error("cannot serialize HybridChunk during an active boundary exchange");
+  }
+
+  int count = base_type::pack(buffer, address);
+
+  count += nix::memcpy_count(buffer, &order, sizeof(order), count, 0);
+  count += nix::memcpy_count(buffer, &num_species, sizeof(num_species), count, 0);
+  count += nix::memcpy_count(buffer, &light_speed, sizeof(light_speed), count, 0);
+  count += nix::memcpy_count(buffer, &adiabatic_index, sizeof(adiabatic_index), count, 0);
+  count += nix::memcpy_count(buffer, &electron_entropy, sizeof(electron_entropy), count, 0);
+
+  auto pack_array = [&](auto& array) {
+    using value_type = typename std::decay_t<decltype(array)>::value_type;
+    count += nix::memcpy_count(buffer, array.data(), array.size() * sizeof(value_type), count, 0);
+  };
+
+  pack_array(fluid);
+  pack_array(field_cell);
+  pack_array(field_staggered);
+  pack_array(moment_kinetic);
+  pack_array(current_kinetic);
+
+  for (auto& particle : particles) {
+    count = particle->pack(buffer, count);
+  }
+
+  return count;
+}
+
+int HybridChunk::unpack(void* buffer, int address)
+{
+  int count = base_type::unpack(buffer, address);
+
+  count += nix::memcpy_count(&order, buffer, sizeof(order), 0, count);
+  count += nix::memcpy_count(&num_species, buffer, sizeof(num_species), 0, count);
+  count += nix::memcpy_count(&light_speed, buffer, sizeof(light_speed), 0, count);
+  count += nix::memcpy_count(&adiabatic_index, buffer, sizeof(adiabatic_index), 0, count);
+  count += nix::memcpy_count(&electron_entropy, buffer, sizeof(electron_entropy), 0, count);
+
+  allocate();
+
+  auto unpack_array = [&](auto& array) {
+    using value_type = typename std::decay_t<decltype(array)>::value_type;
+    count += nix::memcpy_count(array.data(), buffer, array.size() * sizeof(value_type), 0, count);
+  };
+
+  unpack_array(fluid);
+  unpack_array(field_cell);
+  unpack_array(field_staggered);
+  unpack_array(moment_kinetic);
+  unpack_array(current_kinetic);
+
+  particles.resize(num_species);
+  for (auto& particle : particles) {
+    particle = std::make_shared<nix::XtensorParticle>();
+    count    = particle->unpack(buffer, count);
+  }
+
+  return count;
+}
+
+void HybridChunk::allocate()
+{
+  const size_t nz = dims[0] + 2 * boundary_margin;
+  const size_t ny = dims[1] + 2 * boundary_margin;
+  const size_t nx = dims[2] + 2 * boundary_margin;
+  const size_t ns = num_species;
+
+  fluid.resize({nz, ny, nx, num_fluid_components});
+  field_cell.resize({nz, ny, nx, num_field_components});
+  field_staggered.resize({nz, ny, nx, num_field_components});
+  moment_kinetic.resize({nz, ny, nx, ns, num_moment_components});
+  current_kinetic.resize({nz, ny, nx, num_current_components});
+
+  phase_cell.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
+  curl_b.resize({nz, ny, nx, num_vector_components});
+
+  work_fluid.resize({nz, ny, nx, num_fluid_components});
+  work_field_cell.resize({nz, ny, nx, num_field_components});
+  work_field_staggered.resize({nz, ny, nx, num_field_components});
+  filter_scratch.resize({nz, ny, nx});
+  work_conserved.resize({nz, ny, nx, num_conserved_components});
+
+  fluid.fill(0);
+  field_cell.fill(0);
+  field_staggered.fill(0);
+  moment_kinetic.fill(0);
+  current_kinetic.fill(0);
+  phase_cell.fill(0);
+  curl_b.fill(0);
+  work_fluid.fill(0);
+  work_field_cell.fill(0);
+  work_field_staggered.fill(0);
+  filter_scratch.fill(0);
+  work_conserved.fill(0);
+
+  mc2.allocate(dims, boundary_margin, has_dim);
+  ohm.allocate(dims, boundary_margin);
+}
+
+void HybridChunk::allocate_mpi_buffers()
+{
+  set_mpi_buffer(mpibufvec[BoundaryCopy10], 0, 0, sizeof(float64) * num_fluid_components);
+  set_mpi_buffer(mpibufvec[BoundaryCopy6], 0, 0, sizeof(float64) * num_field_components);
+  set_mpi_buffer(mpibufvec[BoundaryCopy9], 0, 0,
+                 sizeof(float64) * num_phase_directions * num_phase_branches);
+  set_mpi_buffer(mpibufvec[BoundaryMomentAccum], 0, 0,
+                 sizeof(float64) * num_species * num_moment_components);
+  set_mpi_buffer(mpibufvec[BoundaryMomentCopy], 0, 0,
+                 sizeof(float64) * num_species * num_moment_components);
+}
+
+bool HybridChunk::exchanges_idle() const
+{
+  return std::all_of(mpibufvec.begin(), mpibufvec.end(),
+                     [](const auto& mpibuf) { return !mpibuf->sendwait && !mpibuf->recvwait; });
+}
+
+namespace
+{
+void validate_rank4_mode(const nix::Array4D<float64>& array, BoundaryMode mode)
+{
+  int expected = 0;
+  switch (mode) {
+  case BoundaryCopy10:
+    expected = num_fluid_components;
+    break;
+  case BoundaryCopy6:
+    expected = num_field_components;
+    break;
+  default:
+    throw std::invalid_argument("invalid rank-4 Hybrid boundary mode");
+  }
+  if (array.shape()[3] != static_cast<size_t>(expected)) {
+    throw std::invalid_argument("rank-4 Hybrid boundary component count does not match mode");
+  }
+}
+
+void validate_rank5_mode(const nix::Array5D<float64>& array, BoundaryMode mode, int num_species)
+{
+  if (mode == BoundaryCopy9) {
+    if (array.shape()[3] != static_cast<size_t>(num_phase_directions) ||
+        array.shape()[4] != static_cast<size_t>(num_phase_branches)) {
+      throw std::invalid_argument("rank-5 Hybrid boundary shape does not match phase mode");
+    }
+    return;
+  }
+  if (mode != BoundaryMomentAccum && mode != BoundaryMomentCopy) {
+    throw std::invalid_argument("invalid rank-5 Hybrid boundary mode");
+  }
+  if (array.shape()[3] != static_cast<size_t>(num_species) ||
+      array.shape()[4] != static_cast<size_t>(num_moment_components)) {
+    throw std::invalid_argument("rank-5 Hybrid boundary shape does not match moment mode");
+  }
+}
+} // namespace
+
+void HybridChunk::boundary_pack(nix::Array4D<float64>& array, BoundaryMode mode)
+{
+  validate_rank4_mode(array, mode);
+  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
+  pack_bc_exchange(mpibufvec[mode], halo);
+}
+
+void HybridChunk::boundary_unpack(nix::Array4D<float64>& array, BoundaryMode mode)
+{
+  validate_rank4_mode(array, mode);
+  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
+  unpack_bc_exchange(mpibufvec[mode], halo);
+}
+
+void HybridChunk::boundary_begin(nix::Array4D<float64>& array, BoundaryMode mode)
+{
+  validate_rank4_mode(array, mode);
+  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
+  begin_bc_exchange(mpibufvec[mode], halo);
+}
+
+void HybridChunk::boundary_end(nix::Array4D<float64>& array, BoundaryMode mode)
+{
+  validate_rank4_mode(array, mode);
+  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
+  end_bc_exchange(mpibufvec[mode], halo);
+}
+
+void HybridChunk::boundary_pack(nix::Array5D<float64>& array, BoundaryMode mode)
+{
+  validate_rank5_mode(array, mode, num_species);
+  if (mode == BoundaryMomentAccum) {
+    auto halo = AccumulateHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
+    pack_bc_exchange(mpibufvec[mode], halo);
+  } else {
+    auto halo = CopyHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
+    pack_bc_exchange(mpibufvec[mode], halo);
+  }
+}
+
+void HybridChunk::boundary_unpack(nix::Array5D<float64>& array, BoundaryMode mode)
+{
+  validate_rank5_mode(array, mode, num_species);
+  if (mode == BoundaryMomentAccum) {
+    auto halo = AccumulateHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
+    unpack_bc_exchange(mpibufvec[mode], halo);
+  } else {
+    auto halo = CopyHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
+    unpack_bc_exchange(mpibufvec[mode], halo);
+  }
+}
+
+void HybridChunk::boundary_begin(nix::Array5D<float64>& array, BoundaryMode mode)
+{
+  validate_rank5_mode(array, mode, num_species);
+  if (mode == BoundaryMomentAccum) {
+    auto halo = AccumulateHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
+    begin_bc_exchange(mpibufvec[mode], halo);
+  } else {
+    auto halo = CopyHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
+    begin_bc_exchange(mpibufvec[mode], halo);
+  }
+}
+
+void HybridChunk::boundary_end(nix::Array5D<float64>& array, BoundaryMode mode)
+{
+  validate_rank5_mode(array, mode, num_species);
+  if (mode == BoundaryMomentAccum) {
+    auto halo = AccumulateHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
+    end_bc_exchange(mpibufvec[mode], halo);
+  } else {
+    auto halo = CopyHalo3D<nix::Array5D<float64>, HybridChunk>(array, *this);
+    end_bc_exchange(mpibufvec[mode], halo);
+  }
+}
+
+void HybridChunk::particle_boundary_pack()
+{
+  auto halo = nix::XtensorHaloParticle3D<HybridChunk>(particles, *this);
+  pack_bc_exchange(mpibufvec[BoundaryParticle], halo);
+}
+
+void HybridChunk::particle_boundary_unpack()
+{
+  auto halo = nix::XtensorHaloParticle3D<HybridChunk>(particles, *this);
+  unpack_bc_exchange(mpibufvec[BoundaryParticle], halo);
+}
+
+void HybridChunk::particle_boundary_begin()
+{
+  auto halo = nix::XtensorHaloParticle3D<HybridChunk>(particles, *this);
+  begin_bc_exchange(mpibufvec[BoundaryParticle], halo);
+}
+
+void HybridChunk::particle_boundary_end()
+{
+  auto halo = nix::XtensorHaloParticle3D<HybridChunk>(particles, *this);
+  end_bc_exchange(mpibufvec[BoundaryParticle], halo);
+}
+
+bool HybridChunk::particle_boundary_probe(bool wait)
+{
+  if (!wait) {
+    return probe_bc_exchange(mpibufvec[BoundaryParticle]);
+  }
+  while (!probe_bc_exchange(mpibufvec[BoundaryParticle])) {
+  }
+  return true;
+}
+
+HybridChunk::ParticleDisplacement HybridChunk::get_max_particle_displacement() const
+{
+  ParticleDisplacement         result;
+  const std::array<float64, 3> widths = {zlim[2], ylim[2], xlim[2]};
+  const std::array<bool, 3>    active = {has_zdim(), has_ydim(), has_xdim()};
+
+  for (int is = 0; is < static_cast<int>(particles.size()); ++is) {
+    const auto& particle = *particles[is];
+    for (int ip = 0; ip < particle.Np; ++ip) {
+      float64 ratio = 0;
+      for (int dim = 0; dim < 3; ++dim) {
+        if (active[dim]) {
+          const int component = 2 - dim;
+          ratio =
+              std::max(ratio, std::abs(particle.xu(ip, component) - particle.xv(ip, component)) /
+                                  widths[dim]);
+        }
+      }
+      if (ratio > result.ratio) {
+        result.ratio    = ratio;
+        result.species  = is;
+        result.particle = ip;
+        std::memcpy(&result.id, &particle.xu(ip, 6), sizeof(result.id));
+        for (int dim = 0; dim < 3; ++dim) {
+          result.before[dim] = particle.xv(ip, dim);
+          result.after[dim]  = particle.xu(ip, dim);
+        }
+      }
+    }
+  }
+  return result;
+}
+
+void HybridChunk::prepare_particle_migration()
+{
+  for (auto& particle : particles) {
+    particle->count(0, particle->Np - 1, true, order);
+  }
+}
+
+void HybridChunk::reset_load()
+{
+  const int num_cells = dims[0] * dims[1] * dims[2];
+
+  load[LoadCell] = option.value("cell_load", 1.0);
+  if (option.contains("cell_load_by_chunk")) {
+    const auto& cell_load_by_chunk = option.at("cell_load_by_chunk");
+    const int   id                 = get_id();
+    if (!cell_load_by_chunk.is_array() || id >= static_cast<int>(cell_load_by_chunk.size())) {
+      throw std::invalid_argument("cell_load_by_chunk must include every Hybrid chunk");
+    }
+    load[LoadCell] = cell_load_by_chunk.at(id).get<float64>();
+    if (!std::isfinite(load[LoadCell]) || load[LoadCell] < 0) {
+      throw std::invalid_argument("cell_load_by_chunk entries must be finite and nonnegative");
+    }
+  }
+  load[LoadParticle] = 0;
+  for (const auto& particle : particles) {
+    load[LoadParticle] += static_cast<float64>(particle->Np) / num_cells;
+  }
+}
+
+void HybridChunk::setup(nix::json& config)
+{
+  const float64 delh = config["delh"].get<float64>();
+
+  option = config.value("option", nix::json::object());
+  if (!option.is_object()) {
+    option = nix::json::object();
+  }
+  order           = particle_order;
+  num_species     = config["Ns"].get<int>();
+  light_speed     = config["cc"].get<float64>();
+  adiabatic_index = config["gamma"].get<float64>();
+  // cold electrons unless the example sets the entropy of its initial state
+  electron_entropy = 0;
+  if (num_species < 0) {
+    throw std::invalid_argument("Hybrid setup requires a nonnegative number of species");
+  }
+  if (!std::isfinite(delh) || delh <= 0) {
+    throw std::invalid_argument("Hybrid setup requires positive finite grid spacing");
+  }
+  if (!std::isfinite(light_speed) || light_speed <= 0) {
+    throw std::invalid_argument("Hybrid setup requires positive finite light speed");
+  }
+  if (!std::isfinite(adiabatic_index) || adiabatic_index <= 1) {
+    throw std::invalid_argument("Hybrid setup requires a finite adiabatic index above one");
+  }
+
+  set_boundary_margin(hybrid::boundary_margin);
+  set_coordinate(delh, delh, delh);
+
+  allocate();
+
+  particles.resize(num_species);
+  for (auto& particle : particles) {
+    particle    = std::make_shared<nix::XtensorParticle>(0, *this);
+    particle->q = 0;
+    particle->m = 0;
+  }
+
+  allocate_mpi_buffers();
+  reset_load();
+}
+
+BoundaryMode HybridChunk::get_halo_mode(HaloTarget target)
+{
+  switch (target) {
+  case HaloFluid:
+  case HaloOhmMoment:
+  case HaloWorkFluid:
+    return BoundaryCopy10;
+  case HaloFieldCell:
+  case HaloFieldStaggered:
+  case HaloFieldFlux:
+  case HaloWorkFieldCell:
+  case HaloWorkFieldStaggered:
+    return BoundaryCopy6;
+  case HaloMoment:
+    return BoundaryMomentCopy;
+  case HaloMomentAccum:
+    return BoundaryMomentAccum;
+  case HaloPhaseCell:
+    return BoundaryCopy9;
+  }
+  throw std::invalid_argument("unknown Hybrid halo target");
+}
+
+namespace
+{
+/// call f(array) with the array of a halo target
+template <typename F>
+void with_halo_array(HybridChunk::DataContainer& data, HaloTarget target, F&& f)
+{
+  switch (target) {
+  case HaloFluid:
+    return f(data.fluid);
+  case HaloFieldCell:
+    return f(data.field_cell);
+  case HaloFieldStaggered:
+    return f(data.field_staggered);
+  case HaloMoment:
+  case HaloMomentAccum:
+    return f(data.moment_kinetic);
+  case HaloPhaseCell:
+    return f(data.phase_cell);
+  case HaloFieldFlux:
+    return f(data.mc2.edge_electric);
+  case HaloOhmMoment:
+    return f(data.ohm.moment);
+  case HaloWorkFluid:
+    return f(data.work_fluid);
+  case HaloWorkFieldCell:
+    return f(data.work_field_cell);
+  case HaloWorkFieldStaggered:
+    return f(data.work_field_staggered);
+  }
+  throw std::invalid_argument("unknown Hybrid halo target");
+}
+} // namespace
+
+namespace
+{
+/// strided view slice selecting one layer of dimension dim (0: z, 1: y, 2: x)
+xt::xstrided_slice_vector make_layer_slice(int dim, int layer)
+{
+  xt::xstrided_slice_vector slice(3, xt::all());
+  slice[dim] = layer;
+  slice.push_back(xt::ellipsis());
+  return slice;
+}
+} // namespace
+
+void HybridChunk::halo_pack(HaloTarget target)
+{
+  auto data = get_internal_data();
+  with_halo_array(data, target, [&](auto& array) { boundary_pack(array, get_halo_mode(target)); });
+}
+
+void HybridChunk::halo_begin(HaloTarget target)
+{
+  auto data = get_internal_data();
+  with_halo_array(data, target, [&](auto& array) { boundary_begin(array, get_halo_mode(target)); });
+}
+
+void HybridChunk::halo_end(HaloTarget target)
+{
+  auto data = get_internal_data();
+  with_halo_array(data, target, [&](auto& array) { boundary_end(array, get_halo_mode(target)); });
+}
+
+void HybridChunk::halo_unpack(HaloTarget target)
+{
+  auto data = get_internal_data();
+  with_halo_array(data, target,
+                  [&](auto& array) { boundary_unpack(array, get_halo_mode(target)); });
+  set_boundary_halo(target);
+  // an accumulated halo is followed by a copy exchange (HaloMoment), which fills them
+  if (target != HaloMomentAccum) {
+    with_halo_array(data, target, [&](auto& array) { fill_inactive_halo(array); });
+  }
+}
+
+void HybridChunk::set_boundary_halo(HaloTarget)
+{
+}
+
+bool HybridChunk::is_physical_boundary(int dir, int side) const
+{
+  const std::array<bool, 3> active = {has_zdim(), has_ydim(), has_xdim()};
+  std::array<int, 3>        offset = {0, 0, 0};
+  offset[dir]                      = side;
+  return active[dir] && get_nb_rank(offset[0], offset[1], offset[2]) == MPI_PROC_NULL;
+}
+
+void HybridChunk::set_mirror_boundary(HaloTarget target)
+{
+  // cell-centered values are mirrored about the boundary face; the normal component of the
+  // staggered magnetic field lives on the faces and is mirrored about the boundary face, which
+  // itself is advanced by the constrained-transport update
+  const bool staggered = target == HaloFieldStaggered || target == HaloWorkFieldStaggered;
+  if (target == HaloFieldFlux || target == HaloMomentAccum) {
+    return;
+  }
+
+  auto       data  = get_internal_data();
+  const int  nb    = boundary_margin;
+  const auto lower = std::array<int, 3>{Lbz, Lby, Lbx};
+  const auto upper = std::array<int, 3>{Ubz, Uby, Ubx};
+
+  with_halo_array(data, target, [&](auto& array) {
+    const auto copy_layer = [&](int dir, int dst, int src, int component) {
+      auto dst_slice = make_layer_slice(dir, dst);
+      auto src_slice = make_layer_slice(dir, src);
+      if (component >= 0) {
+        dst_slice.back() = component;
+        src_slice.back() = component;
+      }
+      auto destination = xt::strided_view(array, dst_slice);
+      destination      = xt::strided_view(array, src_slice);
+    };
+
+    for (int dir = 0; dir < 3; ++dir) {
+      const int normal = field_component::magnetic_z - dir;
+      if (is_physical_boundary(dir, -1)) {
+        if (staggered) {
+          for (int k = 1; k <= nb; ++k) {
+            for (int c = field_component::magnetic_x; c <= field_component::magnetic_z; ++c) {
+              if (c != normal) {
+                copy_layer(dir, lower[dir] - k, lower[dir] + k - 1, c);
+              } else if (k < nb) {
+                copy_layer(dir, lower[dir] - 1 - k, lower[dir] - 1 + k, c);
+              }
+            }
+          }
+        } else {
+          for (int k = 1; k <= nb; ++k) {
+            copy_layer(dir, lower[dir] - k, lower[dir] + k - 1, -1);
+          }
+        }
+      }
+      if (is_physical_boundary(dir, +1)) {
+        for (int k = 1; k <= nb; ++k) {
+          if (staggered) {
+            for (int c = field_component::magnetic_x; c <= field_component::magnetic_z; ++c) {
+              copy_layer(dir, upper[dir] + k, c != normal ? upper[dir] - k + 1 : upper[dir] - k, c);
+            }
+          } else {
+            copy_layer(dir, upper[dir] + k, upper[dir] - k + 1, -1);
+          }
+        }
+      }
+    }
+  });
+}
+
+template <typename Array>
+void HybridChunk::fill_inactive_halo(Array& array)
+{
+  // A dimension without extent has no neighbors, so the exchange leaves its ghost layers
+  // untouched. Copy the interior layer to them, as the legacy periodic boundary does, so that
+  // differences along that dimension vanish in every stencil.
+  const std::array<bool, 3> inactive = {!has_zdim(), !has_ydim(), !has_xdim()};
+  const std::array<int, 3>  interior = {Lbz, Lby, Lbx};
+  const auto                stride   = cell_strides(array);
+  for (int dim = 0; dim < 3; ++dim) {
+    if (!inactive[dim]) {
+      continue;
+    }
+    for (int layer = 0; layer < static_cast<int>(array.shape()[dim]); ++layer) {
+      if (layer == interior[dim]) {
+        continue;
+      }
+      int bound[3][2]  = {{0, static_cast<int>(array.shape()[0]) - 1},
+                          {0, static_cast<int>(array.shape()[1]) - 1},
+                          {0, static_cast<int>(array.shape()[2]) - 1}};
+      bound[dim][0]    = layer;
+      bound[dim][1]    = layer;
+      const auto shift = static_cast<std::ptrdiff_t>(interior[dim] - layer) *
+                         static_cast<std::ptrdiff_t>(stride[dim]);
+      for_each_cell_row(array, bound, [&](float64* row, size_t count) {
+        std::memcpy(row, row + shift, count * sizeof(float64));
+      });
+    }
+  }
+}
+
+void HybridChunk::copy_state_to_work()
+{
+  auto data = get_internal_data();
+  for (int iz = 0; iz < static_cast<int>(data.fluid.shape()[0]); ++iz) {
+    for (int iy = 0; iy < static_cast<int>(data.fluid.shape()[1]); ++iy) {
+      for (int ix = 0; ix < static_cast<int>(data.fluid.shape()[2]); ++ix) {
+        for (int comp = 0; comp < num_fluid_components; ++comp) {
+          data.work_fluid(iz, iy, ix, comp) = data.fluid(iz, iy, ix, comp);
+        }
+        for (int comp = 0; comp < num_field_components; ++comp) {
+          data.work_field_cell(iz, iy, ix, comp)      = data.field_cell(iz, iy, ix, comp);
+          data.work_field_staggered(iz, iy, ix, comp) = data.field_staggered(iz, iy, ix, comp);
+        }
+      }
+    }
+  }
+}
+
+void HybridChunk::commit_work_to_state()
+{
+  auto data = get_internal_data();
+  for (int iz = 0; iz < static_cast<int>(data.fluid.shape()[0]); ++iz) {
+    for (int iy = 0; iy < static_cast<int>(data.fluid.shape()[1]); ++iy) {
+      for (int ix = 0; ix < static_cast<int>(data.fluid.shape()[2]); ++ix) {
+        for (int c = 0; c < num_fluid_components; ++c) {
+          data.fluid(iz, iy, ix, c) = data.work_fluid(iz, iy, ix, c);
+        }
+        for (int c = 0; c < num_field_components; ++c) {
+          data.field_cell(iz, iy, ix, c)      = data.work_field_cell(iz, iy, ix, c);
+          data.field_staggered(iz, iy, ix, c) = data.work_field_staggered(iz, iy, ix, c);
+        }
+      }
+    }
+  }
+}
+
+namespace
+{
+/// charge-to-mass ratios of the kinetic species
+std::vector<float64> kinetic_charge_to_mass(const HybridChunk::ParticleVec& particles)
+{
+  std::vector<float64> result;
+  result.reserve(particles.size());
+  for (const auto& particle : particles) {
+    result.push_back(particle->q / particle->m);
+  }
+  return result;
+}
+
+/// c * rot(B) of the work cell field in the interior cells; stride (z, y, x) is the
+/// neighbor offset, 0 along a dimension without extent
+void compute_curl_b(HybridChunk::DataContainer& data, const engine::GridSpacing& spacing,
+                    float64 light_speed, const std::array<int, 3>& stride)
+{
+  auto&     b  = data.work_field_cell;
+  const int sz = stride[0];
+  const int sy = stride[1];
+  const int sx = stride[2];
+  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
+    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
+      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
+        engine::curl_magnetic(&b(iz, iy, ix + sx, 0), &b(iz, iy, ix - sx, 0),
+                              &b(iz, iy + sy, ix, 0), &b(iz, iy - sy, ix, 0),
+                              &b(iz + sz, iy, ix, 0), &b(iz - sz, iy, ix, 0), spacing, light_speed,
+                              &data.curl_b(iz, iy, ix, 0));
+      }
+    }
+  }
+}
+} // namespace
+
+void HybridChunk::compute_phase_speed_cell(const engine::PhaseSpeedParameters& parameters)
+{
+  auto       data           = get_internal_data();
+  const auto charge_to_mass = kinetic_charge_to_mass(data.particles);
+  // along a dimension without extent only the interior layer; the exchange of phase_cell
+  // copies it to the ghost layers
+  const int z_begin = has_zdim() ? 0 : Lbz;
+  const int z_end   = has_zdim() ? static_cast<int>(data.phase_cell.shape()[0]) - 1 : Ubz;
+  const int y_begin = has_ydim() ? 0 : Lby;
+  const int y_end   = has_ydim() ? static_cast<int>(data.phase_cell.shape()[1]) - 1 : Uby;
+  const int x_begin = has_xdim() ? 0 : Lbx;
+  const int x_end   = has_xdim() ? static_cast<int>(data.phase_cell.shape()[2]) - 1 : Ubx;
+  for (int iz = z_begin; iz <= z_end; ++iz) {
+    for (int iy = y_begin; iy <= y_end; ++iy) {
+      for (int ix = x_begin; ix <= x_end; ++ix) {
+        const float64* fluid = &data.fluid(iz, iy, ix, 0);
+        const float64* field = &data.field_cell(iz, iy, ix, 0);
+        float64*       phase = &data.phase_cell(iz, iy, ix, 0, 0);
+        if (data.num_species == 0) {
+          engine::default_phase_speed(fluid, field, parameters, phase);
+        } else {
+          engine::default_phase_speed(fluid, field, data.num_species,
+                                      &data.moment_kinetic(iz, iy, ix, 0, 0), charge_to_mass.data(),
+                                      parameters, phase);
+        }
+      }
+    }
+  }
+}
+
+void HybridChunk::compute_phase_speed_face()
+{
+  mc2.compute_phase_face(phase_cell);
+}
+
+float64 HybridChunk::get_max_courant_number(float64 delt) const
+{
+  // legacy PhaseSpeed::max_delt: the fastest signal in any direction against the finest spacing
+  const float64 delta   = std::min({delx, dely, delz});
+  float64       courant = 0;
+  for (int iz = Lbz; iz <= Ubz; ++iz) {
+    for (int iy = Lby; iy <= Uby; ++iy) {
+      for (int ix = Lbx; ix <= Ubx; ++ix) {
+        float64 vmax = 0;
+        for (int dir = 0; dir < num_phase_directions; ++dir) {
+          vmax = std::max({vmax, phase_cell(iz, iy, ix, dir, 0), phase_cell(iz, iy, ix, dir, 1)});
+        }
+        courant = std::max(courant, delt * vmax / delta);
+      }
+    }
+  }
+  return courant;
+}
+
+void HybridChunk::compute_mc2_flux(float64 delt, const engine::FluidParameters& parameters)
+{
+  mc2.compute_face_fluxes(work_fluid, work_field_cell, work_field_staggered, delt, parameters);
+  mc2.compute_edge_electric(light_speed);
+}
+
+void HybridChunk::advance_magnetic(float64 delt, const engine::GridSpacing& spacing)
+{
+  mc2.advance_magnetic(field_staggered, work_field_staggered, spacing, light_speed, delt);
+}
+
+void HybridChunk::magnetic_face_to_cell()
+{
+  auto       data   = get_internal_data();
+  const auto stride = get_stride();
+  const int  sz     = stride[0];
+  const int  sy     = stride[1];
+  const int  sx     = stride[2];
+  // one ghost cell along each dimension with extent (for rot B), none along the others
+  for (int iz = data.Lbz - sz; iz <= data.Ubz + sz; ++iz) {
+    for (int iy = data.Lby - sy; iy <= data.Uby + sy; ++iy) {
+      for (int ix = data.Lbx - sx; ix <= data.Ubx + sx; ++ix) {
+        data.work_field_cell(iz, iy, ix, field_component::magnetic_x) =
+            engine::magnetic_face_to_cell(
+                field_component::magnetic_x,
+                data.work_field_staggered(iz, iy, ix, field_component::magnetic_x),
+                data.work_field_staggered(iz, iy, ix - sx, field_component::magnetic_x));
+        data.work_field_cell(iz, iy, ix, field_component::magnetic_y) =
+            engine::magnetic_face_to_cell(
+                field_component::magnetic_y,
+                data.work_field_staggered(iz, iy, ix, field_component::magnetic_y),
+                data.work_field_staggered(iz, iy - sy, ix, field_component::magnetic_y));
+        data.work_field_cell(iz, iy, ix, field_component::magnetic_z) =
+            engine::magnetic_face_to_cell(
+                field_component::magnetic_z,
+                data.work_field_staggered(iz, iy, ix, field_component::magnetic_z),
+                data.work_field_staggered(iz - sz, iy, ix, field_component::magnetic_z));
+      }
+    }
+  }
+}
+
+void HybridChunk::advance_fluid(float64 delt, const engine::FluidParameters& parameters,
+                                const engine::GridSpacing& spacing,
+                                const engine::FluxSpacing& flux_spacing)
+{
+  auto data = get_internal_data();
+  compute_curl_b(data, spacing, light_speed, get_stride());
+
+  // conservative update from the accepted state, then recover primitive variables
+  auto&      flux   = data.mc2.fluid_flux;
+  const auto stride = get_stride();
+  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
+    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
+      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
+        const float64* current = &data.current_kinetic(iz, iy, ix, 0);
+        const float64* field   = &data.work_field_cell(iz, iy, ix, 0);
+        float64        uc[num_conserved_components];
+        float64        rh[num_conserved_components];
+        float64        vc[num_conserved_components];
+        engine::conservative(&data.fluid(iz, iy, ix, 0), &data.field_cell(iz, iy, ix, 0),
+                             parameters, uc);
+        engine::fluid_rhs(delt, field, current, parameters, rh);
+        engine::advance_conserved_fluid(
+            uc, &flux(iz, iy, ix - stride[2], 0, 0), &flux(iz, iy, ix, 0, 0),
+            &flux(iz, iy - stride[1], ix, 1, 0), &flux(iz, iy, ix, 1, 0),
+            &flux(iz - stride[0], iy, ix, 2, 0), &flux(iz, iy, ix, 2, 0), rh, flux_spacing, vc);
+        engine::primitive(vc, field, &data.curl_b(iz, iy, ix, 0), current, parameters,
+                          &data.work_fluid(iz, iy, ix, 0));
+      }
+    }
+  }
+}
+
+void HybridChunk::advance_magnetic_rk3(float64 delt, const engine::GridSpacing& spacing,
+                                       const engine::Rk3Coefficients& coefficients)
+{
+  mc2.advance_magnetic_rk3(field_staggered, work_field_staggered, spacing, light_speed, delt,
+                           coefficients);
+}
+
+void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficients& coefficients,
+                                        const engine::FluidParameters& parameters,
+                                        const engine::FluxSpacing&     flux_spacing)
+{
+  auto       data   = get_internal_data();
+  auto&      flux   = data.mc2.fluid_flux;
+  const auto stride = get_stride();
+  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
+    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
+      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
+        const float64* stage_field = &data.work_field_cell(iz, iy, ix, 0);
+        float64        u0[num_conserved_components];
+        float64        u1[num_conserved_components];
+        float64        rh[num_conserved_components];
+        engine::conservative(&data.fluid(iz, iy, ix, 0), &data.field_cell(iz, iy, ix, 0),
+                             parameters, u0);
+        engine::conservative(&data.work_fluid(iz, iy, ix, 0), stage_field, parameters, u1);
+        engine::fluid_rhs(delt, stage_field, &data.current_kinetic(iz, iy, ix, 0), parameters, rh);
+        engine::advance_conserved_fluid_rk3(
+            u0, u1, &flux(iz, iy, ix - stride[2], 0, 0), &flux(iz, iy, ix, 0, 0),
+            &flux(iz, iy - stride[1], ix, 1, 0), &flux(iz, iy, ix, 1, 0),
+            &flux(iz - stride[0], iy, ix, 2, 0), &flux(iz, iy, ix, 2, 0), rh, flux_spacing,
+            coefficients, &data.work_conserved(iz, iy, ix, 0));
+      }
+    }
+  }
+}
+
+void HybridChunk::recover_primitive(const engine::FluidParameters& parameters,
+                                    const engine::GridSpacing&     spacing)
+{
+  auto data = get_internal_data();
+  compute_curl_b(data, spacing, light_speed, get_stride());
+
+  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
+    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
+      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
+        engine::primitive(&data.work_conserved(iz, iy, ix, 0), &data.work_field_cell(iz, iy, ix, 0),
+                          &data.curl_b(iz, iy, ix, 0), &data.current_kinetic(iz, iy, ix, 0),
+                          parameters, &data.work_fluid(iz, iy, ix, 0));
+      }
+    }
+  }
+}
+
+void HybridChunk::compute_ohm_moment(float64 ion_charge_to_mass, float64 electron_charge_to_mass)
+{
+  const auto charge_to_mass = kinetic_charge_to_mass(particles);
+  ohm.compute_moment(work_fluid, moment_kinetic, num_species, charge_to_mass.data(),
+                     ion_charge_to_mass, electron_charge_to_mass);
+}
+
+void HybridChunk::compute_ohm_source(const engine::GridSpacing& spacing)
+{
+  ohm.compute_source(work_field_cell, light_speed, spacing.x, spacing.y, spacing.z);
+}
+
+void HybridChunk::filter_electric()
+{
+  auto data = get_internal_data();
+  engine::filter_electric_once(data, has_zdim(), has_ydim(), has_xdim());
+}
+
+void HybridChunk::average_work_state()
+{
+  auto data = get_internal_data();
+  for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
+    for (int iy = data.Lby; iy <= data.Uby; ++iy) {
+      for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
+        for (int c = 0; c < num_fluid_components; ++c) {
+          data.work_fluid(iz, iy, ix, c) =
+              0.5 * (data.work_fluid(iz, iy, ix, c) + data.fluid(iz, iy, ix, c));
+        }
+        for (int c = 0; c < num_field_components; ++c) {
+          data.work_field_cell(iz, iy, ix, c) =
+              0.5 * (data.work_field_cell(iz, iy, ix, c) + data.field_cell(iz, iy, ix, c));
+        }
+      }
+    }
+  }
+}
+
+void HybridChunk::push_particle(float64 delt)
+{
+  auto data = get_internal_data();
+  engine::push_particles(data, data.work_field_cell, delt);
+}
+
+void HybridChunk::rollback_particle()
+{
+  auto data = get_internal_data();
+  engine::rollback_particles(data);
+}
+
+void HybridChunk::deposit_moment()
+{
+  auto data = get_internal_data();
+  engine::deposit_moments(data);
+}
+
+void HybridChunk::append_periodic_moment()
+{
+  auto data = get_internal_data();
+
+  const auto exchange_axis = [&](int axis) {
+    const int nb    = data.boundary_margin;
+    const int lower = axis == 0 ? data.Lbz : axis == 1 ? data.Lby : data.Lbx;
+    const int upper = axis == 0 ? data.Ubz : axis == 1 ? data.Uby : data.Ubx;
+
+    std::array<int, 3> lower_begin = {0, 0, 0};
+    std::array<int, 3> lower_end   = {static_cast<int>(data.moment_kinetic.shape()[0]) - 1,
+                                      static_cast<int>(data.moment_kinetic.shape()[1]) - 1,
+                                      static_cast<int>(data.moment_kinetic.shape()[2]) - 1};
+    std::array<int, 3> upper_begin = lower_begin;
+    std::array<int, 3> upper_end   = lower_end;
+    lower_begin[axis]              = lower - nb;
+    lower_end[axis]                = lower + nb - 1;
+    upper_begin[axis]              = upper - nb + 1;
+    upper_end[axis]                = upper + nb;
+
+    const auto pack = [&](const std::array<int, 3>& begin, const std::array<int, 3>& end) {
+      std::vector<float64> buffer;
+      buffer.reserve(static_cast<size_t>(end[0] - begin[0] + 1) *
+                     static_cast<size_t>(end[1] - begin[1] + 1) *
+                     static_cast<size_t>(end[2] - begin[2] + 1) *
+                     static_cast<size_t>(data.num_species) * num_moment_components);
+      for (int iz = begin[0]; iz <= end[0]; ++iz) {
+        for (int iy = begin[1]; iy <= end[1]; ++iy) {
+          for (int ix = begin[2]; ix <= end[2]; ++ix) {
+            for (int species = 0; species < data.num_species; ++species) {
+              for (int component = 0; component < num_moment_components; ++component) {
+                buffer.push_back(data.moment_kinetic(iz, iy, ix, species, component));
+              }
+            }
+          }
+        }
+      }
+      return buffer;
+    };
+
+    const auto lower_buffer = pack(lower_begin, lower_end);
+    const auto upper_buffer = pack(upper_begin, upper_end);
+    const auto unpack_add   = [&](const std::array<int, 3>& begin, const std::array<int, 3>& end,
+                                const std::vector<float64>& buffer) {
+      size_t n = 0;
+      for (int iz = begin[0]; iz <= end[0]; ++iz) {
+        for (int iy = begin[1]; iy <= end[1]; ++iy) {
+          for (int ix = begin[2]; ix <= end[2]; ++ix) {
+            for (int species = 0; species < data.num_species; ++species) {
+              for (int component = 0; component < num_moment_components; ++component) {
+                data.moment_kinetic(iz, iy, ix, species, component) += buffer[n++];
+              }
+            }
+          }
+        }
+      }
+    };
+
+    unpack_add(lower_begin, lower_end, upper_buffer);
+    unpack_add(upper_begin, upper_end, lower_buffer);
+  };
+
+  exchange_axis(0);
+  exchange_axis(1);
+  exchange_axis(2);
+}
+
+void HybridChunk::filter_moment()
+{
+  auto data = get_internal_data();
+  engine::filter_moments_once(data, has_zdim(), has_ydim(), has_xdim());
+}
+
+void HybridChunk::compute_current()
+{
+  auto data = get_internal_data();
+  engine::derive_current(data);
+}
+} // namespace hybrid

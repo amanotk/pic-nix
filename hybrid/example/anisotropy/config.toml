@@ -1,0 +1,48 @@
+# Parallel ion firehose instability in one dimension (Seough et al. 2015)
+#
+# The 64 d_i domain has the magnetic field along x, with beta_para = 5 and beta_perp = 0.5 for
+# the ions and beta = 0.5 for the electrons. The right-hand polarized firehose mode grows from
+# the particle noise with the maximum linear growth rate 0.27 at k d_i = 0.41 (box mode 4).
+# t = 100 takes 10000 steps: run with `-t 100.005`.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 10
+
+[[diagnostic]]
+  name = 'field'
+  interval = 50
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 50
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 100
+
+  [application.rebalance]
+    interval = 1000
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  Nx = 256
+  Ny = 1
+  Nz = 1
+  Cx = 16
+  Cy = 1
+  Cz = 1
+  Ns = 1
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.01
+  delh = 0.25
+  mie = 100.0
+  Npc = 256
+  betae = 0.5
+  vpa = 1.5811388300841898
+  vpe = 0.5

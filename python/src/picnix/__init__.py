@@ -8,6 +8,7 @@ from importlib import import_module
 DEFAULT_LOG_PREFIX = "log"
 DEFAULT_LOAD_PREFIX = "load"
 DEFAULT_FIELD_PREFIX = "field"
+DEFAULT_FLUID_PREFIX = "fluid"
 DEFAULT_PARTICLE_PREFIX = "particle"
 DEFAULT_TRACER_PREFIX = "tracer"
 DEFAULT_TRACKER_PREFIX = "tracker"
@@ -19,18 +20,21 @@ _LAZY_MODULES = {
     "particle": ".particle",
     "run": ".run",
     "restart": ".restart",
+    "hybrid": ".hybrid",
 }
 
 __all__ = [
     "DEFAULT_LOG_PREFIX",
     "DEFAULT_LOAD_PREFIX",
     "DEFAULT_FIELD_PREFIX",
+    "DEFAULT_FLUID_PREFIX",
     "DEFAULT_PARTICLE_PREFIX",
     "DEFAULT_TRACER_PREFIX",
     "DEFAULT_TRACKER_PREFIX",
     "Run",
     "Tracer",
     "Histogram2D",
+    "get_vector_potential2d",
     "get_wk_spectrum",
     "plot_wk_spectrum",
     "sort_and_split_particle_id",

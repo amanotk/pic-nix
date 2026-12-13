@@ -1,0 +1,53 @@
+# Electromagnetic ion beam instability in one dimension (Amano 2018, Run-2A)
+#
+# The 256-long domain (in units of the ion inertial length, 1024 cells) has the magnetic field
+# along x. A beam of density 0.02 streams through the core at 10 v_A (drifts +9.8 and -0.2, zero
+# net current), so the right-hand resonant mode grows from the particle noise (linear growth
+# rate 0.20 at k = 0.12, modes 4 to 6 of the box) and saturates at t ~ 50. t = 100 takes 10000
+# steps: run with `-t 100.005`.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 10
+
+[[diagnostic]]
+  name = 'field'
+  interval = 50
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 50
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 100
+
+  [application.rebalance]
+    interval = 1000
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  Nx = 1024
+  Ny = 1
+  Nz = 1
+  Cx = 16
+  Cy = 1
+  Cz = 1
+  Ns = 2
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.01
+  delh = 0.25
+  Npc = 512
+  mie = 100.0
+  betae = 1.0
+  vcpa = 0.7071067811865476
+  vcpe = 0.7071067811865476
+  nb = 0.02
+  vbd = 10.0
+  vbpa = 0.7071067811865476
+  vbpe = 0.7071067811865476

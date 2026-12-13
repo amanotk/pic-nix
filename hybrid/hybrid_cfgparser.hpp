@@ -1,0 +1,73 @@
+// -*- C++ -*-
+#ifndef _HYBRID_CFGPARSER_HPP_
+#define _HYBRID_CFGPARSER_HPP_
+
+#include "hybrid.hpp"
+#include "nix/cfgparser.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <utility>
+
+namespace hybrid
+{
+///
+/// @brief Configuration parser of the Hybrid code
+///
+/// An example with a fixed domain gives its length along the longest direction through
+/// `domain_length` (see HybridApplicationInterface::get_domain_length). The grid spacing is then
+/// `delh = length / max(Nx, Ny, Nz)`, and the configuration must not set `delh` itself. Without a
+/// fixed domain (a length of zero), `delh` is read from the configuration as before.
+///
+class HybridCfgParser : public nix::CfgParser
+{
+public:
+  using DomainLength = std::function<float64(const nix::json& parameter)>;
+
+  explicit HybridCfgParser(DomainLength domain_length = nullptr)
+      : domain_length(std::move(domain_length))
+  {
+  }
+
+  bool validate(nix::json& object) override
+  {
+    if (object["parameter"].is_object() && derive_grid_spacing(object["parameter"]) == false) {
+      return false;
+    }
+    return nix::CfgParser::validate(object);
+  }
+
+protected:
+  DomainLength domain_length;
+
+  bool derive_grid_spacing(nix::json& parameter)
+  {
+    const float64 length = domain_length ? domain_length(parameter) : 0;
+    if (length == 0) {
+      return true;
+    }
+    if (!std::isfinite(length) || length < 0) {
+      std::cerr << "Hybrid domain length must be positive and finite\n";
+      return false;
+    }
+    if (parameter.contains("delh")) {
+      std::cerr << "Configuration must not set `delh`: this example derives it from the domain "
+                   "length and the number of cells\n";
+      return false;
+    }
+
+    const int nmax =
+        std::max({parameter.value("Nx", 1), parameter.value("Ny", 1), parameter.value("Nz", 1)});
+    if (nmax <= 0) {
+      std::cerr << "Hybrid number of cells must be positive\n";
+      return false;
+    }
+    parameter["delh"] = length / nmax;
+    return true;
+  }
+};
+} // namespace hybrid
+
+#endif

@@ -254,7 +254,8 @@ TEST_CASE("push_boris")
     simd_f64 bz_simd = xsimd::load_unaligned(bz.data());
     simd_f64 cc_simd = cc;
 
-    push_boris(ux_simd, uy_simd, uz_simd, ex_simd, ey_simd, ez_simd, bx_simd, by_simd, bz_simd, cc_simd);
+    push_boris(ux_simd, uy_simd, uz_simd, ex_simd, ey_simd, ez_simd, bx_simd, by_simd, bz_simd,
+               cc_simd);
 
     bool status = true;
     for (int i = 0; i < simd_f64::size; i++) {
@@ -264,6 +265,81 @@ TEST_CASE("push_boris")
       status = status & (std::abs(uz[i] - uz_simd.get(i)) < epsilon);
     }
 
+    REQUIRE(status == true);
+  }
+}
+
+TEST_CASE("push_boris_nonrelativistic")
+{
+  SECTION("combined electric and magnetic impulse")
+  {
+    float64 vx = 0.3;
+    float64 vy = -0.2;
+    float64 vz = 0.1;
+    push_boris_nonrelativistic(vx, vy, vz, 0.05, -0.03, 0.02, 0.1, -0.2, 0.15);
+    REQUIRE(std::abs(vx - 0.35156177156177154) < epsilon);
+    REQUIRE(std::abs(vy + 0.3413519813519814) < epsilon);
+    REQUIRE(std::abs(vz - 0.06382284382284384) < epsilon);
+  }
+  SECTION("magnetic rotation preserves speed")
+  {
+    float64 vx = 0.3;
+    float64 vy = -0.2;
+    float64 vz = 0.1;
+    push_boris_nonrelativistic(vx, vy, vz, 0.0, 0.0, 0.0, 0.4, 0.7, -1.3);
+    REQUIRE(std::abs(vx * vx + vy * vy + vz * vz - 0.14) < epsilon);
+  }
+  SECTION("non-relativistic limit of push_boris")
+  {
+    // push_boris divides the magnetic field by sqrt(cc^2 + u^2), which tends to cc
+    const float64 cc = 1.0e+8;
+    float64       ux = 0.3;
+    float64       uy = -0.2;
+    float64       uz = 0.1;
+    float64       vx = ux;
+    float64       vy = uy;
+    float64       vz = uz;
+    push_boris(ux, uy, uz, 0.05, -0.03, 0.02, 0.1 * cc, -0.2 * cc, 0.15 * cc, cc);
+    push_boris_nonrelativistic(vx, vy, vz, 0.05, -0.03, 0.02, 0.1, -0.2, 0.15);
+    REQUIRE(std::abs(ux - vx) < 1.0e-12);
+    REQUIRE(std::abs(uy - vy) < 1.0e-12);
+    REQUIRE(std::abs(uz - vz) < 1.0e-12);
+  }
+  SECTION("xsimd")
+  {
+    std::random_device seed;
+    std::mt19937_64    engine(seed());
+    uniform_rand       rand(-1, 1);
+
+    aligned_vector<float64> v(9 * simd_f64::size);
+    for (auto& value : v) {
+      value = rand(engine);
+    }
+    float64* vx = &v[0 * simd_f64::size];
+    float64* vy = &v[1 * simd_f64::size];
+    float64* vz = &v[2 * simd_f64::size];
+    float64* ex = &v[3 * simd_f64::size];
+    float64* ey = &v[4 * simd_f64::size];
+    float64* ez = &v[5 * simd_f64::size];
+    float64* bx = &v[6 * simd_f64::size];
+    float64* by = &v[7 * simd_f64::size];
+    float64* bz = &v[8 * simd_f64::size];
+
+    simd_f64 vx_simd = xsimd::load_unaligned(vx);
+    simd_f64 vy_simd = xsimd::load_unaligned(vy);
+    simd_f64 vz_simd = xsimd::load_unaligned(vz);
+    push_boris_nonrelativistic(vx_simd, vy_simd, vz_simd, xsimd::load_unaligned(ex),
+                               xsimd::load_unaligned(ey), xsimd::load_unaligned(ez),
+                               xsimd::load_unaligned(bx), xsimd::load_unaligned(by),
+                               xsimd::load_unaligned(bz));
+
+    bool status = true;
+    for (int i = 0; i < simd_f64::size; i++) {
+      push_boris_nonrelativistic(vx[i], vy[i], vz[i], ex[i], ey[i], ez[i], bx[i], by[i], bz[i]);
+      status = status & (std::abs(vx[i] - vx_simd.get(i)) < epsilon);
+      status = status & (std::abs(vy[i] - vy_simd.get(i)) < epsilon);
+      status = status & (std::abs(vz[i] - vz_simd.get(i)) < epsilon);
+    }
     REQUIRE(status == true);
   }
 }
@@ -2244,4 +2320,3 @@ bool test_append_moment3d_xsimd(T_array& um, T_array& vm, T_int iz0, T_int iy0, 
     return false;
   }
 }
-
