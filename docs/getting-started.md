@@ -31,7 +31,7 @@ uv pip install --python .venv -e ./python
 Run with eight MPI processes and two OpenMP threads per process:  
 
 ```sh
-cd build/pic/example/beam/twostream
+cd build/example/pic/beam/twostream
 export OMP_NUM_THREADS=2
 mpiexec -n 8 ../main.out -e 86400 -t 200 -c config.toml
 ```

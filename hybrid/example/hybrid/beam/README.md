@@ -25,7 +25,7 @@ The waves grow from the particle noise and saturate at $`t \approx 50`$ with $`\
 ## Running  
 
 Configure the build with `-DPICNIX_BUILD_HYBRID=ON` (the Hybrid module is off by default).  
-The example is built in `<build>/hybrid/example/beam`, where `config.toml` is copied; run it there:  
+The example is built in `<build>/example/hybrid/beam`, where `config.toml` is copied; run it there:  
 
 ```sh
 mpiexec -n 16 ./main.out -c config.toml -t 100.005
@@ -41,7 +41,7 @@ The last output is at step 10000, $t = 100$; the run then takes one more step, w
 ## Quicklook  
 
 ```sh
-python <source>/hybrid/example/beam/quicklook.py data/profile.msgpack
+python <source>/hybrid/example/hybrid/beam/quicklook.py data/profile.msgpack
 ```
 
 The script needs the `picnix` package (`python/`) and reads the data with `picnix.hybrid.Run`.  
@@ -105,7 +105,7 @@ Other parameters need a new table from a linear dispersion solver.
 
 ## Validation  
 
-The CTest suite runs `hybrid/unittest/config/beam.toml` and `beam_np4.toml` in its regression, restart, decomposition and load-balancing tests.  
+The CTest suite runs `hybrid/unittest/config/hybrid/beam.toml` and `beam_np4.toml` in its regression, restart, decomposition and load-balancing tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  
 
 ## Reference  

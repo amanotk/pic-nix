@@ -23,7 +23,7 @@ By the ideal-MHD fast speeds of the two states, the fast rarefactions reach the 
 ## Running  
 
 Configure the build with `-DPICNIX_BUILD_HYBRID=ON` (the Hybrid module is off by default).  
-The example is built in `<build>/hybrid/example/riemann1d`, where `config.toml` is copied; run it there:  
+The example is built in `<build>/example/qntf/riemann1d`, where `config.toml` is copied; run it there:  
 
 ```sh
 mpiexec -n 4 ./main.out -c config.toml -t 0.5001
@@ -32,12 +32,12 @@ mpiexec -n 4 ./main.out -c config.toml -t 0.5001
 The number of MPI ranks must not exceed the number of chunks (`Cx = 4` in `config.toml`).  
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 64 steps ($`\Delta t_{\rm out} = 0.01`$).  
 The last output is at step 3200, $t = 0.5$; the run then takes one more step, which is not written.  
-`hybrid/unittest/config/riemann1d.toml` is a coarse version used by the CTest suite.  
+`hybrid/unittest/config/qntf/riemann1d.toml` is a coarse version used by the CTest suite.  
 
 ## Quicklook  
 
 ```sh
-python <source>/hybrid/example/riemann1d/quicklook.py -t 0.1 data/profile.msgpack
+python <source>/hybrid/example/qntf/riemann1d/quicklook.py -t 0.1 data/profile.msgpack
 ```
 
 The script needs the `picnix` package (`python/`) and reads the data with `picnix.hybrid.Run`.  
@@ -84,7 +84,7 @@ The Ohm solver runs with at most 50 iterations and the tolerance `1e-3`.
 
 ## Validation  
 
-The CTest suite runs `hybrid/unittest/config/riemann1d.toml` in its decomposition, restart and regression tests.  
+The CTest suite runs `hybrid/unittest/config/qntf/riemann1d.toml` in its decomposition, restart and regression tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  
 
 ## Reference  
