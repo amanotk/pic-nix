@@ -109,9 +109,12 @@ corresponding documentation in the same change:
 |---|---|
 | Basic build or run workflow | `docs/index.md` |
 | CMake options, dependencies, or host cache files | `docs/build.md` |
-| Configuration keys and defaults | `docs/configuration.md` |
-| Diagnostics, I/O, or output files | `docs/diagnostics.md` |
-| Equations, units, or normalization | `docs/units.md` |
+| Framework (`nix`) configuration keys: grid and chunks, output location, logging, load balancing, memory limits, checkpoints | `docs/framework/application.md` |
+| Diagnostic scheduling, I/O modes, ADIOS2, or restart behavior | `docs/framework/io.md` |
+| PIC configuration keys and defaults | `docs/configuration.md` |
+| PIC diagnostics and their output files | `docs/diagnostics.md` |
+| PIC equations, units, or normalization | `docs/units.md` |
+| PIC examples added, removed, or renamed | `docs/pic/examples.md` |
 | Simulation CLI or Python command entry points | `docs/cli.md` |
 
 Run `mkdocs build --strict` after documentation changes.  If a user-visible
