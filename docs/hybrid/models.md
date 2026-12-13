@@ -76,6 +76,8 @@ The [framework keys](../framework/application.md#grid-and-chunks) `Nx`, `Ny`,
 in examples that fix the domain length (`circular`, `riemann1d`, `vortex`):
 these derive `delh` from the domain length and the largest cell count and
 reject a configured `delh`.  
+Each chunk must have at least 2 cells along every direction in use, the width
+of the halo: for example, `Ny = 2` with `Cy = 2` is rejected.  
 
 The Hybrid module reads these `[parameter]` keys:  
 

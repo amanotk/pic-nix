@@ -94,6 +94,18 @@ function(add_hybrid_compare_test name dir_a dir_b step depends)
   set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
 endfunction()
 
+# compare the history.txt of the base directories <dir_a> and <dir_b> at the steps written in
+# both, at least <min_steps> of them, after the tests <depends> (see compare_history.cmake)
+set(HYBRID_COMPARE_HISTORY ${CMAKE_CURRENT_LIST_DIR}/compare_history.cmake)
+function(add_hybrid_history_test name dir_a dir_b min_steps depends)
+  add_test(
+    NAME ${name}
+    COMMAND ${CMAKE_COMMAND} -DA=${dir_a}/history.txt -DB=${dir_b}/history.txt
+      -DMIN_STEPS=${min_steps} -P ${HYBRID_COMPARE_HISTORY}
+  )
+  set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
+endfunction()
+
 function(add_hybrid_mpi_test name target nproc)
   set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
   file(MAKE_DIRECTORY ${tmpdir})
@@ -219,14 +231,14 @@ if(TARGET hybrid_beam)
       NAME ${name}_resume
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${config} -t 0.02
+        -c ${config} -t 0.035
         --load ${checkpoint_dir}
     )
     add_test(
       NAME ${name}_direct
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${config} -t 0.02
+        -c ${config} -t 0.035
     )
     set_tests_properties(${name}_save
       PROPERTIES
@@ -306,7 +318,7 @@ if(TARGET hybrid_beam)
       NAME ${name}_fixed
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${fixed_config} -t 0.03
+        -c ${fixed_config} -t 0.045
     )
     add_test(
       NAME ${name}_save
@@ -319,14 +331,14 @@ if(TARGET hybrid_beam)
       NAME ${name}_resume
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${rebalance_config} -t 0.03
+        -c ${rebalance_config} -t 0.045
         --load ${checkpoint_dir}
     )
     add_test(
       NAME ${name}_direct
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${rebalance_config} -t 0.03
+        -c ${rebalance_config} -t 0.045
     )
     set_tests_properties(${name}_fixed
       PROPERTIES
@@ -410,25 +422,43 @@ if(TARGET hybrid_beam)
     ${bindir}/test_hybrid_beam_short_run_np4/data
     3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4")
 
-  # restart: the resumed run must reproduce the direct run
+  # restart: the resumed run must reproduce the direct run, at the restored step 1 and at the
+  # steps 2 and 3 after it (the output of a step is written before its push)
   foreach(nproc IN ITEMS 1 2 4)
     set(restart test_hybrid_beam_restart_np${nproc})
-    add_hybrid_compare_test(${restart}_compare
+    foreach(step IN ITEMS 1 2 3)
+      add_hybrid_compare_test(${restart}_compare_step${step}
+        ${bindir}/${restart}/direct/data
+        ${bindir}/${restart}/resume/data
+        ${step} "${restart}_direct;${restart}_resume")
+    endforeach()
+    add_hybrid_history_test(${restart}_compare_history
       ${bindir}/${restart}/direct/data
       ${bindir}/${restart}/resume/data
-      1 "${restart}_direct;${restart}_resume")
+      3 "${restart}_direct;${restart}_resume")
   endforeach()
 
   # rebalance: migration and restart after rebalance must not change the result
   set(rebalance test_hybrid_beam_rebalance_restart_np2)
-  add_hybrid_compare_test(${rebalance}_compare_fixed
+  # (checkpoint at step 2; the runs write steps up to 4)
+  foreach(step IN ITEMS 2 3 4)
+    add_hybrid_compare_test(${rebalance}_compare_fixed_step${step}
+      ${bindir}/${rebalance}/fixed/data
+      ${bindir}/${rebalance}/direct/data
+      ${step} "${rebalance}_fixed;${rebalance}_direct")
+    add_hybrid_compare_test(${rebalance}_compare_resume_step${step}
+      ${bindir}/${rebalance}/direct/data
+      ${bindir}/${rebalance}/resume/data
+      ${step} "${rebalance}_direct;${rebalance}_resume")
+  endforeach()
+  add_hybrid_history_test(${rebalance}_compare_fixed_history
     ${bindir}/${rebalance}/fixed/data
     ${bindir}/${rebalance}/direct/data
-    2 "${rebalance}_fixed;${rebalance}_direct")
-  add_hybrid_compare_test(${rebalance}_compare_resume
+    5 "${rebalance}_fixed;${rebalance}_direct")
+  add_hybrid_history_test(${rebalance}_compare_resume_history
     ${bindir}/${rebalance}/direct/data
     ${bindir}/${rebalance}/resume/data
-    2 "${rebalance}_direct;${rebalance}_resume")
+    3 "${rebalance}_direct;${rebalance}_resume")
 
   # regression against the stored reference output (20 steps)
   function(add_hybrid_regression_test name nproc config reference)
@@ -540,9 +570,14 @@ function(add_hybrid_fluid_example_tests group example tmax tsave)
     set(run ${prefix}_run_np${nproc})
     add_hybrid_compare_test(${prefix}_compare_decomposition_np${nproc}
       ${bindir}/${run_np1}/data ${bindir}/${run}/data 20 "${run_np1};${run}")
+    add_hybrid_history_test(${prefix}_compare_decomposition_history_np${nproc}
+      ${bindir}/${run_np1}/data ${bindir}/${run}/data 6 "${run_np1};${run}")
   endforeach()
   add_hybrid_compare_test(${restart}_compare
     ${bindir}/${prefix}_run_np2/data ${tmpdir}/resume/data 20
+    "${prefix}_run_np2;${restart}_resume")
+  add_hybrid_history_test(${restart}_compare_history
+    ${bindir}/${prefix}_run_np2/data ${tmpdir}/resume/data 2
     "${prefix}_run_np2;${restart}_resume")
   add_hybrid_compare_test(${prefix}_regression_np1
     ${HYBRID_REFERENCE_DIR}/${example} ${bindir}/${run_np1}/data 20 ${run_np1}

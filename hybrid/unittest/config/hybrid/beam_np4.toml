@@ -24,7 +24,7 @@
 
 [parameter]
   Nx = 8
-  Ny = 2
+  Ny = 4
   Nz = 2
   Cx = 2
   Cy = 2

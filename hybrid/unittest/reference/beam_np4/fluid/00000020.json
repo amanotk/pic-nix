@@ -16,12 +16,12 @@
       "datatype": "f8",
       "description": "electron and ion fluids",
       "offset": 0,
-      "size": 2560,
+      "size": 5120,
       "ndim": 5,
       "shape": [
         4,
         2,
-        1,
+        2,
         4,
         10
       ]
@@ -29,13 +29,13 @@
     "moment": {
       "datatype": "f8",
       "description": "kinetic moments",
-      "offset": 2560,
-      "size": 5120,
+      "offset": 5120,
+      "size": 10240,
       "ndim": 6,
       "shape": [
         4,
         2,
-        1,
+        2,
         4,
         2,
         10
