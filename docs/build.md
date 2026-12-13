@@ -209,7 +209,7 @@ the login-node venv.
 ### ADIOS2 Python reader
 
 By default `--with-adios2` builds only the C++ library. Analysis reads BP
-datasets with a separate Python package (see [Diagnostics](diagnostics.md)):
+datasets with a separate Python package (see [ADIOS2 output](framework/io.md#adios2-output)):
 
 ```sh
 uv pip install --python .venv -e "./python[adios]"
