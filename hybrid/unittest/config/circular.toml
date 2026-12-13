@@ -1,4 +1,4 @@
-# Small Orszag-Tang vortex problem for the CTest suite (see config.toml)
+# Small circularly polarized wave problem for the CTest suite (see hybrid/example/circular/config.toml)
 #
 # The coarse grid keeps the regression reference small; the tight Ohm tolerance makes the
 # result insensitive to round-off in the iteration count.
@@ -26,7 +26,7 @@
 
 [parameter]
   Nx = 16
-  Ny = 16
+  Ny = 8
   Nz = 1
   Cx = 2
   Cy = 2
@@ -35,9 +35,10 @@
   integrator = 'rk3'
   cc = 1.0e+4
   gamma = 1.666666666666667
-  delt = 2.5e-3
+  delt = 0.03324820682908495
   cfl_max = 0.5
   ohm_max_iterations = 1000
   ohm_tolerance = 1.0e-10
-  mie = 100.0
-  lp = 8.333333333333336e-2
+  mie = 25.0
+  bp = 0.1
+  beta = 0.1

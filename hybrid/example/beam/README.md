@@ -36,7 +36,7 @@ The run takes 10000 steps with $`2 \times 512 \times 1024`$ particles, about 5 m
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 50 steps ($`\Delta t_{\rm out} = 0.5`$), and the history diagnostic writes the energies every 10 steps.  
 The last output is at step 10000, $t = 100$; the run then takes one more step, which is not written.  
 
-`config_test.toml` and `config_test_np4.toml` are small three-dimensional versions used by the CTest suite, and `config_rebalance*.toml` are used by its load-balancing tests.  
+`beam.toml` and `beam_np4.toml` in `hybrid/unittest/config/` are small three-dimensional versions used by the CTest suite, and `beam_rebalance*.toml` there are used by its load-balancing tests.  
 
 ## Quicklook  
 
@@ -105,7 +105,7 @@ Other parameters need a new table from a linear dispersion solver.
 
 ## Validation  
 
-The CTest suite runs `config_test.toml` and `config_test_np4.toml` in its regression, restart, decomposition and load-balancing tests.  
+The CTest suite runs `hybrid/unittest/config/beam.toml` and `beam_np4.toml` in its regression, restart, decomposition and load-balancing tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  
 
 ## Reference  

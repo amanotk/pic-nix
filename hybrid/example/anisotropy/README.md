@@ -40,7 +40,7 @@ The run takes 10000 steps with $`256 \times 256`$ particles, about 15 seconds on
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 50 steps ($`\Delta t_{\rm out} = 0.5`$), and the history diagnostic writes the energies every 10 steps.  
 The last output is at step 10000, $t = 100$; the run then takes one more step, which is not written.  
 
-`config_test.toml` is a small two-dimensional version used by the CTest suite.  
+`hybrid/unittest/config/anisotropy.toml` is a small two-dimensional version used by the CTest suite.  
 
 ## Quicklook  
 
@@ -113,7 +113,7 @@ Other parameters need a new table from a linear dispersion solver.
 
 ## Validation  
 
-The CTest suite runs `config_test.toml` in its regression, restart and decomposition tests.  
+The CTest suite runs `hybrid/unittest/config/anisotropy.toml` in its regression, restart and decomposition tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  
 
 ## Reference  
