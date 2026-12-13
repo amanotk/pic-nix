@@ -165,3 +165,18 @@ TEST_CASE("Hybrid units give the charge-to-mass ratios of the ion inertial lengt
   REQUIRE(defaults.lp == 1.0);
   REQUIRE(defaults.ion_charge_to_mass() == 3.0);
 }
+
+TEST_CASE("HybridCfgParser rejects chunks thinner than the halo")
+{
+  hybrid::HybridCfgParser parser;
+  const auto              validates_grid = [&](int nx, int ny, int cx, int cy) {
+    auto object = model_configuration({{"Ny", ny}, {"Cx", cx}, {"Cy", cy}});
+    object["parameter"]["Nx"] = nx;
+    return parser.validate(object);
+  };
+  REQUIRE(validates_grid(8, 1, 4, 1));       // 2 cells per chunk; y is ignorable
+  REQUIRE(validates_grid(8, 4, 2, 2));       // 4 x 2 cells per chunk
+  REQUIRE_FALSE(validates_grid(8, 1, 8, 1)); // 1 cell per chunk in x
+  REQUIRE_FALSE(validates_grid(8, 2, 2, 2)); // 1 cell per chunk in y
+  REQUIRE_FALSE(validates_grid(8, 1, 1, 2)); // more chunks than cells in y
+}

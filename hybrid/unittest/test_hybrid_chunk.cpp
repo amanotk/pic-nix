@@ -4,8 +4,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -249,4 +251,164 @@ TEST_CASE("HybridChunk rejects serialization during an active exchange")
   buffer->sendwait = false;
   REQUIRE(chunk.exchanges_idle());
   REQUIRE_NOTHROW(chunk.get_size_byte());
+}
+
+namespace
+{
+/// exposes the physical-boundary hooks of HybridChunk
+class BoundaryChunk : public hybrid::HybridChunk
+{
+public:
+  using hybrid::HybridChunk::fill_inactive_halo;
+  using hybrid::HybridChunk::HybridChunk;
+  using hybrid::HybridChunk::is_physical_boundary;
+  using hybrid::HybridChunk::set_mirror_boundary;
+};
+
+/// 2D chunk (z unused) whose x faces are physical boundaries and whose y faces are periodic
+std::unique_ptr<BoundaryChunk> make_boundary_chunk()
+{
+  const Dims3D dims{1, 4, 6};
+  const Bool3D has_dim{false, true, true};
+  const int    offset[3] = {0, 0, 0};
+  const int    global[3] = {1, 4, 6};
+  nix::json    config    = {{"cc", 10000.0}, {"gamma", 5.0 / 3.0}, {"delh", 0.25}};
+
+  auto chunk = std::make_unique<BoundaryChunk>(dims, has_dim, 3);
+  chunk->set_global_context(offset, global);
+  chunk->setup(config);
+  for (int dirz = -1; dirz <= 1; ++dirz) {
+    for (int diry = -1; diry <= 1; ++diry) {
+      for (int dirx = -1; dirx <= 1; ++dirx) {
+        chunk->set_nb_rank(dirz, diry, dirx, dirx == 0 ? 0 : MPI_PROC_NULL);
+      }
+    }
+  }
+  return chunk;
+}
+} // namespace
+
+TEST_CASE("HybridChunk without kinetic species has a zero kinetic current")
+{
+  const Dims3D dims{1, 3, 4};
+  const Bool3D has_dim{false, true, true};
+  const int    offset[3] = {0, 0, 0};
+  const int    global[3] = {1, 3, 4};
+
+  hybrid::HybridChunk chunk(dims, has_dim, 1);
+  chunk.set_global_context(offset, global);
+  nix::json config = {{"cc", 10000.0}, {"gamma", 5.0 / 3.0}, {"delh", 0.25}};
+  chunk.setup(config);
+
+  // the QNTF integrator reads current_kinetic, so it is allocated and zero even with Ns = 0
+  auto data = chunk.get_internal_data();
+  REQUIRE(data.num_species == 0);
+  REQUIRE(data.particles.empty());
+  REQUIRE(data.current_kinetic.shape() == std::array<size_t, 4>{5, 7, 8, 4});
+  REQUIRE(array_is_zero(data.current_kinetic));
+  REQUIRE(array_is_zero(data.moment_kinetic));
+}
+
+TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
+{
+  auto chunk = make_boundary_chunk();
+  REQUIRE(chunk->is_physical_boundary(2, -1));
+  REQUIRE(chunk->is_physical_boundary(2, +1));
+  REQUIRE_FALSE(chunk->is_physical_boundary(1, -1)); // periodic
+  REQUIRE_FALSE(chunk->is_physical_boundary(1, +1));
+  REQUIRE_FALSE(chunk->is_physical_boundary(0, -1)); // unused direction
+  REQUIRE_FALSE(chunk->is_physical_boundary(0, +1));
+
+  auto       data = chunk->get_internal_data();
+  const int  nb   = data.boundary_margin;
+  const int  lbx  = data.Lbx;
+  const int  ubx  = data.Ubx;
+  const auto fill = [&](auto& array) { fill_sequence(array, 1000); };
+
+  SECTION("cell-centered values are mirrored about the boundary face")
+  {
+    fill(data.fluid);
+    const auto before = nix::Array4D<float64>(data.fluid);
+    chunk->set_mirror_boundary(hybrid::HaloFluid);
+
+    for (int iz = 0; iz < static_cast<int>(before.shape()[0]); ++iz) {
+      for (int iy = 0; iy < static_cast<int>(before.shape()[1]); ++iy) {
+        for (int ix = 0; ix < static_cast<int>(before.shape()[2]); ++ix) {
+          int source = ix; // unchanged
+          if (ix < lbx) {
+            source = 2 * lbx - 1 - ix;
+          } else if (ix > ubx) {
+            source = 2 * ubx + 1 - ix;
+          }
+          for (int c = 0; c < static_cast<int>(before.shape()[3]); ++c) {
+            REQUIRE(data.fluid(iz, iy, ix, c) == before(iz, iy, source, c));
+          }
+        }
+      }
+    }
+  }
+
+  SECTION("the normal magnetic component is mirrored about the boundary face it lives on")
+  {
+    fill(data.field_staggered);
+    const auto before = nix::Array4D<float64>(data.field_staggered);
+    chunk->set_mirror_boundary(hybrid::HaloFieldStaggered);
+
+    for (int iz = 0; iz < static_cast<int>(before.shape()[0]); ++iz) {
+      for (int iy = 0; iy < static_cast<int>(before.shape()[1]); ++iy) {
+        for (int ix = 0; ix < static_cast<int>(before.shape()[2]); ++ix) {
+          for (int c = 0; c < static_cast<int>(before.shape()[3]); ++c) {
+            int source = ix; // unchanged, including the electric components
+            if (c == hybrid::field_component::magnetic_x) {
+              // the face below cell lbx is lbx - 1 and is advanced, not mirrored
+              if (ix < lbx - 1) {
+                source = 2 * (lbx - 1) - ix;
+              } else if (ix > ubx) {
+                source = 2 * ubx - ix;
+              }
+            } else if (c > hybrid::field_component::magnetic_x) {
+              if (ix < lbx) {
+                source = 2 * lbx - 1 - ix;
+              } else if (ix > ubx) {
+                source = 2 * ubx + 1 - ix;
+              }
+            }
+            REQUIRE(data.field_staggered(iz, iy, ix, c) == before(iz, iy, source, c));
+          }
+        }
+      }
+    }
+  }
+
+  SECTION("the edge electric field and accumulated moments are left alone")
+  {
+    fill(data.mc2.edge_electric);
+    fill(data.moment_kinetic);
+    const auto edge   = nix::Array4D<float64>(data.mc2.edge_electric);
+    const auto moment = nix::Array5D<float64>(data.moment_kinetic);
+    chunk->set_mirror_boundary(hybrid::HaloFieldFlux);
+    chunk->set_mirror_boundary(hybrid::HaloMomentAccum);
+    REQUIRE(arrays_equal(data.mc2.edge_electric, edge));
+    REQUIRE(arrays_equal(data.moment_kinetic, moment));
+  }
+
+  SECTION("the unused direction is filled from the interior plane after the mirror")
+  {
+    fill(data.fluid);
+    chunk->set_mirror_boundary(hybrid::HaloFluid);
+    const auto mirrored = nix::Array4D<float64>(data.fluid);
+    chunk->fill_inactive_halo(data.fluid);
+
+    const int lbz = data.Lbz;
+    REQUIRE(nb == 2);
+    for (int iz = 0; iz < static_cast<int>(mirrored.shape()[0]); ++iz) {
+      for (int iy = 0; iy < static_cast<int>(mirrored.shape()[1]); ++iy) {
+        for (int ix = 0; ix < static_cast<int>(mirrored.shape()[2]); ++ix) {
+          for (int c = 0; c < static_cast<int>(mirrored.shape()[3]); ++c) {
+            REQUIRE(data.fluid(iz, iy, ix, c) == mirrored(lbz, iy, ix, c));
+          }
+        }
+      }
+    }
+  }
 }
