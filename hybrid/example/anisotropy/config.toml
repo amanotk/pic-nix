@@ -1,27 +1,27 @@
-# Ion temperature anisotropy instability in two dimensions (legacy kinetic/anisotropy)
+# Parallel ion firehose instability in one dimension (Seough et al. 2015)
 #
-# The 64 x 64 domain (in units of the ion inertial length) has the magnetic field along x and
-# T_perp / T_para = 4 with beta_para = 1, so the ion cyclotron instability (linear growth rate
-# 0.28 at k = 0.72) grows from the particle noise and saturates at t ~ 25. t = 30 takes 6000
-# steps: run with `-t 30.001`.
+# The 64 d_i domain has the magnetic field along x, with beta_para = 5 and beta_perp = 0.5 for
+# the ions and beta = 0.5 for the electrons. The right-hand polarized firehose mode grows from
+# the particle noise with the maximum linear growth rate 0.27 at k d_i = 0.41 (box mode 4).
+# t = 100 takes 10000 steps: run with `-t 100.005`.
 
 [[diagnostic]]
   name = 'history'
-  interval = 20
+  interval = 10
 
 [[diagnostic]]
   name = 'field'
-  interval = 200
+  interval = 50
 
 [[diagnostic]]
   name = 'fluid'
-  interval = 200
+  interval = 50
 
 [application]
   basedir = 'data'
 
   [application.log]
-    interval = 200
+    interval = 100
 
   [application.rebalance]
     interval = 1000
@@ -30,19 +30,19 @@
     random_seed = 42
 
 [parameter]
-  Nx = 128
-  Ny = 128
+  Nx = 256
+  Ny = 1
   Nz = 1
-  Cx = 4
-  Cy = 4
+  Cx = 16
+  Cy = 1
   Cz = 1
   Ns = 1
   cc = 1.0e+4
   gamma = 1.666666666666667
-  delt = 0.005
-  delh = 0.5
-  mie = 25.0
-  Npc = 64
-  betae = 0.01
-  vpa = 0.7071067811865476
-  vpe = 1.4142135623730951
+  delt = 0.01
+  delh = 0.25
+  mie = 100.0
+  Npc = 256
+  betae = 0.5
+  vpa = 1.5811388300841898
+  vpe = 0.5

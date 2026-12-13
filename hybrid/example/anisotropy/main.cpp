@@ -1,13 +1,13 @@
 // -*- C++ -*-
 ///
-/// @brief Instability driven by the ion temperature anisotropy
+/// @brief Ion firehose instability driven by the ion temperature anisotropy
 ///
-/// Port of the legacy Hybrid3D `kinetic/anisotropy` problem. Kinetic ions with a bi-Maxwellian
-/// distribution (thermal speeds vpa along and vpe across the magnetic field) fill a periodic
-/// domain with a uniform magnetic field along x, and the electrons are an adiabatic fluid. With
-/// vpe > vpa the ion cyclotron and mirror instabilities grow from the particle noise; with
-/// vpa > vpe the firehose instability does. The legacy run is one-dimensional, but the setup
-/// works on any grid.
+/// Kinetic ions with a bi-Maxwellian distribution (thermal speeds vpa along and vpe across the
+/// magnetic field) fill a periodic domain with a uniform magnetic field along x, and the
+/// electrons are an adiabatic fluid with the plasma beta betae. With vpa > vpe the firehose
+/// instability grows from the particle noise; with vpe > vpa the ion cyclotron and mirror
+/// instabilities do. The default configuration is the one-dimensional parallel firehose, but
+/// the setup works on any grid.
 ///
 #include "hybrid/hybrid_application.hpp"
 #include "hybrid/hybrid_chunk.hpp"
@@ -54,11 +54,11 @@ public:
           "Hybrid anisotropy thermal speeds must be finite and nonnegative");
     }
 
-    // unit ion density, and electrons with mass 1 / mie and pressure betae
+    // unit ion density, and electrons with mass 1 / mie and plasma beta betae
+    const float64 b0  = 1.0;
     const float64 roi = 1.0;
     const float64 roe = 1.0 / mie;
-    const float64 pre = betae;
-    const float64 b0  = 1.0;
+    const float64 pre = 0.5 * betae * b0 * b0;
     const float64 qmk = light_speed;
 
     // adiabatic electrons with the initial pressure and density
