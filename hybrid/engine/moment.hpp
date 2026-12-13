@@ -4,8 +4,6 @@
 
 #include "interpolation.hpp"
 
-#include "hybrid_chunk.hpp"
-
 #include <stdexcept>
 
 namespace hybrid::engine
@@ -51,35 +49,37 @@ void deposit_species(const nix::XtensorParticle& particle, nix::Array5D<float64>
 }
 
 /// moments of the kinetic species at the cell centers with the second-order shape function
-inline void deposit_moments(HybridChunk::DataContainer& data)
+inline void deposit_moments(const ParticleVec& particles, nix::Array5D<float64>& moment)
 {
-  data.moment_kinetic.fill(0);
+  moment.fill(0);
 
-  for (int species = 0; species < data.num_species; ++species) {
-    const auto& particle = *data.particles[species];
+  for (int species = 0; species < static_cast<int>(particles.size()); ++species) {
+    const auto& particle = *particles[species];
     dispatch_dimensions(
         particle.has_zdim, particle.has_ydim, particle.has_xdim, [&](auto z, auto y, auto x) {
           deposit_species<decltype(z)::value, decltype(y)::value, decltype(x)::value>(
-              particle, data.moment_kinetic, species);
+              particle, moment, species);
         });
   }
 }
 
-inline void derive_current(HybridChunk::DataContainer& data)
+/// kinetic charge and current densities: the moments weighted by each species' q/m
+inline void derive_current(const ParticleVec& particles, const nix::Array5D<float64>& moment,
+                           nix::Array4D<float64>& current)
 {
-  data.current_kinetic.fill(0);
-  for (int iz = 0; iz < static_cast<int>(data.current_kinetic.shape()[0]); ++iz) {
-    for (int iy = 0; iy < static_cast<int>(data.current_kinetic.shape()[1]); ++iy) {
-      for (int ix = 0; ix < static_cast<int>(data.current_kinetic.shape()[2]); ++ix) {
-        for (int species = 0; species < data.num_species; ++species) {
-          const auto& particle = *data.particles[species];
+  current.fill(0);
+  for (int iz = 0; iz < static_cast<int>(current.shape()[0]); ++iz) {
+    for (int iy = 0; iy < static_cast<int>(current.shape()[1]); ++iy) {
+      for (int ix = 0; ix < static_cast<int>(current.shape()[2]); ++ix) {
+        for (int species = 0; species < static_cast<int>(particles.size()); ++species) {
+          const auto& particle = *particles[species];
           if (particle.m == 0) {
             throw std::invalid_argument("Hybrid current conversion requires nonzero particle mass");
           }
           const float64 charge_to_mass = particle.q / particle.m;
           for (int component = 0; component < num_current_components; ++component) {
-            data.current_kinetic(iz, iy, ix, component) +=
-                charge_to_mass * data.moment_kinetic(iz, iy, ix, species, component);
+            current(iz, iy, ix, component) +=
+                charge_to_mass * moment(iz, iy, ix, species, component);
           }
         }
       }

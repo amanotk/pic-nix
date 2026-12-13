@@ -152,7 +152,8 @@ TEST_CASE("particle push samples a nonuniform field after the first half drift")
 
   const float64 initial[3] = {1.8, 1.5, 1.5};
   REQUIRE(hybrid::engine::particle_shape(particle, initial).ix0 == particle.Lbx);
-  const double cfl = hybrid::engine::push_particles(data, data.field_cell, 0.4);
+  const double cfl =
+      hybrid::engine::push_particles(data.particles, data.field_cell, 0.4, data.light_speed);
   REQUIRE(particle.xu(0, 3) == Catch::Approx(1.4).margin(1.0e-14));
   REQUIRE(particle.xu(0, 0) == Catch::Approx(2.28).margin(1.0e-14));
   REQUIRE(cfl == Catch::Approx(0.56).margin(1.0e-14));
@@ -170,14 +171,15 @@ TEST_CASE("Buneman-Boris push preserves rollback state and raw ID bits")
   data.field_cell.fill(0);
   xt::view(data.field_cell, xt::all(), xt::all(), xt::all(), 0).fill(1.0);
 
-  const double cfl = hybrid::engine::push_particles(data, data.field_cell, 0.2);
+  const double cfl =
+      hybrid::engine::push_particles(data.particles, data.field_cell, 0.2, data.light_speed);
   REQUIRE(particle.xu(0, 3) == Catch::Approx(0.5).margin(1.0e-14));
   REQUIRE(particle.xu(0, 0) == Catch::Approx(1.56).margin(1.0e-14));
   REQUIRE(cfl == Catch::Approx(0.1).margin(1.0e-14));
   REQUIRE(particle_id(particle.xu(0, 6)) == id);
   REQUIRE(particle_id(particle.xv(0, 6)) == id);
 
-  hybrid::engine::rollback_particles(data);
+  hybrid::engine::rollback_particles(data.particles);
   REQUIRE(particle.xu(0, 0) == 1.5);
   REQUIRE(particle.xu(0, 3) == 0.1);
   REQUIRE(particle_id(particle.xu(0, 6)) == id);
@@ -206,9 +208,9 @@ TEST_CASE("first-corrector deposition preserves a bitwise accepted particle snap
   std::memcpy(accepted.data(), particle.xu.data(), accepted.size() * sizeof(float64));
   data.field_cell.fill(0);
 
-  hybrid::engine::push_particles(data, data.field_cell, 0.1);
-  hybrid::engine::deposit_moments(data);
-  hybrid::engine::rollback_particles(data);
+  hybrid::engine::push_particles(data.particles, data.field_cell, 0.1, data.light_speed);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
+  hybrid::engine::rollback_particles(data.particles);
 
   REQUIRE(std::memcmp(particle.xu.data(), accepted.data(), accepted.size() * sizeof(float64)) == 0);
   for (int ip = 0; ip < particle.Np; ++ip) {
@@ -228,7 +230,7 @@ TEST_CASE("Buneman-Boris magnetic rotation matches the legacy formula")
   xt::view(data.field_cell, xt::all(), xt::all(), xt::all(), hybrid::field_component::magnetic_z)
       .fill(10.0);
 
-  hybrid::engine::push_particles(data, data.field_cell, 0.2);
+  hybrid::engine::push_particles(data.particles, data.field_cell, 0.2, data.light_speed);
   const double magnetic_impulse = 0.1;
   REQUIRE(particle.xu(0, 3) == Catch::Approx((1.0 - magnetic_impulse * magnetic_impulse) /
                                              (1.0 + magnetic_impulse * magnetic_impulse))
@@ -266,8 +268,9 @@ TEST_CASE("particle push enforces the cell CFL precondition")
   particle.q     = 0;
   particle.m     = 1;
   set_particle(particle, {1.5, 1.5, 1.5}, {4.0, 0.0, 0.0}, 1);
-  REQUIRE_THROWS_AS(hybrid::engine::push_particles(data, data.field_cell, 0.25),
-                    std::runtime_error);
+  REQUIRE_THROWS_AS(
+      hybrid::engine::push_particles(data.particles, data.field_cell, 0.25, data.light_speed),
+      std::runtime_error);
   REQUIRE(particle.xu(0, 0) == 1.5);
 }
 
@@ -292,7 +295,9 @@ TEST_CASE("post-push CFL failure restores every particle atomically")
   data.field_cell.fill(0);
   xt::view(data.field_cell, xt::all(), xt::all(), xt::all(), 0).fill(5.0);
 
-  REQUIRE_THROWS_AS(hybrid::engine::push_particles(data, data.field_cell, 0.2), std::runtime_error);
+  REQUIRE_THROWS_AS(
+      hybrid::engine::push_particles(data.particles, data.field_cell, 0.2, data.light_speed),
+      std::runtime_error);
   REQUIRE(particle.xu(0, 0) == 1.5);
   REQUIRE(particle.xu(0, 3) == -1.0);
   REQUIRE(particle_id(particle.xu(0, 6)) == 11);
@@ -329,8 +334,9 @@ TEST_CASE("CFL failure also restores the particles not pushed yet")
     particle.xv.fill(-99);
   }
 
-  REQUIRE_THROWS_AS(hybrid::engine::push_particles(data, data.field_cell, 0.25),
-                    std::runtime_error);
+  REQUIRE_THROWS_AS(
+      hybrid::engine::push_particles(data.particles, data.field_cell, 0.25, data.light_speed),
+      std::runtime_error);
   for (int species = 0; species < 2; ++species) {
     const auto& particle = *data.particles[species];
     for (int ip = 0; ip < 3; ++ip) {
@@ -369,7 +375,8 @@ TEST_CASE("inactive axes use the center field plane but retain transverse drift 
     REQUIRE(field[component] == Catch::Approx(component + 1).margin(1.0e-14));
   }
 
-  const double cfl = hybrid::engine::push_particles(data, data.field_cell, 0.1);
+  const double cfl =
+      hybrid::engine::push_particles(data.particles, data.field_cell, 0.1, data.light_speed);
   REQUIRE(particle.xu(0, 1) == Catch::Approx(0.2).margin(1.0e-14));
   REQUIRE(particle.xu(0, 2) == Catch::Approx(-0.3).margin(1.0e-14));
   REQUIRE(cfl == Catch::Approx(0.3).margin(1.0e-14));

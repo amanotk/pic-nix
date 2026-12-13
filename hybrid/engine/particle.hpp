@@ -4,7 +4,6 @@
 
 #include "interpolation.hpp"
 
-#include "hybrid_chunk.hpp"
 #include "nix/primitives.hpp"
 
 #include <algorithm>
@@ -105,14 +104,14 @@ float64 push_species(nix::XtensorParticle& particle, const nix::Array4D<float64>
 /// all particles are restored and std::runtime_error is thrown. Returns the largest Courant number
 /// after the push.
 ///
-inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array4D<float64>& field,
-                              float64 time_step)
+inline float64 push_particles(ParticleVec& particles, const nix::Array4D<float64>& field,
+                              float64 time_step, float64 light_speed)
 {
-  if (data.light_speed == 0) {
+  if (light_speed == 0) {
     throw std::invalid_argument("Hybrid particle push requires nonzero light speed");
   }
 
-  for (const auto& particle : data.particles) {
+  for (const auto& particle : particles) {
     if (particle->m == 0) {
       throw std::invalid_argument("Hybrid particle push requires nonzero particle mass");
     }
@@ -121,21 +120,21 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
   float64 max_courant = 0;
   size_t  species     = 0;
   try {
-    for (; species < data.particles.size(); ++species) {
-      auto&         particle = *data.particles[species];
+    for (; species < particles.size(); ++species) {
+      auto&         particle = *particles[species];
       const float64 courant  = dispatch_dimensions(
           particle.has_zdim, particle.has_ydim, particle.has_xdim, [&](auto z, auto y, auto x) {
             return push_species<decltype(z)::value, decltype(y)::value, decltype(x)::value>(
-                particle, field, time_step, data.light_speed);
+                particle, field, time_step, light_speed);
           });
       max_courant = std::max(max_courant, courant);
     }
   } catch (...) {
     // xv holds the state before the push of every particle: restore it
-    for (size_t other = species + 1; other < data.particles.size(); ++other) {
-      snapshot_particles(*data.particles[other], 0);
+    for (size_t other = species + 1; other < particles.size(); ++other) {
+      snapshot_particles(*particles[other], 0);
     }
-    for (auto& particle : data.particles) {
+    for (auto& particle : particles) {
       particle->swap();
     }
     throw;
@@ -143,9 +142,9 @@ inline float64 push_particles(HybridChunk::DataContainer& data, const nix::Array
   return max_courant;
 }
 
-inline void rollback_particles(HybridChunk::DataContainer& data)
+inline void rollback_particles(ParticleVec& particles)
 {
-  for (auto& particle : data.particles) {
+  for (auto& particle : particles) {
     particle->swap();
   }
 }

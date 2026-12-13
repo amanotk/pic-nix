@@ -39,7 +39,7 @@ public:
 
     for (int i = 0; i < data.chunkvec.size(); i++) {
       auto  chunk     = static_cast<HybridChunk*>(data.chunkvec[i].get());
-      auto  chunkdata = chunk->get_internal_data();
+      auto  chunkdata = chunk->state();
       auto& field     = chunkdata.field_cell;
 
       // magnetic energy: B^2/2

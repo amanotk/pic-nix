@@ -72,6 +72,30 @@ HybridChunk::DataContainer HybridChunk::get_internal_data()
   // clang-format on
 }
 
+HybridChunk::StateView HybridChunk::state()
+{
+  // clang-format off
+  return {boundary_margin,
+          Lbx,
+          Ubx,
+          Lby,
+          Uby,
+          Lbz,
+          Ubz,
+          order,
+          num_species,
+          light_speed,
+          adiabatic_index,
+          electron_entropy,
+          fluid,
+          field_cell,
+          field_staggered,
+          moment_kinetic,
+          current_kinetic,
+          particles};
+  // clang-format on
+}
+
 int HybridChunk::get_order() const
 {
   return order;
@@ -934,8 +958,8 @@ void HybridChunk::compute_ohm_source(const engine::GridSpacing& spacing)
 
 void HybridChunk::filter_electric()
 {
-  auto data = get_internal_data();
-  engine::filter_electric_once(data, has_zdim(), has_ydim(), has_xdim());
+  engine::filter_electric_once(work_field_cell, filter_scratch, cell_range(), has_zdim(),
+                               has_ydim(), has_xdim());
 }
 
 void HybridChunk::average_work_state()
@@ -959,20 +983,17 @@ void HybridChunk::average_work_state()
 
 void HybridChunk::push_particle(float64 delt)
 {
-  auto data = get_internal_data();
-  engine::push_particles(data, data.work_field_cell, delt);
+  engine::push_particles(particles, work_field_cell, delt, light_speed);
 }
 
 void HybridChunk::rollback_particle()
 {
-  auto data = get_internal_data();
-  engine::rollback_particles(data);
+  engine::rollback_particles(particles);
 }
 
 void HybridChunk::deposit_moment()
 {
-  auto data = get_internal_data();
-  engine::deposit_moments(data);
+  engine::deposit_moments(particles, moment_kinetic);
 }
 
 void HybridChunk::append_periodic_moment()
@@ -1044,13 +1065,12 @@ void HybridChunk::append_periodic_moment()
 
 void HybridChunk::filter_moment()
 {
-  auto data = get_internal_data();
-  engine::filter_moments_once(data, has_zdim(), has_ydim(), has_xdim());
+  engine::filter_moments_once(moment_kinetic, filter_scratch, cell_range(), has_zdim(), has_ydim(),
+                              has_xdim());
 }
 
 void HybridChunk::compute_current()
 {
-  auto data = get_internal_data();
-  engine::derive_current(data);
+  engine::derive_current(particles, moment_kinetic, current_kinetic);
 }
 } // namespace hybrid
