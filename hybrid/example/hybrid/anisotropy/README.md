@@ -29,7 +29,7 @@ With $`T_{\perp} > T_{\parallel}`$ the same setup gives the ion cyclotron instab
 ## Running  
 
 Configure the build with `-DPICNIX_BUILD_HYBRID=ON` (the Hybrid module is off by default).  
-The example is built in `<build>/hybrid/example/anisotropy`, where `config.toml` is copied; run it there:  
+The example is built in `<build>/example/hybrid/anisotropy`, where `config.toml` is copied; run it there:  
 
 ```sh
 mpiexec -n 16 ./main.out -c config.toml -t 100.005
@@ -40,12 +40,12 @@ The run takes 10000 steps with $`256 \times 256`$ particles, about 15 seconds on
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 50 steps ($`\Delta t_{\rm out} = 0.5`$), and the history diagnostic writes the energies every 10 steps.  
 The last output is at step 10000, $t = 100$; the run then takes one more step, which is not written.  
 
-`hybrid/unittest/config/anisotropy.toml` is a small two-dimensional version used by the CTest suite.  
+`hybrid/unittest/config/hybrid/anisotropy.toml` is a small two-dimensional version used by the CTest suite.  
 
 ## Quicklook  
 
 ```sh
-python <source>/hybrid/example/anisotropy/quicklook.py data/profile.msgpack
+python <source>/hybrid/example/hybrid/anisotropy/quicklook.py data/profile.msgpack
 ```
 
 The script needs the `picnix` package (`python/`) and reads the data with `picnix.hybrid.Run`.  
@@ -113,7 +113,7 @@ Other parameters need a new table from a linear dispersion solver.
 
 ## Validation  
 
-The CTest suite runs `hybrid/unittest/config/anisotropy.toml` in its regression, restart and decomposition tests.  
+The CTest suite runs `hybrid/unittest/config/hybrid/anisotropy.toml` in its regression, restart and decomposition tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  
 
 ## Reference  

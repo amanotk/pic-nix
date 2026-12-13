@@ -1,4 +1,4 @@
-# Small Orszag-Tang vortex problem for the CTest suite (see hybrid/example/vortex/config.toml)
+# Small Orszag-Tang vortex problem for the CTest suite (see hybrid/example/qntf/vortex/config.toml)
 #
 # The coarse grid keeps the regression reference small; the tight Ohm tolerance makes the
 # result insensitive to round-off in the iteration count.

@@ -1,4 +1,4 @@
-# Small circularly polarized wave problem for the CTest suite (see hybrid/example/circular/config.toml)
+# Small circularly polarized wave problem for the CTest suite (see hybrid/example/qntf/circular/config.toml)
 #
 # The coarse grid keeps the regression reference small; the tight Ohm tolerance makes the
 # result insensitive to round-off in the iteration count.

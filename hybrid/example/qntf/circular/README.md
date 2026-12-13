@@ -26,7 +26,7 @@ The electrons are adiabatic, with the constant entropy $`p_e / \rho_e^{\gamma}`$
 ## Running  
 
 Configure the build with `-DPICNIX_BUILD_HYBRID=ON` (the Hybrid module is off by default).  
-The example is built in `<build>/hybrid/example/circular`, where `config.toml` is copied; run it there:  
+The example is built in `<build>/example/qntf/circular`, where `config.toml` is copied; run it there:  
 
 ```sh
 mpiexec -n 4 ./main.out -c config.toml -t 6.65
@@ -35,7 +35,7 @@ mpiexec -n 4 ./main.out -c config.toml -t 6.65
 The number of MPI ranks must not exceed the number of chunks (`Cx * Cy = 4` in `config.toml`).  
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 4 steps.  
 The last output is at step 200, after five wave periods; the run then takes one more step, which is not written.  
-`hybrid/unittest/config/circular.toml` is a coarse version used by the CTest suite.  
+`hybrid/unittest/config/qntf/circular.toml` is a coarse version used by the CTest suite.  
 
 ### Time step and run length  
 
@@ -74,7 +74,7 @@ With $N = 40$, the second and third sets exceed `cfl_max = 0.5` (Courant numbers
 ## Quicklook  
 
 ```sh
-python <source>/hybrid/example/circular/quicklook.py data/profile.msgpack
+python <source>/hybrid/example/qntf/circular/quicklook.py data/profile.msgpack
 ```
 
 The script needs the `picnix` package (`python/`) and reads the data with `picnix.hybrid.Run`.  
@@ -123,5 +123,5 @@ The `[parameter]` table takes the following keys; those without a default are re
 
 ## Validation  
 
-The CTest suite runs `hybrid/unittest/config/circular.toml` in its decomposition, restart and regression tests.  
+The CTest suite runs `hybrid/unittest/config/qntf/circular.toml` in its decomposition, restart and regression tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  

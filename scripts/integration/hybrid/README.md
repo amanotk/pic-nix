@@ -60,8 +60,8 @@ Patch `fluid/circular.cpp` as follows:
 mpiexec -n 1 /path/to/hybrid3d-build/fluid/circular -c circular.cfg
 
 # port, with Cx = Cy = 1, ohm_max_iterations = 1000 and ohm_tolerance = 1.0e-10
-# in a copy of hybrid/example/circular/config.toml
-mpiexec -n 1 <build>/hybrid/example/circular/main.out -c config.toml -t 6.65
+# in a copy of hybrid/example/qntf/circular/config.toml
+mpiexec -n 1 <build>/example/qntf/circular/main.out -c config.toml -t 6.65
 
 python3 -I scripts/integration/hybrid/fluid_compare.py \
   --legacy circular.h5 --port data --stride 4 --rtol 1e-9
@@ -86,8 +86,8 @@ Set `Nt = 3200` (one output per step, `tmax / Nt = 1.5625e-4`) in `fluid/riemann
 # legacy, with Nt = 3200 in fluid/riemann1d.cfg (writes riemann1d.h5)
 mpiexec -n 1 /path/to/hybrid3d-build/fluid/riemann1d -c riemann1d.cfg
 
-# port, with hybrid/example/riemann1d/config.toml
-mpiexec -n 1 <build>/hybrid/example/riemann1d/main.out -c config.toml -t 0.5001
+# port, with hybrid/example/qntf/riemann1d/config.toml
+mpiexec -n 1 <build>/example/qntf/riemann1d/main.out -c config.toml -t 0.5001
 
 python3 -I scripts/integration/hybrid/fluid_compare.py \
   --legacy riemann1d.h5 --legacy-stride 64 --port data --stride 64 --rtol 1e-8
@@ -118,8 +118,8 @@ The tight tolerance is needed for the reason given above.
 mpiexec -n 1 /path/to/hybrid3d-build/fluid/vortex -c vortex.cfg
 
 # port, with Cx = Cy = 1, ohm_max_iterations = 1000 and ohm_tolerance = 1.0e-10
-# in a copy of hybrid/example/vortex/config.toml
-mpiexec -n 1 <build>/hybrid/example/vortex/main.out -c config.toml -t 1.0001
+# in a copy of hybrid/example/qntf/vortex/config.toml
+mpiexec -n 1 <build>/example/qntf/vortex/main.out -c config.toml -t 1.0001
 
 python3 -I scripts/integration/hybrid/fluid_compare.py \
   --legacy vortex.h5 --legacy-stride 5 --port data --stride 320 --rtol 1e-8
@@ -146,11 +146,11 @@ A reduced two-dimensional problem (64 x 64 cells, 32 particles per cell, $t \le 
 # (writes field.h5 every 0.1)
 mpiexec -n 16 /path/to/hybrid3d-build/kinetic/anisotropy -c anisotropy.cfg -x 4 -y 4 -z 1
 
-# port, in a copy of hybrid/example/anisotropy/config.toml with Nx = Ny = 64, Cx = Cy = 4,
+# port, in a copy of hybrid/example/hybrid/anisotropy/config.toml with Nx = Ny = 64, Cx = Cy = 4,
 # delh = 0.5, delt = 0.005, mie = 25, Npc = 32, betae = 0.02 (the legacy betae = 0.01 is the electron
 # pressure), vpa = 0.7071067811865476, vpe = 1.4142135623730951 and the field diagnostic
 # every 20 steps
-mpiexec -n 16 <build>/hybrid/example/anisotropy/main.out -c config.toml -t 20.001
+mpiexec -n 16 <build>/example/hybrid/anisotropy/main.out -c config.toml -t 20.001
 
 python3 -I scripts/integration/hybrid/anisotropy_compare.py --legacy field.h5 --port data
 ```

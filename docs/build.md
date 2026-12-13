@@ -256,9 +256,9 @@ dependencies and PIC-NIX.
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `BUILD_TESTING` | `OFF` | Build the C++ test suite. |
-| `PICNIX_BUILD_EXAMPLE` | `ON` | Build the simulation examples. |
+| `PICNIX_BUILD_EXAMPLE` | `ON` | Build the PIC examples, into `<build>/example/pic/<name>`. |
 | `PICNIX_BUILD_HYBRID` | `OFF` | Build the experimental [Hybrid module](hybrid/index.md). |
-| `PICNIX_BUILD_HYBRID_EXAMPLE` | `ON` | Build the Hybrid examples when the Hybrid module is enabled. |
+| `PICNIX_BUILD_HYBRID_EXAMPLE` | `ON` | Build the Hybrid examples when the Hybrid module is enabled, into `<build>/example/hybrid/<name>` and `<build>/example/qntf/<name>`. |
 | `PICNIX_USE_SYSTEM_LIBS` | `ON` | Prefer installed dependencies before FetchContent. |
 | `PICNIX_ENABLE_PETSC` | `OFF` | Enable PETSc-based elliptic solvers. |
 | `PICNIX_ENABLE_ASCENT` | `OFF` | Enable Ascent in-situ diagnostics. |
