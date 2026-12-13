@@ -43,8 +43,8 @@ The human user primarily manages branch switching, but these rules apply when yo
 ### 1. Branch Structure
 - `main`: Stable production branch. Never commit directly.  
 - `develop`: Integration branch for the next release.  
-- `feature/*`: For specific features or fixes. Must branch off from the latest `develop`.  
-- `experimental/*`: For research, validation, or risky changes.  
+- `feature/*`: For specific features or fixes. Must branch off from the latest `develop`, or from an `experimental/*` integration branch when it is one step of that branch's work.  
+- `experimental/*`: For research, validation, or risky changes, including large or breaking refactors done in several steps (see Integration Branches below).  
 
 ### 2. Workflow & PR (Mandatory)
 - Direct local merging is prohibited unless explicitly instructed by the user.
@@ -66,7 +66,17 @@ The human user primarily manages branch switching, but these rules apply when yo
   `develop` and should contain the release merge history only, not new
   feature or fix work.  
 
-### 4. Safety & Responsibilities
+### 4. Integration Branches (`experimental/*`)
+Use an integration branch for a large change whose intermediate steps cannot each land on `develop` with the tests passing (e.g. a breaking refactor, or a change that regenerates the regression references).  
+
+- Create `experimental/<topic>` from the latest `develop`.  
+- Do each step on `feature/<topic>-<step>` branched from `experimental/<topic>`, and open its PR into `experimental/<topic>`. Merge these PRs with **Squash and Merge**.  
+- Keep the branch current by merging `develop` into it with a merge commit (never rebase); this merge may be pushed directly to `experimental/<topic>`.  
+- CI does not run automatically on `experimental/*` branches, since intermediate steps may be red on purpose. Run the tests locally for each step, and when the branch is expected to be green, run CI by hand (`gh workflow run ci --ref experimental/<topic>`, or **Run workflow** on GitHub).  
+- When the work is complete, open a PR from `experimental/<topic>` to `develop` and merge it with a regular merge commit (**Create a merge commit**), not a squash, so the history of the steps is kept. Then delete the branch.  
+- Independent fixes do not belong on the integration branch: send them to `develop` as ordinary `feature/*` branches.  
+
+### 5. Safety & Responsibilities
 - Check the current branch (`git branch --show-current`) before starting work.  
 - If on the wrong branch (especially `main`), stop and notify the user before making changes.  
 - Never push directly to `main` or `develop` unless explicitly instructed
@@ -76,7 +86,7 @@ The human user primarily manages branch switching, but these rules apply when yo
 - Do not rebase or rewrite published history unless explicitly instructed.  
 - If the local branch is behind its remote, prefer fast-forward updates (`git pull --ff-only`) unless the user asks for another strategy.
 
-### 5. Git Hooks
+### 6. Git Hooks
 - The repository ships git hooks in `scripts/git-hooks/`: an `install.sh` and a `pre-commit` hook. Install them in a fresh clone with `bash scripts/git-hooks/install.sh`, which copies the hook to `.git/hooks/pre-commit`.
 - The `pre-commit` hook runs `clang-format -i` on the staged C/C++ files (added/modified/copied, per `git diff --cached`) and re-stages them, so C++ formatting is enforced automatically at commit time once installed. This is a plain git hook, not the `pre-commit` framework — no extra tooling required.
 - When committing for the user, install the hook if it is missing, and rely on it to format; the manual `clang-format` run described under Coding Style is then redundant but still acceptable.
