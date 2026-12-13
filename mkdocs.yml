@@ -13,10 +13,15 @@ nav:
   - Home: index.md
   - Getting Started: getting-started.md
   - Building: build.md
-  - Configuration: configuration.md
-  - Diagnostics and I/O: diagnostics.md
-  - Equations and Units: units.md
-  - Command-Line Tools: cli.md
+  - Framework:
+      - Application Configuration: framework/application.md
+      - Diagnostics and I/O: framework/io.md
+      - Command-Line Tools: cli.md
+  - Fully Kinetic (Particle-in-Cell):
+      - Configuration: configuration.md
+      - Diagnostics: diagnostics.md
+      - Equations and Units: units.md
+      - Examples: pic/examples.md
 
 exclude_docs: |
   graphify/

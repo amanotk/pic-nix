@@ -130,8 +130,9 @@ ctest --test-dir build -R test_pic_application --output-on-failure
 The `python/` directory contains the `picnix` Python package for
 analyzing PIC-NIX simulation output (field data, particle data, load
 balance diagnostics, etc.).  User-facing installation and command documentation
-lives in [`docs/cli.md`](docs/cli.md); output formats and diagnostics are
-documented in [`docs/diagnostics.md`](docs/diagnostics.md).
+lives in [`docs/cli.md`](docs/cli.md); output layouts are documented in
+[`docs/framework/io.md`](docs/framework/io.md) and the PIC diagnostics in
+[`docs/diagnostics.md`](docs/diagnostics.md).
 
 ### Install (editable, for development)
 

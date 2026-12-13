@@ -22,7 +22,7 @@ mpiexec -n 8 ./main.out -c config.toml -t 200 -e 86400
 
 Command-line limits and the configured checkpoint interval can be combined so a
 batch job periodically saves restart state and exits before its scheduler time
-limit. See [Checkpoints and restart](configuration.md#checkpoints-and-restart).  
+limit. See [Checkpoints and restart](framework/application.md#checkpoints-and-restart).  
 
 ## `picnix` Python module
 
