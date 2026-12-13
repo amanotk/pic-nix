@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <limits>
 #include <memory>
@@ -41,7 +42,7 @@ float64 HybridApplicationInterface::get_domain_length(const nix::json&)
 
 int HybridApplication::get_num_species() const
 {
-  return num_species_;
+  return model_.num_kinetic_species;
 }
 
 std::unique_ptr<nix::CfgParser> HybridApplication::create_cfgparser()
@@ -153,7 +154,7 @@ void HybridApplication::restore_accepted_halos()
   exchange_halo({HaloFluid});
   exchange_halo({HaloFieldCell});
   exchange_halo({HaloFieldStaggered});
-  if (num_species_ > 0) {
+  if (model_.num_kinetic_species > 0) {
     exchange_halo({HaloMoment});
   }
 }
@@ -161,10 +162,12 @@ void HybridApplication::restore_accepted_halos()
 void HybridApplication::setup_chunks()
 {
   base_type::setup_chunks();
-  num_species_ = cfgparser->get_parameter().value("Ns", 0);
+  model_ = make_model(cfgparser->get_parameter());
+  check_chunk_model();
   read_push_configuration();
   set_chunk_communicators();
   restore_accepted_halos();
+  infer_ion_fluid();
   // moments of the initial particles, so that the initial output includes them; the push
   // deposits them again before use, and a restart keeps the loaded moments
   if (argparser->get_load() == "") {
@@ -176,21 +179,8 @@ void HybridApplication::read_push_configuration()
 {
   auto parameter = cfgparser->get_parameter();
 
-  // integrator: kinetic ions need PCC2, the fluid-only (QNTF) model RK3
-  const std::string integrator = parameter.value("integrator", num_species_ > 0 ? "pcc2" : "rk3");
-  if (integrator == "pcc2") {
-    integrator_ = Integrator::Pcc2;
-  } else if (integrator == "rk3") {
-    integrator_ = Integrator::Rk3;
-  } else {
-    throw std::invalid_argument("Hybrid integrator must be \"pcc2\" or \"rk3\": " + integrator);
-  }
-  if (integrator_ == Integrator::Pcc2 && num_species_ == 0) {
-    throw std::invalid_argument("Hybrid integrator \"pcc2\" requires kinetic species (Ns > 0)");
-  }
-  if (integrator_ == Integrator::Rk3 && num_species_ > 0) {
-    throw std::invalid_argument("Hybrid integrator \"rk3\" requires no kinetic species (Ns = 0)");
-  }
+  // integrator of the model (normalize_parameters checks a given `integrator` against it)
+  integrator_ = model_.kind == ModelKind::Qntf ? Integrator::Rk3 : Integrator::Pcc2;
 
   // Ohm's law solver and CFL limit
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
@@ -210,12 +200,6 @@ void HybridApplication::read_push_configuration()
   if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
     throw std::invalid_argument("Hybrid cfl_max must be positive and finite");
   }
-  {
-    const float64 lp = parameter.value("lp", 1.0);
-    if (!std::isfinite(lp) || lp <= 0) {
-      throw std::invalid_argument("Hybrid lp must be positive and finite");
-    }
-  }
 
   // the electron entropy is a constant of the run and must agree on all chunks
   // entropy = {min(value), -max(value)} over all chunks
@@ -231,6 +215,97 @@ void HybridApplication::read_push_configuration()
                                 "value on all chunks");
   }
   electron_entropy_ = entropy[0];
+}
+
+void HybridApplication::check_chunk_model() const
+{
+  // the chunks set up by the example or restored from a checkpoint must agree with the model
+  const int num_species = model_.num_kinetic_species;
+  for (const auto& chunk_ptr : chunkvec) {
+    auto data = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
+    if (data.num_species != num_species) {
+      throw std::invalid_argument(
+          fmt::format("Hybrid chunk {} has {} kinetic species, but the configuration sets Ns = {}",
+                      chunk_ptr->get_id(), data.num_species, num_species));
+    }
+    if (data.light_speed != model_.units.cc || data.adiabatic_index != model_.units.gamma) {
+      throw std::invalid_argument(
+          fmt::format("Hybrid chunk {} has cc = {} and gamma = {}, but the configuration sets cc "
+                      "= {} and gamma = {}",
+                      chunk_ptr->get_id(), data.light_speed, data.adiabatic_index, model_.units.cc,
+                      model_.units.gamma));
+    }
+    for (int species = 0; species < num_species; ++species) {
+      const auto& particle = *data.particles[species];
+      if (!std::isfinite(particle.m) || particle.m <= 0 || !std::isfinite(particle.q)) {
+        throw std::invalid_argument(fmt::format(
+            "Hybrid kinetic species {} of chunk {} needs a positive finite mass and a finite "
+            "charge: q = {}, m = {}",
+            species, chunk_ptr->get_id(), particle.q, particle.m));
+      }
+    }
+  }
+
+  // each species has the same charge-to-mass ratio on all chunks:
+  // ratio = {min(q/m), -max(q/m)} per species over all chunks
+  std::vector<float64> ratio(2 * num_species, std::numeric_limits<float64>::max());
+  for (const auto& chunk_ptr : chunkvec) {
+    auto data = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
+    for (int species = 0; species < num_species; ++species) {
+      const auto&   particle = *data.particles[species];
+      const float64 value    = particle.q / particle.m;
+      ratio[2 * species + 0] = std::min(ratio[2 * species + 0], value);
+      ratio[2 * species + 1] = std::min(ratio[2 * species + 1], -value);
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, ratio.data(), static_cast<int>(ratio.size()), MPI_DOUBLE, MPI_MIN,
+                MPI_COMM_WORLD);
+  for (int species = 0; species < num_species; ++species) {
+    if (ratio[2 * species + 0] != -ratio[2 * species + 1]) {
+      throw std::invalid_argument(fmt::format(
+          "Hybrid kinetic species {} must have the same charge-to-mass ratio on all chunks",
+          species));
+    }
+  }
+}
+
+void HybridApplication::infer_ion_fluid()
+{
+  if (model_.kind == ModelKind::Hybrid) {
+    // largest ion fluid density in the interior cells of all chunks
+    float64 density = 0;
+    for (const auto& chunk_ptr : chunkvec) {
+      auto  data  = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
+      auto& fluid = data.fluid;
+      for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
+        for (int iy = data.Lby; iy <= data.Uby; ++iy) {
+          for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
+            const float64 value = std::abs(fluid(iz, iy, ix, fluid_component::ion_density));
+            density             = std::isfinite(value) ? std::max(density, value)
+                                                       : std::numeric_limits<float64>::infinity();
+          }
+        }
+      }
+    }
+    MPI_Allreduce(MPI_IN_PLACE, &density, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+
+    // a charged ion fluid with kinetic species (generalized hybrid) needs a validated scheme
+    model_.ion_fluid = density != 0;
+    if (model_.ion_fluid) {
+      throw std::invalid_argument(
+          "Hybrid model \"hybrid\" with a nonzero ion fluid density (generalized hybrid) is not "
+          "supported yet: the example must set the initial ion fluid density to zero");
+    }
+  }
+
+  json log = {
+      {"model", model_name(model_.kind)},
+      {"kinetic_species", model_.num_kinetic_species},
+      {"ion_fluid", model_.ion_fluid ? "charged" : "uncharged"},
+      {"ion_charge_to_mass", model_.units.ion_charge_to_mass()},
+      {"electron_charge_to_mass", model_.units.electron_charge_to_mass()},
+  };
+  logger->append(curstep, "model", log);
 }
 
 bool HybridApplication::rebalance()
@@ -290,7 +365,7 @@ void HybridApplication::migrate_particles()
 
 void HybridApplication::update_kinetic_moments()
 {
-  if (num_species_ == 0) {
+  if (model_.num_kinetic_species == 0) {
     return;
   }
   StageProfile::Scope scope(profile_, "moment");
@@ -361,13 +436,11 @@ HybridApplication::PushParameters HybridApplication::make_push_parameters()
   const float64 dely            = first_chunk.get_dely();
   const float64 delz            = first_chunk.get_delz();
 
-  // Charge-to-mass ratios for the unit ion mass density: qmi = c / lp makes the ion inertial
-  // length c / omega_pi = lp (omega_pi^2 = rho qmi^2), and qme = -mie * qmi. With kinetic ions the
-  // ion fluid is inactive (qmi = 0), as in the legacy beam.
-  const float64 mie = cfgparser->get_parameter().value("mie", 100.0);
-  const float64 lp  = cfgparser->get_parameter().value("lp", 1.0);
-  const float64 qmi = num_species_ > 0 ? 0.0 : light_speed / lp;
-  const float64 qme = -light_speed * mie / lp;
+  // Charge-to-mass ratios for the unit ion mass density (see Units): qmi = c / lp makes the ion
+  // inertial length c / omega_pi = lp (omega_pi^2 = rho qmi^2), and qme = -mie * qmi. Without a
+  // charged ion fluid (standard hybrid) qmi = 0, as in the legacy code.
+  const float64 qmi = model_.fluid_ion_charge_to_mass();
+  const float64 qme = model_.units.electron_charge_to_mass();
 
   PushParameters param{
       cfgparser->get_delt(),

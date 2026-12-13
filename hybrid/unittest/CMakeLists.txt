@@ -460,6 +460,33 @@ if(TARGET hybrid_beam)
   add_hybrid_regression_test(test_hybrid_beam_regression_np2 2 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np4 4 ${beam_np4_config} beam_np4)
+
+  # --- lp scaling test ---
+  # Doubling lp, delt and delh is a change of the unit of length and time: velocities, fields and
+  # densities stay the same, and the factor two is exact in floating point. So beam_lp2.toml must
+  # reproduce the beam reference at step 20. This requires the kinetic charge-to-mass ratio c / lp
+  # (issue #100).
+  set(name test_hybrid_beam_lp_scaling_np2)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_beam>
+      -c ${HYBRID_CONFIG_DIR}/hybrid/beam_lp2.toml -t 0.41
+  )
+  set_tests_properties(${name}_run
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 2
+      TIMEOUT 120
+      WORKING_DIRECTORY ${tmpdir}
+  )
+  add_hybrid_compare_test(${name}_compare
+    ${HYBRID_REFERENCE_DIR}/beam
+    ${tmpdir}/data
+    20 ${name}_run ${HYBRID_REFERENCE_RTOL})
 endif()
 
 #

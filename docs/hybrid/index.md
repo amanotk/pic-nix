@@ -12,7 +12,9 @@ framework as the fully kinetic PIC module, so the
 [Framework](../framework/application.md) pages apply to it, apart from the
 departures listed in [Differences from PIC](differences.md).  
 
-The module provides two models, selected by the number of kinetic species `Ns`:  
+The module provides two models, selected by the `model` key (`hybrid` or
+`qntf`), which defaults to `hybrid` when there are kinetic species (`Ns > 0`)
+and to `qntf` otherwise:  
 
 | Model | Ions | Integrator | Typical use |
 | --- | --- | --- | --- |

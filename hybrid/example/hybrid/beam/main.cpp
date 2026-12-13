@@ -71,7 +71,8 @@ public:
     const float64 pre = 0.5 * betae * b0 * b0;
     const float64 bx  = 1.0 * b0;
 
-    const float64 qmk = light_speed;
+    // kinetic ions have the charge-to-mass ratio of the units, c / lp
+    const float64 qmk = hybrid::make_units(config).ion_charge_to_mass();
 
     // adiabatic electrons with the initial pressure and density
     electron_entropy = pre / std::pow(roe, adiabatic_index);
