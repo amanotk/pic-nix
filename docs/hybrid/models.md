@@ -1,0 +1,108 @@
+# Models and Parameters
+
+!!! warning "Experimental module"
+    The Hybrid module is experimental. The keys and conventions on this page
+    may change without notice.
+
+## Models
+
+Both models are quasi-neutral: the displacement current is neglected, the
+charge density of the electrons balances that of the ions, and the current
+density follows from Ampère's law,  
+
+```math
+\boldsymbol{J} = c \, \nabla \times \boldsymbol{B} .
+```
+
+The electrons are a fluid with the finite mass `1 / mie` relative to the ion
+mass. Their pressure follows the adiabatic law with the constant entropy
+$`p_e / \rho_e^{\gamma}`$ of the initial state. The electric field is the
+solution of a generalized Ohm's law that includes the electron inertia; it is
+an elliptic equation, solved at every step with the SSOR2 iteration. The
+magnetic field advances by Faraday's law,  
+
+```math
+\frac{\partial \boldsymbol{B}}{\partial t} = - c \, \nabla \times \boldsymbol{E} ,
+```
+
+with a constrained-transport update that keeps $`\nabla \cdot \boldsymbol{B}`$
+at round-off. The fluid equations use the MC2 scheme with HLL fluxes. See
+T. Amano, J. Comput. Phys. 366, 366 (2018) for the model and the scheme.  
+
+**Hybrid** (`Ns > 0`). The ions are kinetic particles of `Ns` species, and
+their moments (density, momentum, and stress) enter Ohm's law and the fluid
+equations. The predictor-corrector integrator `pcc2` advances the particles and
+the fields together. The ion fluid of the `fluid` diagnostic is inactive.  
+
+**Quasi-neutral two-fluid** (`Ns = 0`). Both ions and electrons are fluids,
+advanced by the third-order TVD Runge-Kutta integrator `rk3`. Ohm's law is
+solved before the first step, so the initial electric field of an example only
+serves as a starting guess.  
+
+## Units
+
+Hybrid uses the rationalized Lorentz-Heaviside units of the PIC module (see
+[Equations and Units](../units.md)), normalized as follows:  
+
+- the Alfvén speed is $`v_A^2 = B^2 / \rho`$, without a factor $4 \pi$; the
+  kinetic examples and `circular` set $B_0 = 1$ and the ion mass density to
+  1, so that velocities are in units of the Alfvén speed;  
+- the ion charge-to-mass ratio is `cc / lp`, so `lp` is the ion inertial
+  length at unit ion mass density, and the electron charge-to-mass ratio is
+  `-mie` times the ion one;  
+- with `lp = 1`, lengths are in units of the ion inertial length
+  $`c / \omega_{pi}`$ and times in units of the inverse ion cyclotron
+  frequency $`\Omega_{ci}^{-1}`$.  
+
+The plasma beta is $`\beta = 2 p / B_0^2`$, and the magnetic energy density is
+$`B^2 / 2`$. The fluid problems on a unit domain (`riemann1d`, `vortex`) instead
+set `lp` to the ion inertial length in units of the domain.  
+
+All examples set the speed of light to `cc = 1.0e+4`.  
+
+## Parameters
+
+The [framework keys](../framework/application.md#grid-and-chunks) `Nx`, `Ny`,
+`Nz`, `Cx`, `Cy`, `Cz`, and `delt` are required. `delh` is required too, except
+in examples that fix the domain length (`circular`, `riemann1d`, `vortex`):
+these derive `delh` from the domain length and the largest cell count and
+reject a configured `delh`.  
+
+The Hybrid module reads these `[parameter]` keys:  
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Ns` | `0` | Number of kinetic ion species; selects the model. |
+| `integrator` | `"pcc2"` if `Ns > 0`, else `"rk3"` | Time integrator; must match `Ns`. |
+| `cc` | Required | Speed of light. |
+| `gamma` | Required | Adiabatic index. |
+| `mie` | `100.0` | Ion-to-electron mass ratio. |
+| `lp` | `1.0` | Ion inertial length at unit ion mass density. |
+| `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
+| `ohm_max_iterations` | `100` | Iteration limit of the SSOR2 Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
+| `ohm_tolerance` | `1.0e-5` | Relative residual at which the SSOR2 solver stops. |
+| `ohm_log` | `false` | Write the SSOR2 residual history of every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
+
+The time step is fixed. The Courant number is computed from the fastest signal
+speed of the scheme, including the whistler at the grid scale, and is checked
+at every step; `delt` must be chosen small enough by hand. The example READMEs
+give guidance for each problem.  
+
+The remaining `[parameter]` keys define the initial condition and are specific
+to each example; each README lists them. In `[application.option]`, Hybrid
+reads `cell_load` (default `1.0`), and the kinetic examples read `random_seed`
+(default `42`) for the particle sampling.  
+
+## Diagnostics
+
+Hybrid provides three diagnostics, scheduled with the common keys described in
+[Scheduling output](../framework/io.md#scheduling-output):  
+
+| Name | Output | Content |
+| --- | --- | --- |
+| `history` | `history.txt` | Step, time, magnetic energy $`B^2 / 2`$, and the kinetic energy of each kinetic species. |
+| `field` | `<basedir>/<prefix>/` | Electric and magnetic fields at cell centers. |
+| `fluid` | `<basedir>/<prefix>/` | Electron and ion fluids and, with `Ns > 0`, the moments of each kinetic species. |
+
+`field` and `fluid` have no diagnostic-specific parameters. Read them with
+`picnix.hybrid.Run`; see [Reading the output](index.md#reading-the-output).  

@@ -37,6 +37,13 @@ uv pip install --python .venv -e ./python
 Install `"./python[mpi]"` instead when a tool needs `mpi4py`, or
 `"./python[adios]"` to read ADIOS2 output.  
 
+Open a run through the reader of its module, passing `<basedir>/profile.msgpack`:  
+
+| Module | Reader |
+| --- | --- |
+| Fully kinetic PIC | `picnix.Run` |
+| Hybrid (experimental) | `picnix.hybrid.Run`; see [Reading the output](hybrid/index.md#reading-the-output) |
+
 ## Python commands
 
 The main user-facing commands are:  
