@@ -5,12 +5,12 @@ Each subdirectory is step 20 of a run: the `field` and `fluid` diagnostics, each
 
 | Directory | Configuration |
 |---|---|
-| `anisotropy/` | `hybrid/example/anisotropy/config_test.toml` |
-| `beam/` | `hybrid/example/beam/config_test.toml` |
-| `beam_np4/` | `hybrid/example/beam/config_test_np4.toml` |
-| `circular/` | `hybrid/example/circular/config_test.toml` |
-| `riemann1d/` | `hybrid/example/riemann1d/config_test.toml` |
-| `vortex/` | `hybrid/example/vortex/config_test.toml` |
+| `anisotropy/` | `hybrid/unittest/config/anisotropy.toml` |
+| `beam/` | `hybrid/unittest/config/beam.toml` |
+| `beam_np4/` | `hybrid/unittest/config/beam_np4.toml` |
+| `circular/` | `hybrid/unittest/config/circular.toml` |
+| `riemann1d/` | `hybrid/unittest/config/riemann1d.toml` |
+| `vortex/` | `hybrid/unittest/config/vortex.toml` |
 
 The tests compare every dataset of both diagnostics with `hybrid_compare_output`.  
 Each element must satisfy $`|a - b| \le r_{tol} \max |a|`$, where the maximum runs over the dataset and $`r_{tol}`$ is `HYBRID_REFERENCE_RTOL` (`1.0e-12`) in `hybrid/unittest/CMakeLists.txt`.  
@@ -37,18 +37,18 @@ From a build directory configured with `-DPICNIX_BUILD_HYBRID=ON`:
 
 ```sh
 mkdir -p run && cd run
-mpiexec -n 1 <build>/hybrid/example/beam/main.out -c <src>/hybrid/example/beam/config_test.toml -t 0.205
+mpiexec -n 1 <build>/hybrid/example/beam/main.out -c <src>/hybrid/unittest/config/beam.toml -t 0.205
 for diag in field fluid; do
   mkdir -p <src>/hybrid/unittest/reference/beam/$diag
   command cp -f data/$diag/00000020.json data/$diag/00000020.data <src>/hybrid/unittest/reference/beam/$diag/
 done
 ```
 
-Repeat with `config_test_np4.toml` for `beam_np4/`.  
+Repeat with `config/beam_np4.toml` for `beam_np4/`.  
 Diagnostics run before each push, so `-t 0.205` writes steps 0 to 20.
 
-For `circular/`, run `<build>/hybrid/example/circular/main.out -c <src>/hybrid/example/circular/config_test.toml -t 0.68` and copy the same files.  
-For `riemann1d/`, do the same with `<build>/hybrid/example/riemann1d/main.out -c <src>/hybrid/example/riemann1d/config_test.toml -t 0.0196`.  
-For `vortex/`, do the same with `<build>/hybrid/example/vortex/main.out -c <src>/hybrid/example/vortex/config_test.toml -t 0.0501`.  
-For `anisotropy/`, do the same with `<build>/hybrid/example/anisotropy/main.out -c <src>/hybrid/example/anisotropy/config_test.toml -t 0.1001`.  
+For `circular/`, run `<build>/hybrid/example/circular/main.out -c <src>/hybrid/unittest/config/circular.toml -t 0.68` and copy the same files.  
+For `riemann1d/`, do the same with `<build>/hybrid/example/riemann1d/main.out -c <src>/hybrid/unittest/config/riemann1d.toml -t 0.0196`.  
+For `vortex/`, do the same with `<build>/hybrid/example/vortex/main.out -c <src>/hybrid/unittest/config/vortex.toml -t 0.0501`.  
+For `anisotropy/`, do the same with `<build>/hybrid/example/anisotropy/main.out -c <src>/hybrid/unittest/config/anisotropy.toml -t 0.1001`.  
 The circular, riemann1d and vortex examples have no random initialization, so their references do not depend on the standard library.

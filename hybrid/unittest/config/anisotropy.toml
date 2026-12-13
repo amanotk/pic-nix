@@ -1,4 +1,4 @@
-# Small anisotropy problem for the CTest suite (see config.toml)
+# Small anisotropy problem for the CTest suite (see hybrid/example/anisotropy/config.toml)
 
 [[diagnostic]]
   name = 'history'

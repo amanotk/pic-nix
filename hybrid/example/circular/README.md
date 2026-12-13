@@ -35,7 +35,7 @@ mpiexec -n 4 ./main.out -c config.toml -t 6.65
 The number of MPI ranks must not exceed the number of chunks (`Cx * Cy = 4` in `config.toml`).  
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 4 steps.  
 The last output is at step 200, after five wave periods; the run then takes one more step, which is not written.  
-`config_test.toml` is a coarse version used by the CTest suite.  
+`hybrid/unittest/config/circular.toml` is a coarse version used by the CTest suite.  
 
 ### Time step and run length  
 
@@ -123,5 +123,5 @@ The `[parameter]` table takes the following keys; those without a default are re
 
 ## Validation  
 
-The CTest suite runs `config_test.toml` in its decomposition, restart and regression tests.  
+The CTest suite runs `hybrid/unittest/config/circular.toml` in its decomposition, restart and regression tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  

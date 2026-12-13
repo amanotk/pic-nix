@@ -48,3 +48,43 @@ Perhaps we may harmonize the implementation with the similar implementation in p
 
 ## engine/ohm_*.hpp and engine/ssor2.hpp
 We will eventually migrate to PETSc-based solvers, so we will not do any major refactoring unless it is necessary. One possible exception is that some working storage in hybrid_chunk.hpp may be moved to the solver classes.
+
+# Deferred Design Items
+The items below were discussed during the port and deferred (December 2026). They are recorded here so that the design is not lost; none of them is scheduled yet.
+
+## Splitting the two-fluid (QNTF) and kinetic Hybrid paths
+`hybrid_application.cpp` serves both models and branches on the integrator or the number of kinetic species in many places: PCC2 vs RK3, whether particles are needed, the ion charge-to-mass ratio, the phase speed, and the consistency checks of the `integrator` key.  
+The proposal is to keep one `hybrid/` directory but split the application internally:
+
+| Class | Contents |
+|---|---|
+| Shared base | chunks, field and fluid arrays, MC2, Ohm solver, halo exchange, `field`/`fluid`/`history` diagnostics, units |
+| QNTF application | RK3, variable time step from the CFL condition, outputs and `tmax` in physical time, its own configuration parser |
+| Kinetic Hybrid application | PCC2, particles, fixed `delt`, step-based particle outputs |
+
+- Each example selects its application in `main.cpp`, so the `integrator` key and the species-count checks go away.  
+- The output format stays the same, so `picnix.hybrid.Run` and the quicklooks are unaffected.  
+- A model with an ion fluid plus kinetic ions would belong to the kinetic side and is not blocked by the split.  
+
+Suggested order: first split the applications with no change in behavior (the stored regression references must stay bitwise identical), then add the variable time step to the QNTF side.
+
+## Adaptive time step (QNTF)
+Today `delt` is a required input, and `cfl_max` only stops a run whose Courant number exceeds it.  
+Computing a fixed `delt` from the CFL condition once at the start is not enough:
+
+- The allowed step depends on the solution (the largest phase speed, including the whistler at the grid scale), not only on the configuration.  
+- Outputs are scheduled every N steps, so an arbitrary step puts outputs at awkward times.  
+- A restarted run would recompute a different step from the restored state.  
+- In the vortex example a step chosen from the initial state is about four times too large once shocks form.  
+
+The design follows the legacy code: start from the output interval and halve the step until the Courant condition holds, re-checking during the run. The step only shrinks and always lands exactly on output times. This requires:
+
+- output intervals and `tmax` given in physical time (not supported by `nix` yet);  
+- virtual overrides of `increment_time()` and `is_push_needed()` (no change in `nix`);  
+- saving the current step size and the next output time in the checkpoint;  
+- regenerating the regression references of riemann1d, vortex and circular, whose step sequences change.  
+
+The kinetic path keeps a fixed `delt`: PCC2 assumes it and particle outputs are scheduled in steps.
+
+## Phase speed for the HLL dissipation
+The HLL phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber. In kinetic runs it is several Alfvén speeds and the resulting numerical dissipation damps the particle noise too strongly, which cools the ions (a few percent energy loss in the firehose example). The choice of phase speed for kinetic runs should be revisited.

@@ -1,4 +1,4 @@
-# Small Riemann problem for the CTest suite (see config.toml)
+# Small Riemann problem for the CTest suite (see hybrid/example/riemann1d/config.toml)
 #
 # The grid is 64 cells instead of 400 and the time step grows by the same factor 6.25. Twenty
 # steps resolve the first few cells of the wave fan. The tight Ohm tolerance makes the result

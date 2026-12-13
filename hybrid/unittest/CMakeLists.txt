@@ -69,6 +69,10 @@ target_link_libraries(hybrid_shared_state PRIVATE hybrid)
 add_executable(hybrid_compare_output hybrid_compare_output.cpp)
 target_link_libraries(hybrid_compare_output PRIVATE nix)
 
+# small configurations of the examples for the tests; the example directories hold only the
+# physics run config.toml
+set(HYBRID_CONFIG_DIR ${CMAKE_CURRENT_LIST_DIR}/config)
+
 # reference output for the regression tests; see reference/README.md
 set(HYBRID_REFERENCE_DIR ${CMAKE_CURRENT_LIST_DIR}/reference)
 set(HYBRID_REFERENCE_RTOL 1.0e-12)
@@ -137,7 +141,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml -t 0
+        -c ${HYBRID_CONFIG_DIR}/beam.toml -t 0
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -159,7 +163,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml -t 0.01
+        -c ${HYBRID_CONFIG_DIR}/beam.toml -t 0.01
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -181,7 +185,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml -t ${tmax}
+        -c ${HYBRID_CONFIG_DIR}/beam.toml -t ${tmax}
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -250,9 +254,9 @@ if(TARGET hybrid_beam)
     )
   endfunction()
 
-  add_hybrid_restart_test(test_hybrid_beam_restart_np1 1 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml)
-  add_hybrid_restart_test(test_hybrid_beam_restart_np2 2 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml)
-  add_hybrid_restart_test(test_hybrid_beam_restart_np4 4 ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test_np4.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np1 1 ${HYBRID_CONFIG_DIR}/beam.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np2 2 ${HYBRID_CONFIG_DIR}/beam.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np4 4 ${HYBRID_CONFIG_DIR}/beam_np4.toml)
 
   # --- Rebalance path test (interval=1, exercises communicator rebinding) ---
   function(add_hybrid_rebalance_test name nproc)
@@ -263,7 +267,7 @@ if(TARGET hybrid_beam)
       NAME ${name}_write_config
       COMMAND
         ${CMAKE_COMMAND} -E
-        copy ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_rebalance.toml ${rebalance_toml}
+        copy ${HYBRID_CONFIG_DIR}/beam_rebalance.toml ${rebalance_toml}
     )
     set_tests_properties(${name}_write_config PROPERTIES
       DEPENDS ${name}_prepare
@@ -295,8 +299,8 @@ if(TARGET hybrid_beam)
     set(save_dir ${tmpdir}/save)
     set(resume_dir ${tmpdir}/resume)
     set(direct_dir ${tmpdir}/direct)
-    set(fixed_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_rebalance_skew_fixed.toml)
-    set(rebalance_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_rebalance_skew.toml)
+    set(fixed_config ${HYBRID_CONFIG_DIR}/beam_rebalance_skew_fixed.toml)
+    set(rebalance_config ${HYBRID_CONFIG_DIR}/beam_rebalance_skew.toml)
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -DSUBDIRS=fixed,save,resume,direct -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}_fixed
@@ -363,7 +367,7 @@ if(TARGET hybrid_beam)
   # --- np4 variants (Cx=2,Cy=2,Cz=1) ---
   function(add_hybrid_np4_test name nproc tmax)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
-    set(config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test_np4.toml)
+    set(config ${HYBRID_CONFIG_DIR}/beam_np4.toml)
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
@@ -450,8 +454,8 @@ if(TARGET hybrid_beam)
       20 ${name}_run ${HYBRID_REFERENCE_RTOL})
   endfunction()
 
-  set(beam_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test.toml)
-  set(beam_np4_config ${CMAKE_CURRENT_LIST_DIR}/../example/beam/config_test_np4.toml)
+  set(beam_config ${HYBRID_CONFIG_DIR}/beam.toml)
+  set(beam_np4_config ${HYBRID_CONFIG_DIR}/beam_np4.toml)
   add_hybrid_regression_test(test_hybrid_beam_regression_np1 1 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_regression_np2 2 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)
@@ -461,14 +465,14 @@ endif()
 #
 # --- Examples with a test configuration ---
 #
-# Each example runs config_test.toml for steps 0 to 20 with outputs every 4 steps on 1, 2 and 4
+# Each example runs config/<example>.toml for steps 0 to 20 with outputs every 4 steps on 1, 2 and 4
 # ranks; the restart saves midway at <tsave> and resumes to <tmax>. The runs are compared
 # across the decompositions, with the restart, and with the reference in reference/<example>.
 # The configuration fixes the chunk layout, so the result does not depend on the rank count.
 #
 function(add_hybrid_fluid_example_tests example tmax tsave)
   set(target hybrid_${example})
-  set(config ${CMAKE_CURRENT_LIST_DIR}/../example/${example}/config_test.toml)
+  set(config ${HYBRID_CONFIG_DIR}/${example}.toml)
   set(prefix test_hybrid_${example})
   set(bindir ${CMAKE_CURRENT_BINARY_DIR})
 

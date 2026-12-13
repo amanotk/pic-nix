@@ -29,7 +29,7 @@ mpiexec -n 4 ./main.out -c config.toml -t 1.0001
 The number of MPI ranks must not exceed the number of chunks (`Cx * Cy = 16` in `config.toml`).  
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 64 steps ($`\Delta t_{\rm out} = 0.02`$).  
 The last output is at step 3200, $t = 1$; the run then takes one more step, which is not written.  
-`config_test.toml` is a coarse version used by the CTest suite.  
+`hybrid/unittest/config/vortex.toml` is a coarse version used by the CTest suite.  
 
 ## Quicklook  
 
@@ -81,7 +81,7 @@ The Ohm solver runs with at most 50 iterations and the tolerance `1e-3`.
 
 ## Validation  
 
-The CTest suite runs `config_test.toml` in its decomposition, restart and regression tests.  
+The CTest suite runs `hybrid/unittest/config/vortex.toml` in its decomposition, restart and regression tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  
 
 ## Reference  
