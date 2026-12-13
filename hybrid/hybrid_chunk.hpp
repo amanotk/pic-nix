@@ -25,11 +25,12 @@ class HybridChunk : public nix::Chunk
 {
 public:
   struct DataContainer;
+  struct StateView;
   using base_type    = nix::Chunk;
   using MpiBuffer    = base_type::MpiBuffer;
   using MpiBufferPtr = base_type::MpiBufferPtr;
-  using ParticlePtr  = std::shared_ptr<nix::XtensorParticle>;
-  using ParticleVec  = std::vector<ParticlePtr>;
+  using ParticlePtr  = hybrid::ParticlePtr;
+  using ParticleVec  = hybrid::ParticleVec;
 
   struct ParticleDisplacement {
     float64                ratio    = 0;
@@ -72,6 +73,31 @@ public:
     engine::OhmSystem&     ohm;
   };
 
+  ///
+  /// Accepted state of a chunk and its geometry: what the diagnostics, the model checks and the
+  /// output packers read. The work arrays of the time integration are not part of it.
+  ///
+  struct StateView {
+    int                    boundary_margin;
+    int                    Lbx;
+    int                    Ubx;
+    int                    Lby;
+    int                    Uby;
+    int                    Lbz;
+    int                    Ubz;
+    int                    order;
+    int                    num_species;
+    float64                light_speed;
+    float64                adiabatic_index;
+    float64                electron_entropy;
+    nix::Array4D<float64>& fluid;
+    nix::Array4D<float64>& field_cell;
+    nix::Array4D<float64>& field_staggered;
+    nix::Array5D<float64>& moment_kinetic;
+    nix::Array4D<float64>& current_kinetic;
+    ParticleVec&           particles;
+  };
+
 protected:
   int     order;
   int     num_species;
@@ -106,6 +132,12 @@ protected:
   /// side: -1 = lower, +1 = upper)
   bool is_physical_boundary(int dir, int side) const;
 
+  /// interior cells of the chunk
+  CellRange cell_range() const
+  {
+    return {Lbz, Ubz, Lby, Uby, Lbx, Ubx};
+  }
+
   /// neighbor offset along z, y, x: 1, or 0 along a dimension without extent, whose ghost
   /// layers hold copies of the interior layer
   std::array<int, 3> get_stride() const
@@ -123,6 +155,9 @@ public:
   ~HybridChunk() override = default;
 
   DataContainer get_internal_data();
+
+  /// accepted state and geometry of the chunk, without the work arrays of the time integration
+  StateView state();
 
   int get_order() const;
 

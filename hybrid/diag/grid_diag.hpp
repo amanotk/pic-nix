@@ -20,7 +20,7 @@ namespace hybrid
 class HybridGridDiag : public HybridChunkDiagWriter
 {
 protected:
-  /// packer of the interior of a chunk array selected by Select(DataContainer&)
+  /// packer of the interior of a chunk array selected by Select(StateView&)
   template <typename Select>
   class ArrayPacker : public HybridPacker
   {

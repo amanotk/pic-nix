@@ -222,7 +222,7 @@ void HybridApplication::check_chunk_model() const
   // the chunks set up by the example or restored from a checkpoint must agree with the model
   const int num_species = model_.num_kinetic_species;
   for (const auto& chunk_ptr : chunkvec) {
-    auto data = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
+    auto data = static_cast<HybridChunk&>(*chunk_ptr).state();
     if (data.num_species != num_species) {
       throw std::invalid_argument(
           fmt::format("Hybrid chunk {} has {} kinetic species, but the configuration sets Ns = {}",
@@ -250,7 +250,7 @@ void HybridApplication::check_chunk_model() const
   // ratio = {min(q/m), -max(q/m)} per species over all chunks
   std::vector<float64> ratio(2 * num_species, std::numeric_limits<float64>::max());
   for (const auto& chunk_ptr : chunkvec) {
-    auto data = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
+    auto data = static_cast<HybridChunk&>(*chunk_ptr).state();
     for (int species = 0; species < num_species; ++species) {
       const auto&   particle = *data.particles[species];
       const float64 value    = particle.q / particle.m;
@@ -275,7 +275,7 @@ void HybridApplication::infer_ion_fluid()
     // largest ion fluid density in the interior cells of all chunks
     float64 density = 0;
     for (const auto& chunk_ptr : chunkvec) {
-      auto  data  = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
+      auto  data  = static_cast<HybridChunk&>(*chunk_ptr).state();
       auto& fluid = data.fluid;
       for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
         for (int iy = data.Lby; iy <= data.Uby; ++iy) {
@@ -405,7 +405,7 @@ void HybridApplication::require_kinetic_particles() const
 {
   int local_count = 0;
   for (const auto& chunk_ptr : chunkvec) {
-    const auto data = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
+    const auto data = static_cast<HybridChunk&>(*chunk_ptr).state();
     for (const auto& particle : data.particles) {
       local_count += particle->Np;
     }
@@ -429,7 +429,7 @@ void HybridApplication::field_stage_completed(const char*)
 HybridApplication::PushParameters HybridApplication::make_push_parameters()
 {
   auto&         first_chunk     = static_cast<HybridChunk&>(*chunkvec.front());
-  auto          first_data      = first_chunk.get_internal_data();
+  auto          first_data      = first_chunk.state();
   const float64 light_speed     = first_data.light_speed;
   const float64 adiabatic_index = first_data.adiabatic_index;
   const float64 delx            = first_chunk.get_delx();

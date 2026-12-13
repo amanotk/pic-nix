@@ -12,13 +12,13 @@ namespace hybrid
 class HybridPacker : public nix::XtensorPacker3D
 {
 public:
-  using chunk_data_type = HybridChunk::DataContainer;
+  using chunk_data_type = HybridChunk::StateView;
 
   virtual size_t operator()(chunk_data_type data, uint8_t* buffer, int address) = 0;
 
   virtual size_t operator()(HybridChunk* chunk, uint8_t* buffer, int address)
   {
-    return operator()(chunk->get_internal_data(), buffer, address);
+    return operator()(chunk->state(), buffer, address);
   }
 };
 } // namespace hybrid

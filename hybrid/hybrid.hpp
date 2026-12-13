@@ -4,7 +4,15 @@
 
 #include "nix/nix.hpp"
 
+#include <memory>
+#include <vector>
+
 using namespace nix::typedefs;
+
+namespace nix
+{
+class XtensorParticle;
+}
 
 namespace hybrid
 {
@@ -14,6 +22,26 @@ class HybridApplication;
 class HybridChunk;
 class HybridDiag;
 class HybridPacker;
+
+using ParticlePtr = std::shared_ptr<nix::XtensorParticle>;
+using ParticleVec = std::vector<ParticlePtr>; ///< particles of the kinetic species of a chunk
+
+/// interior cells of a chunk: Lb..Ub along z, y, x (inclusive)
+struct CellRange {
+  int Lbz;
+  int Ubz;
+  int Lby;
+  int Uby;
+  int Lbx;
+  int Ubx;
+
+  /// the range of anything with the members Lbz, Ubz, ..., Ubx (a chunk's data or state view)
+  template <typename T>
+  static CellRange of(const T& data)
+  {
+    return {data.Lbz, data.Ubz, data.Lby, data.Uby, data.Lbx, data.Ubx};
+  }
+};
 
 inline constexpr int boundary_margin = 2;
 inline constexpr int particle_order  = 2;

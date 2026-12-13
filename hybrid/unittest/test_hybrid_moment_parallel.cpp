@@ -84,7 +84,7 @@ void initialize_particles(hybrid::HybridChunk& chunk)
 void run_pipeline(hybrid::HybridChunk& chunk)
 {
   auto data = chunk.get_internal_data();
-  hybrid::engine::deposit_moments(data);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
   chunk.boundary_pack(data.moment_kinetic, hybrid::BoundaryMomentAccum);
   chunk.boundary_begin(data.moment_kinetic, hybrid::BoundaryMomentAccum);
   chunk.boundary_end(data.moment_kinetic, hybrid::BoundaryMomentAccum);
@@ -94,13 +94,15 @@ void run_pipeline(hybrid::HybridChunk& chunk)
   chunk.boundary_end(data.moment_kinetic, hybrid::BoundaryMomentCopy);
   chunk.boundary_unpack(data.moment_kinetic, hybrid::BoundaryMomentCopy);
   for (int pass = 0; pass < 2; ++pass) {
-    hybrid::engine::filter_moments_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
+    hybrid::engine::filter_moments_once(data.moment_kinetic, data.filter_scratch,
+                                        hybrid::CellRange::of(data), chunk.has_zdim(),
+                                        chunk.has_ydim(), chunk.has_xdim());
     chunk.boundary_pack(data.moment_kinetic, hybrid::BoundaryMomentCopy);
     chunk.boundary_begin(data.moment_kinetic, hybrid::BoundaryMomentCopy);
     chunk.boundary_end(data.moment_kinetic, hybrid::BoundaryMomentCopy);
     chunk.boundary_unpack(data.moment_kinetic, hybrid::BoundaryMomentCopy);
   }
-  hybrid::engine::derive_current(data);
+  hybrid::engine::derive_current(data.particles, data.moment_kinetic, data.current_kinetic);
 }
 
 std::unique_ptr<hybrid::HybridChunk> make_reference(const HybridTestGrid& grid,
