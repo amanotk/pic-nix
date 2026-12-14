@@ -100,6 +100,13 @@ bool validates(const nix::json& extra)
   auto                    object = model_configuration(extra);
   return parser.validate(object);
 }
+
+/// validate a configuration in place, filling in its defaults
+bool normalizes(nix::json& object)
+{
+  hybrid::HybridCfgParser parser;
+  return parser.validate(object);
+}
 } // namespace
 
 TEST_CASE("HybridCfgParser defaults Ns to 0 and the model to qntf")
@@ -134,8 +141,32 @@ TEST_CASE("HybridCfgParser chooses the hybrid model for kinetic species")
 TEST_CASE("HybridCfgParser accepts a model that matches the kinetic species")
 {
   REQUIRE(validates({{"model", "qntf"}}));
-  REQUIRE(validates({{"model", "qntf"}, {"Ns", 0}, {"integrator", "rk3"}}));
-  REQUIRE(validates({{"model", "hybrid"}, {"Ns", 1}, {"integrator", "pcc2"}}));
+  REQUIRE(validates({{"model", "qntf"}, {"Ns", 0}, {"scheme", "rk3"}}));
+  REQUIRE(validates({{"model", "hybrid"}, {"Ns", 1}, {"scheme", "pcc2"}}));
+}
+
+TEST_CASE("HybridCfgParser fills in the scheme and accepts its former name")
+{
+  // the default scheme of each model
+  auto qntf = model_configuration({});
+  REQUIRE(normalizes(qntf));
+  REQUIRE(qntf["parameter"]["scheme"] == "rk3");
+  auto kinetic = model_configuration({{"Ns", 1}});
+  REQUIRE(normalizes(kinetic));
+  REQUIRE(kinetic["parameter"]["scheme"] == "pcc2");
+  REQUIRE(hybrid::make_model(kinetic["parameter"]).scheme == "pcc2");
+
+  // `integrator` is renamed to `scheme`
+  auto former = model_configuration({{"integrator", "rk3"}});
+  REQUIRE(normalizes(former));
+  REQUIRE(former["parameter"]["scheme"] == "rk3");
+  REQUIRE_FALSE(former["parameter"].contains("integrator"));
+
+  // not both, and only a scheme of the model
+  REQUIRE_FALSE(validates({{"scheme", "rk3"}, {"integrator", "rk3"}}));
+  REQUIRE_FALSE(validates({{"scheme", "pcc2"}}));
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"scheme", "rk3"}}));
+  REQUIRE_FALSE(validates({{"scheme", 3}}));
 }
 
 TEST_CASE("HybridCfgParser rejects invalid model parameters")
@@ -191,4 +222,10 @@ TEST_CASE("Hybrid models choose their scheme")
   hybrid::Model kinetic;
   kinetic.kind = hybrid::ModelKind::Hybrid;
   REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "pcc2");
+
+  // a scheme named for the model, and one the model does not have
+  kinetic.scheme = "pcc2";
+  REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "pcc2");
+  kinetic.scheme = "rk3";
+  REQUIRE_THROWS_AS(hybrid::make_scheme(kinetic), std::invalid_argument);
 }

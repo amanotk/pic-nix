@@ -4,9 +4,11 @@
 
 #include "hybrid.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <ostream>
 #include <string>
+#include <vector>
 
 namespace hybrid
 {
@@ -53,10 +55,11 @@ struct Units {
 /// @brief Model, units and species of a run
 ///
 struct Model {
-  ModelKind kind                = ModelKind::Hybrid;
-  Units     units               = {};
-  bool      ion_fluid           = false; ///< the ion fluid carries charge
-  int       num_kinetic_species = 0;
+  ModelKind   kind                = ModelKind::Hybrid;
+  Units       units               = {};
+  bool        ion_fluid           = false; ///< the ion fluid carries charge
+  int         num_kinetic_species = 0;
+  std::string scheme; ///< time integration scheme (`scheme` key)
 
   /// charge-to-mass ratio of the ion fluid: zero without a charged ion fluid (standard hybrid).
   /// Kinetic charges use units.ion_charge_to_mass() instead.
@@ -72,6 +75,13 @@ inline const char* model_name(ModelKind kind)
   return kind == ModelKind::Qntf ? "qntf" : "hybrid";
 }
 
+/// time integration schemes of a model; the first is its default
+inline std::vector<std::string> model_schemes(ModelKind kind)
+{
+  return kind == ModelKind::Qntf ? std::vector<std::string>{"rk3"}
+                                 : std::vector<std::string>{"pcc2"};
+}
+
 /// units from the configuration parameters (`cc` and `gamma` are required, `lp` defaults to 1 and
 /// `mie` to 100)
 inline Units make_units(const nix::json& parameter)
@@ -85,8 +95,10 @@ inline Units make_units(const nix::json& parameter)
 ///
 /// Runs in HybridCfgParser::validate(), before any chunk is set up. `Ns` defaults to 0, and
 /// `model` to `qntf` for `Ns = 0` and `hybrid` otherwise. A `qntf` model needs `Ns = 0`, a
-/// `hybrid` model `Ns > 0`, and the integrator must be the one of the model. `cc`, `lp` and `mie`
-/// must be positive and finite, and `gamma` finite and above one, where given.
+/// `hybrid` model `Ns > 0`. `scheme` defaults to the first scheme of the model and must be one of
+/// them; `integrator` is accepted as its former name and renamed to `scheme`, and giving both is
+/// an error. `cc`, `lp` and `mie` must be positive and finite, and `gamma` finite and above one,
+/// where given.
 ///
 /// @return false after writing the reason to error if the parameters are invalid
 ///
@@ -109,27 +121,45 @@ inline bool normalize_parameters(nix::json& parameter, std::ostream& error)
     return false;
   }
   const std::string model = parameter["model"].get<std::string>();
-  std::string       integrator;
+  ModelKind         kind;
   if (model == "qntf") {
     if (num_species != 0) {
       error << "Hybrid model \"qntf\" has no kinetic species: it requires Ns = 0\n";
       return false;
     }
-    integrator = "rk3";
+    kind = ModelKind::Qntf;
   } else if (model == "hybrid") {
     if (num_species == 0) {
       error << "Hybrid model \"hybrid\" requires kinetic species (Ns > 0)\n";
       return false;
     }
-    integrator = "pcc2";
+    kind = ModelKind::Hybrid;
   } else {
     error << "Hybrid `model` must be \"qntf\" or \"hybrid\": " << model << "\n";
     return false;
   }
-  if (parameter.contains("integrator") &&
-      (!parameter["integrator"].is_string() ||
-       parameter["integrator"].get<std::string>() != integrator)) {
-    error << "Hybrid model \"" << model << "\" uses the integrator \"" << integrator << "\"\n";
+
+  // time integration scheme; `integrator` is its former name
+  if (parameter.contains("integrator")) {
+    if (parameter.contains("scheme")) {
+      error << "Hybrid `integrator` is the former name of `scheme`: give only `scheme`\n";
+      return false;
+    }
+    parameter["scheme"] = parameter["integrator"];
+    parameter.erase("integrator");
+  }
+  const auto schemes = model_schemes(kind);
+  if (!parameter.contains("scheme")) {
+    parameter["scheme"] = schemes.front();
+  }
+  if (!parameter["scheme"].is_string() ||
+      std::find(schemes.begin(), schemes.end(), parameter["scheme"].get<std::string>()) ==
+          schemes.end()) {
+    error << "Hybrid model \"" << model << "\" uses the scheme";
+    for (size_t i = 0; i < schemes.size(); ++i) {
+      error << (i == 0 ? " \"" : ", \"") << schemes[i] << "\"";
+    }
+    error << "\n";
     return false;
   }
 
@@ -166,6 +196,7 @@ inline Model make_model(const nix::json& parameter)
   model.units               = make_units(parameter);
   model.num_kinetic_species = parameter.at("Ns").get<int>();
   model.ion_fluid           = model.kind == ModelKind::Qntf;
+  model.scheme              = parameter.at("scheme").get<std::string>();
   return model;
 }
 } // namespace hybrid

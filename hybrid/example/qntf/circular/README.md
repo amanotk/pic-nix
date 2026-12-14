@@ -105,7 +105,7 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `Nx`, `Ny`, `Nz` | required | Number of cells along $x$, $y$ and $z$; their ratios set the direction of $`\boldsymbol{k}`$. |
 | `Cx`, `Cy`, `Cz` | required | Number of chunks along $x$, $y$ and $z$; `Nx`, `Ny` and `Nz` must be multiples of them. |
 | `Ns` | required | Number of kinetic species; must be `0`. |
-| `integrator` | `rk3` | Time integrator; must be `rk3`. |
+| `scheme` | `rk3` | Time integration scheme; must be `rk3`. |
 | `cc` | required | Speed of light. |
 | `gamma` | required | Adiabatic index. |
 | `delt` | required | Time step; see [Time step and run length](#time-step-and-run-length). |

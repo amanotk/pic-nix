@@ -14,7 +14,7 @@ parameters, and the validation. This page only lists them. Build with
 
 ## Hybrid model
 
-Kinetic ions with the `pcc2` integrator. Both examples are one-dimensional and
+Kinetic ions with the `pcc2` scheme. Both examples are one-dimensional and
 compare the mode growth with linear theory.  
 
 | Example | Problem |
@@ -24,7 +24,7 @@ compare the mode growth with linear theory.
 
 ## Quasi-neutral two-fluid model
 
-Fluid ions and electrons with the `rk3` integrator.  
+Fluid ions and electrons with the `rk3` scheme.  
 
 | Example | Problem |
 | --- | --- |

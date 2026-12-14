@@ -61,7 +61,7 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `Cx` | required | Number of chunks along $x$; `Nx` must be a multiple of it. |
 | `Cy`, `Cz` | required | Must be `1`. |
 | `Ns` | required | Number of kinetic species; must be `0`. |
-| `integrator` | `rk3` | Time integrator; must be `rk3`. |
+| `scheme` | `rk3` | Time integration scheme; must be `rk3`. |
 | `cc` | required | Speed of light. |
 | `gamma` | required | Adiabatic index. |
 | `delt` | required | Time step. |
