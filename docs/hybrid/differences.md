@@ -24,8 +24,8 @@ empty.
 
 ## I/O
 
-- The `posix` and `adios` values of `application.iomode` have not been
-  verified with Hybrid; use the default `mpiio`.  
+- The `adios` value of `application.iomode` is not supported: the Hybrid
+  diagnostics have no ADIOS2 output. Use `mpiio` (the default) or `posix`.  
 
 ## Configuration
 

@@ -212,6 +212,36 @@ if(TARGET hybrid_beam)
   add_hybrid_short_run_test(test_hybrid_beam_short_run_np1 1 0.04)
   add_hybrid_short_run_test(test_hybrid_beam_short_run_np2 2 0.04)
 
+  # the same short run with application.iomode = "posix", which writes the output of each node
+  # to <basedir>/node<NNNNNN>; the configuration is beam.toml with the I/O mode added
+  file(READ ${HYBRID_CONFIG_DIR}/hybrid/beam.toml beam_toml)
+  string(REPLACE "[application]\n" "[application]\n  iomode = 'posix'\n" beam_posix_toml
+    "${beam_toml}")
+  if(beam_posix_toml STREQUAL beam_toml)
+    message(FATAL_ERROR "beam.toml has no [application] table for the posix I/O test")
+  endif()
+  set(HYBRID_BEAM_POSIX_CONFIG ${CMAKE_CURRENT_BINARY_DIR}/config/beam_posix.toml)
+  file(WRITE ${HYBRID_BEAM_POSIX_CONFIG} "${beam_posix_toml}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${HYBRID_CONFIG_DIR}/hybrid/beam.toml)
+
+  set(name test_hybrid_beam_short_run_posix_np2)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}
+    COMMAND
+      ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_POSIX_CONFIG} -t 0.04
+  )
+  set_tests_properties(${name}
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 2
+      TIMEOUT 120
+      WORKING_DIRECTORY ${tmpdir}
+  )
+
   # --- Restart test ---
   function(add_hybrid_restart_test name nproc config)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
@@ -421,6 +451,16 @@ if(TARGET hybrid_beam)
     ${bindir}/test_hybrid_beam_short_run_4chunk_np1/data
     ${bindir}/test_hybrid_beam_short_run_np4/data
     3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4")
+
+  # I/O mode: the posix output of a single node (node000000) must match the mpiio output
+  add_hybrid_compare_test(test_hybrid_beam_compare_posix
+    ${bindir}/test_hybrid_beam_short_run_np2/data
+    ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
+    3 "test_hybrid_beam_short_run_np2;test_hybrid_beam_short_run_posix_np2")
+  add_hybrid_history_test(test_hybrid_beam_compare_posix_history
+    ${bindir}/test_hybrid_beam_short_run_np2/data
+    ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
+    3 "test_hybrid_beam_short_run_np2;test_hybrid_beam_short_run_posix_np2")
 
   # restart: the resumed run must reproduce the direct run, at the restored step 1 and at the
   # steps 2 and 3 after it (the output of a step is written before its push)
