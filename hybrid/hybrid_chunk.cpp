@@ -37,8 +37,36 @@ HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
   reset_load();
 }
 
+HybridWorkspace& HybridChunk::work()
+{
+  auto* workspace = dynamic_cast<HybridWorkspace*>(workspace_.get());
+  if (workspace == nullptr) {
+    throw std::logic_error(workspace_ ? "HybridChunk has a workspace of another type"
+                                      : "HybridChunk has no workspace");
+  }
+  return *workspace;
+}
+
+void HybridChunk::set_workspace(std::unique_ptr<Workspace> workspace)
+{
+  workspace_ = std::move(workspace);
+}
+
+bool HybridChunk::has_workspace() const
+{
+  return workspace_ != nullptr;
+}
+
+std::unique_ptr<HybridWorkspace> HybridChunk::make_workspace() const
+{
+  auto workspace = std::make_unique<HybridWorkspace>();
+  workspace->allocate(dims, boundary_margin, has_dim);
+  return workspace;
+}
+
 HybridChunk::DataContainer HybridChunk::get_internal_data()
 {
+  auto& w = work();
   // clang-format off
   return {boundary_margin,
           Lbx,
@@ -60,15 +88,15 @@ HybridChunk::DataContainer HybridChunk::get_internal_data()
           moment_kinetic,
           current_kinetic,
           particles,
-          phase_cell,
-          curl_b,
-          work_fluid,
-          work_field_cell,
-          work_field_staggered,
-          filter_scratch,
-          work_conserved,
-          mc2,
-          ohm};
+          w.phase_cell,
+          w.curl_b,
+          w.work_fluid,
+          w.work_field_cell,
+          w.work_field_staggered,
+          w.filter_scratch,
+          w.work_conserved,
+          w.mc2,
+          w.ohm};
   // clang-format on
 }
 
@@ -193,30 +221,14 @@ void HybridChunk::allocate()
   moment_kinetic.resize({nz, ny, nx, ns, num_moment_components});
   current_kinetic.resize({nz, ny, nx, num_current_components});
 
-  phase_cell.resize({nz, ny, nx, num_phase_directions, num_phase_branches});
-  curl_b.resize({nz, ny, nx, num_vector_components});
-
-  work_fluid.resize({nz, ny, nx, num_fluid_components});
-  work_field_cell.resize({nz, ny, nx, num_field_components});
-  work_field_staggered.resize({nz, ny, nx, num_field_components});
-  filter_scratch.resize({nz, ny, nx});
-  work_conserved.resize({nz, ny, nx, num_conserved_components});
-
   fluid.fill(0);
   field_cell.fill(0);
   field_staggered.fill(0);
   moment_kinetic.fill(0);
   current_kinetic.fill(0);
-  phase_cell.fill(0);
-  curl_b.fill(0);
-  work_fluid.fill(0);
-  work_field_cell.fill(0);
-  work_field_staggered.fill(0);
-  filter_scratch.fill(0);
-  work_conserved.fill(0);
 
-  mc2.allocate(dims, boundary_margin, has_dim);
-  ohm.allocate(dims, boundary_margin);
+  // the state is new: a previous workspace would hold scratch of another chunk state
+  workspace_.reset();
 }
 
 void HybridChunk::allocate_mpi_buffers()
@@ -543,44 +555,46 @@ HaloRequest HybridChunk::halo_moment_accum()
 HaloRequest HybridChunk::halo_phase_cell()
 {
   return {"phase_cell", BoundaryCopy9,
-          HaloRequest::Accessor5D{[](HybridChunk& c) -> Array5D& { return c.phase_cell; }},
+          HaloRequest::Accessor5D{[](HybridChunk& c) -> Array5D& { return c.work().phase_cell; }},
           MirrorPolicy::Cell};
 }
 
 HaloRequest HybridChunk::halo_edge_electric()
 {
-  return {"edge_electric", BoundaryCopy6,
-          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.mc2.edge_electric; }},
+  return {"edge_electric", BoundaryCopy6, HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& {
+            return c.work().mc2.edge_electric;
+          }},
           MirrorPolicy::None};
 }
 
 HaloRequest HybridChunk::halo_ohm_moment()
 {
   return {"ohm_moment", BoundaryCopy10,
-          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.ohm.moment; }},
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.work().ohm.moment; }},
           MirrorPolicy::Cell};
 }
 
 HaloRequest HybridChunk::halo_work_fluid()
 {
   return {"work_fluid", BoundaryCopy10,
-          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.work_fluid; }},
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.work().work_fluid; }},
           MirrorPolicy::Cell};
 }
 
 HaloRequest HybridChunk::halo_work_field_cell()
 {
-  return {"work_field_cell", BoundaryCopy6,
-          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.work_field_cell; }},
+  return {"work_field_cell", BoundaryCopy6, HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& {
+            return c.work().work_field_cell;
+          }},
           MirrorPolicy::Cell};
 }
 
 HaloRequest HybridChunk::halo_work_field_staggered()
 {
-  return {
-      "work_field_staggered", BoundaryCopy6,
-      HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.work_field_staggered; }},
-      MirrorPolicy::StaggeredMagnetic};
+  return {"work_field_staggered", BoundaryCopy6,
+          HaloRequest::Accessor4D{
+              [](HybridChunk& c) -> Array4D& { return c.work().work_field_staggered; }},
+          MirrorPolicy::StaggeredMagnetic};
 }
 
 namespace
@@ -826,14 +840,16 @@ void HybridChunk::compute_phase_speed_cell(const engine::PhaseSpeedParameters& p
 
 void HybridChunk::compute_phase_speed_face()
 {
-  mc2.compute_phase_face(phase_cell);
+  auto& w = work();
+  w.mc2.compute_phase_face(w.phase_cell);
 }
 
 float64 HybridChunk::get_max_courant_number(float64 delt) const
 {
   // legacy PhaseSpeed::max_delt: the fastest signal in any direction against the finest spacing
-  const float64 delta   = std::min({delx, dely, delz});
-  float64       courant = 0;
+  const float64 delta      = std::min({delx, dely, delz});
+  const auto&   phase_cell = work().phase_cell;
+  float64       courant    = 0;
   for (int iz = Lbz; iz <= Ubz; ++iz) {
     for (int iy = Lby; iy <= Uby; ++iy) {
       for (int ix = Lbx; ix <= Ubx; ++ix) {
@@ -850,13 +866,16 @@ float64 HybridChunk::get_max_courant_number(float64 delt) const
 
 void HybridChunk::compute_mc2_flux(float64 delt, const engine::FluidParameters& parameters)
 {
-  mc2.compute_face_fluxes(work_fluid, work_field_cell, work_field_staggered, delt, parameters);
-  mc2.compute_edge_electric(light_speed);
+  auto& w = work();
+  w.mc2.compute_face_fluxes(w.work_fluid, w.work_field_cell, w.work_field_staggered, delt,
+                            parameters);
+  w.mc2.compute_edge_electric(light_speed);
 }
 
 void HybridChunk::advance_magnetic(float64 delt, const engine::GridSpacing& spacing)
 {
-  mc2.advance_magnetic(field_staggered, work_field_staggered, spacing, light_speed, delt);
+  auto& w = work();
+  w.mc2.advance_magnetic(field_staggered, w.work_field_staggered, spacing, light_speed, delt);
 }
 
 void HybridChunk::magnetic_face_to_cell()
@@ -925,8 +944,9 @@ void HybridChunk::advance_fluid(float64 delt, const engine::FluidParameters& par
 void HybridChunk::advance_magnetic_rk3(float64 delt, const engine::GridSpacing& spacing,
                                        const engine::Rk3Coefficients& coefficients)
 {
-  mc2.advance_magnetic_rk3(field_staggered, work_field_staggered, spacing, light_speed, delt,
-                           coefficients);
+  auto& w = work();
+  w.mc2.advance_magnetic_rk3(field_staggered, w.work_field_staggered, spacing, light_speed, delt,
+                             coefficients);
 }
 
 void HybridChunk::advance_conserved_rk3(float64 delt, const engine::Rk3Coefficients& coefficients,
@@ -977,18 +997,21 @@ void HybridChunk::recover_primitive(const engine::FluidParameters& parameters,
 void HybridChunk::compute_ohm_moment(float64 ion_charge_to_mass, float64 electron_charge_to_mass)
 {
   const auto charge_to_mass = kinetic_charge_to_mass(particles);
-  ohm.compute_moment(work_fluid, moment_kinetic, num_species, charge_to_mass.data(),
-                     ion_charge_to_mass, electron_charge_to_mass);
+  auto&      w              = work();
+  w.ohm.compute_moment(w.work_fluid, moment_kinetic, num_species, charge_to_mass.data(),
+                       ion_charge_to_mass, electron_charge_to_mass);
 }
 
 void HybridChunk::compute_ohm_source(const engine::GridSpacing& spacing)
 {
-  ohm.compute_source(work_field_cell, light_speed, spacing.x, spacing.y, spacing.z);
+  auto& w = work();
+  w.ohm.compute_source(w.work_field_cell, light_speed, spacing.x, spacing.y, spacing.z);
 }
 
 void HybridChunk::filter_electric()
 {
-  engine::filter_electric_once(work_field_cell, filter_scratch, cell_range(), has_zdim(),
+  auto& w = work();
+  engine::filter_electric_once(w.work_field_cell, w.filter_scratch, cell_range(), has_zdim(),
                                has_ydim(), has_xdim());
 }
 
@@ -1013,7 +1036,7 @@ void HybridChunk::average_work_state()
 
 void HybridChunk::push_particle(float64 delt)
 {
-  engine::push_particles(particles, work_field_cell, delt, light_speed);
+  engine::push_particles(particles, work().work_field_cell, delt, light_speed);
 }
 
 void HybridChunk::rollback_particle()
@@ -1095,8 +1118,8 @@ void HybridChunk::append_periodic_moment()
 
 void HybridChunk::filter_moment()
 {
-  engine::filter_moments_once(moment_kinetic, filter_scratch, cell_range(), has_zdim(), has_ydim(),
-                              has_xdim());
+  engine::filter_moments_once(moment_kinetic, work().filter_scratch, cell_range(), has_zdim(),
+                              has_ydim(), has_xdim());
 }
 
 void HybridChunk::compute_current()

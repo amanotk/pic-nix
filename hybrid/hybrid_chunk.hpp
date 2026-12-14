@@ -3,6 +3,7 @@
 #define _HYBRID_CHUNK_HPP_
 
 #include "hybrid.hpp"
+#include "hybrid_workspace.hpp"
 
 #include "engine/fluid_primitives.hpp"
 #include "engine/mc2.hpp"
@@ -135,17 +136,15 @@ protected:
   nix::Array4D<float64> current_kinetic;
   ParticleVec           particles;
 
-  nix::Array5D<float64> phase_cell;
-  nix::Array4D<float64> curl_b;
+  std::unique_ptr<Workspace> workspace_; ///< scratch of the time integration (not serialized)
 
-  nix::Array4D<float64> work_fluid;
-  nix::Array4D<float64> work_field_cell;
-  nix::Array4D<float64> work_field_staggered;
-  nix::Array3D<float64> filter_scratch;
-  nix::Array4D<float64> work_conserved;
+  /// the attached workspace; std::logic_error without one or with another type
+  HybridWorkspace& work();
 
-  engine::Mc2Solver mc2; ///< MC2 fluxes and magnetic update with their work arrays
-  engine::OhmSystem ohm; ///< Ohm moments and source term with their work arrays
+  const HybridWorkspace& work() const
+  {
+    return const_cast<HybridChunk*>(this)->work();
+  }
 
   /// copy the interior layer to the ghost layers along each dimension without extent
   template <typename Array>
@@ -177,6 +176,11 @@ public:
 
   ~HybridChunk() override = default;
 
+  // movable but not copyable: the workspace is owned by the chunk
+  HybridChunk(HybridChunk&&)            = default;
+  HybridChunk& operator=(HybridChunk&&) = default;
+
+  /// accepted state and work arrays; requires a workspace
   DataContainer get_internal_data();
 
   /// accepted state and geometry of the chunk, without the work arrays of the time integration
@@ -194,7 +198,16 @@ public:
 
   int unpack(void* buffer, int address) override;
 
+  /// allocate the accepted state (zero-filled); the workspace is attached separately
   void allocate();
+
+  /// attach the scratch storage of the time integration, replacing any previous one
+  void set_workspace(std::unique_ptr<Workspace> workspace);
+
+  bool has_workspace() const;
+
+  /// a zero-filled HybridWorkspace sized for this chunk
+  std::unique_ptr<HybridWorkspace> make_workspace() const;
 
   void allocate_mpi_buffers();
 

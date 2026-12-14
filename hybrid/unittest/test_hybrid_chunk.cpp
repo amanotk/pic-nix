@@ -50,6 +50,7 @@ hybrid::HybridChunk make_chunk()
   hybrid::HybridChunk chunk(dims, has_dim, 7);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
+  chunk.set_workspace(chunk.make_workspace());
   return chunk;
 }
 } // namespace
@@ -153,6 +154,11 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   const Bool3D        has_dim{true, true, true};
   hybrid::HybridChunk restored(dims, has_dim);
   REQUIRE(restored.unpack(buffer.data(), 0) == size);
+
+  // the workspace is not serialized: the application attaches a new, zero-filled one
+  REQUIRE_FALSE(restored.has_workspace());
+  REQUIRE_THROWS_AS(restored.get_internal_data(), std::logic_error);
+  restored.set_workspace(restored.make_workspace());
   auto dst = restored.get_internal_data();
 
   REQUIRE(restored.get_id() == source.get_id());
@@ -277,6 +283,7 @@ std::unique_ptr<BoundaryChunk> make_boundary_chunk()
   auto chunk = std::make_unique<BoundaryChunk>(dims, has_dim, 3);
   chunk->set_global_context(offset, global);
   chunk->setup(config);
+  chunk->set_workspace(chunk->make_workspace());
   for (int dirz = -1; dirz <= 1; ++dirz) {
     for (int diry = -1; diry <= 1; ++diry) {
       for (int dirx = -1; dirx <= 1; ++dirx) {
@@ -299,6 +306,7 @@ TEST_CASE("HybridChunk without kinetic species has a zero kinetic current")
   chunk.set_global_context(offset, global);
   nix::json config = {{"cc", 10000.0}, {"gamma", 5.0 / 3.0}, {"delh", 0.25}};
   chunk.setup(config);
+  chunk.set_workspace(chunk.make_workspace());
 
   // the QNTF integrator reads current_kinetic, so it is allocated and zero even with Ns = 0
   auto data = chunk.get_internal_data();
@@ -411,4 +419,43 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
       }
     }
   }
+}
+
+TEST_CASE("HybridChunk owns a workspace attached after setup")
+{
+  const Dims3D dims{2, 3, 4};
+  const Bool3D has_dim{true, true, true};
+  const int    offset[3] = {0, 0, 0};
+  const int    global[3] = {2, 3, 4};
+  nix::json    config    = {{"Ns", 1}, {"cc", 10000.0}, {"gamma", 5.0 / 3.0}, {"delh", 0.25}};
+
+  hybrid::HybridChunk chunk(dims, has_dim, 1);
+  chunk.set_global_context(offset, global);
+  chunk.setup(config);
+
+  // setup allocates the accepted state only
+  REQUIRE_FALSE(chunk.has_workspace());
+  REQUIRE_THROWS_AS(chunk.get_internal_data(), std::logic_error);
+  REQUIRE(chunk.state().fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
+
+  // a new workspace is sized for the chunk and zero-filled
+  auto workspace = chunk.make_workspace();
+  REQUIRE(workspace->work_fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
+  REQUIRE(workspace->work_field_cell.shape() == std::array<size_t, 4>{6, 7, 8, 6});
+  REQUIRE(workspace->filter_scratch.shape() == std::array<size_t, 3>{6, 7, 8});
+  REQUIRE(array_is_zero(workspace->work_fluid));
+  REQUIRE(array_is_zero(workspace->work_conserved));
+  REQUIRE(array_is_zero(workspace->mc2.edge_electric));
+
+  chunk.set_workspace(std::move(workspace));
+  REQUIRE(chunk.has_workspace());
+  auto data = chunk.get_internal_data();
+  REQUIRE(&data.fluid == &chunk.state().fluid);
+
+  // a workspace of another type is rejected when the chunk needs its arrays
+  struct OtherWorkspace : hybrid::Workspace {
+  };
+  chunk.set_workspace(std::make_unique<OtherWorkspace>());
+  REQUIRE(chunk.has_workspace());
+  REQUIRE_THROWS_AS(chunk.get_internal_data(), std::logic_error);
 }

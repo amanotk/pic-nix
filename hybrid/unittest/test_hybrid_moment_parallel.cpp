@@ -113,6 +113,7 @@ std::unique_ptr<hybrid::HybridChunk> make_reference(const HybridTestGrid& grid,
   reference->set_global_context(offset, grid.gdims.data());
   auto config = make_hybrid_test_config();
   reference->setup(config);
+  reference->set_workspace(reference->make_workspace());
   for (int dirz = -1; dirz <= 1; ++dirz) {
     for (int diry = -1; diry <= 1; ++diry) {
       for (int dirx = -1; dirx <= 1; ++dirx) {
@@ -237,6 +238,7 @@ void run_multichunk_application_test()
     chunk->set_global_context(offset, grid.gdims.data());
     auto config = make_hybrid_test_config();
     chunk->setup(config);
+    chunk->set_workspace(chunk->make_workspace());
     initialize_particles(*chunk);
     application.add_chunk(std::move(chunk));
   }

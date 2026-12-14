@@ -28,6 +28,7 @@ public:
   void setup(nix::json& config) override
   {
     HybridChunk::setup(config);
+    set_workspace(make_workspace());
 
     const int     seed  = option.value("random_seed", 42) + 1000 * myid;
     const int     Npc   = config["Npc"].get<int>();
