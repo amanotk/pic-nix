@@ -22,11 +22,6 @@ empty.
   [Reading the output](index.md#reading-the-output)). The other `picnix` tools,
   such as `picnix-hdf5-convert`, have not been tested with Hybrid output.  
 
-## I/O
-
-- The `adios` value of `application.iomode` is not supported: the Hybrid
-  diagnostics have no ADIOS2 output. Use `mpiio` (the default) or `posix`.  
-
 ## Configuration
 
 - The particle sampling of the kinetic examples is seeded by the

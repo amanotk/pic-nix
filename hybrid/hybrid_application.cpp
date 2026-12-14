@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
@@ -110,6 +111,21 @@ void HybridApplication::set_chunk_communicators()
 void HybridApplication::initialize_diagnostic()
 {
   base_type::initialize_diagnostic();
+
+  // a fresh ADIOS2 run starts the numbered datasets of each prefix again
+  if (get_iomode() == "adios" && is_initial_run()) {
+    std::set<std::string> prefixes;
+    for (const auto& diagnostic : cfgparser->get_diagnostic()) {
+      const std::string name = diagnostic.value("name", std::string{});
+      if (name == FieldDiag::diag_name || name == FluidDiag::diag_name ||
+          name == ParticleDiag::diag_name) {
+        prefixes.insert(diagnostic.value("prefix", name));
+      }
+    }
+    for (const auto& prefix : prefixes) {
+      nix::AdiosWriter::prepare_fresh_run(get_basedir(), prefix);
+    }
+  }
 
   auto interface = std::static_pointer_cast<HybridApplicationInterface>(get_interface());
   diagvec.push_back(std::make_unique<HistoryDiag>(interface));

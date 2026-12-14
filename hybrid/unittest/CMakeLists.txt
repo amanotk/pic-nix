@@ -256,6 +256,111 @@ if(TARGET hybrid_beam)
       WORKING_DIRECTORY ${tmpdir}
   )
 
+  # the same short run with application.iomode = "adios" (ADIOS2-enabled builds), fresh and
+  # restarted from a checkpoint in the same directory (which adds the segment 0001.bp): its
+  # output, read with picnix.hybrid.Run, must match the mpiio short run bitwise. The comparison
+  # needs a Python with the adios2, numpy and msgpack modules (HYBRID_ADIOS_PYTHON).
+  if(PICNIX_ENABLE_ADIOS2)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    set(HYBRID_ADIOS_PYTHON "${Python3_EXECUTABLE}" CACHE FILEPATH
+      "Python with adios2, numpy and msgpack for the Hybrid ADIOS2 tests")
+    set(hybrid_adios_python_ok FALSE)
+    if(HYBRID_ADIOS_PYTHON)
+      execute_process(
+        COMMAND ${HYBRID_ADIOS_PYTHON} -c "import adios2, numpy, msgpack"
+        RESULT_VARIABLE hybrid_adios_python_result
+        OUTPUT_QUIET ERROR_QUIET
+      )
+      if(hybrid_adios_python_result EQUAL 0)
+        set(hybrid_adios_python_ok TRUE)
+      endif()
+    endif()
+
+    if(hybrid_adios_python_ok)
+      string(REPLACE "[application]\n" "[application]\n  iomode = 'adios'\n" beam_adios_toml
+        "${beam_toml}")
+      set(HYBRID_BEAM_ADIOS_CONFIG ${CMAKE_CURRENT_BINARY_DIR}/config/beam_adios.toml)
+      file(WRITE ${HYBRID_BEAM_ADIOS_CONFIG} "${beam_adios_toml}")
+
+      set(name test_hybrid_beam_short_run_adios_np2)
+      set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+      add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+      add_test(
+        NAME ${name}
+        COMMAND
+          ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_ADIOS_CONFIG} -t 0.04
+      )
+      set_tests_properties(${name}
+        PROPERTIES
+          DEPENDS ${name}_prepare
+          LABELS MPI
+          PROCESSORS 2
+          TIMEOUT 120
+          WORKING_DIRECTORY ${tmpdir}
+      )
+
+      set(name test_hybrid_beam_restart_adios_np2)
+      set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+      add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+      add_test(
+        NAME ${name}_save
+        COMMAND
+          ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_ADIOS_CONFIG} -t 0.01
+          --save ${tmpdir}/checkpoint
+      )
+      add_test(
+        NAME ${name}_resume
+        COMMAND
+          ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_ADIOS_CONFIG} -t 0.04
+          --load ${tmpdir}/checkpoint
+      )
+      set_tests_properties(${name}_save
+        PROPERTIES
+          DEPENDS ${name}_prepare
+          LABELS MPI
+          PROCESSORS 2
+          TIMEOUT 120
+          WORKING_DIRECTORY ${tmpdir}
+      )
+      set_tests_properties(${name}_resume
+        PROPERTIES
+          DEPENDS ${name}_save
+          LABELS MPI
+          PROCESSORS 2
+          TIMEOUT 120
+          WORKING_DIRECTORY ${tmpdir}
+      )
+
+      set(mpiio_profile ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_beam_short_run_np2/data/profile.msgpack)
+      foreach(run IN ITEMS short_run restart)
+        set(name test_hybrid_beam_compare_adios_${run})
+        if(run STREQUAL "short_run")
+          set(adios_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_beam_short_run_adios_np2)
+          set(adios_test test_hybrid_beam_short_run_adios_np2)
+        else()
+          set(adios_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_beam_restart_adios_np2)
+          set(adios_test test_hybrid_beam_restart_adios_np2_resume)
+        endif()
+        add_test(
+          NAME ${name}
+          COMMAND
+            ${HYBRID_ADIOS_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/compare_adios.py
+            ${adios_dir}/data/profile.msgpack ${mpiio_profile}
+            --steps 0 1 2 3 --prefixes field fluid particle particle_sample
+        )
+        set_tests_properties(${name}
+          PROPERTIES
+            DEPENDS "${adios_test};test_hybrid_beam_short_run_np2"
+            TIMEOUT 120
+            ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${PICNIX_DIR}/python/src"
+        )
+      endforeach()
+    else()
+      message(STATUS "Hybrid ADIOS2 tests skipped: set HYBRID_ADIOS_PYTHON to a Python with "
+        "adios2, numpy and msgpack")
+    endif()
+  endif()
+
   # --- Restart test ---
   function(add_hybrid_restart_test name nproc config)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})

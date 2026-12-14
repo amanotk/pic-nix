@@ -123,6 +123,13 @@ Hybrid provides four diagnostics, scheduled with the common keys described in
 [particle samples](../diagnostics.md#particle-samples). Each process samples its
 own chunks with its rank as the random seed, so a sample depends on the number
 of processes; with `fraction = 1.0` every particle is written in chunk order.
-Without kinetic species (`Ns = 0`) `particle` writes nothing. Read the
-diagnostics with `picnix.hybrid.Run`; see
-[Reading the output](index.md#reading-the-output).  
+Without kinetic species (`Ns = 0`) `particle` writes nothing.  
+
+`field`, `fluid`, and `particle` are written in every `application.iomode`
+(see
+[Output location and I/O mode](../framework/io.md#output-location-and-io-mode)).
+With `iomode = "adios"`, which needs a build with `PICNIX_ENABLE_ADIOS2=ON`,
+each dataset becomes an ADIOS2 variable of the same name: `field_cell`,
+`fluid`, and `moment` are global arrays of the chunks, and `particle` writes
+`upNN` with the IDs in `upNN_id`, as in PIC. Read the diagnostics with
+`picnix.hybrid.Run`; see [Reading the output](index.md#reading-the-output).  

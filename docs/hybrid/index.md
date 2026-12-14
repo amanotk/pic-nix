@@ -61,7 +61,9 @@ problems.
 
 ## Reading the output
 
-Read Hybrid output with `picnix.hybrid.Run` rather than `picnix.Run`:  
+Read Hybrid output with `picnix.hybrid.Run` rather than `picnix.Run`. It reads
+every I/O mode; ADIOS2 output also needs the optional `adios` extra of the
+Python module (see [ADIOS2 output](../framework/io.md#adios2-output)):  
 
 ```python
 import picnix.hybrid

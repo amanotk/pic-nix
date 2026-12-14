@@ -2,12 +2,14 @@
 #ifndef _HYBRID_PARTICLE_DIAG_HPP_
 #define _HYBRID_PARTICLE_DIAG_HPP_
 
+#include "hybrid/diag/adios_state.hpp"
 #include "hybrid/diag/chunk_writer.hpp"
 
 #include "nix/diag/metadata.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -21,7 +23,8 @@ namespace hybrid
 /// component). Each rank keeps the fraction `fraction` (default 0.01) of the particles of each
 /// chunk, chosen with the rank as random seed; `fraction = 1.0` writes every particle in chunk
 /// order. Without kinetic species nothing is written. The format is that of the PIC `particle`
-/// diagnostic.
+/// diagnostic, including the ADIOS2 output (`application.iomode = "adios"`): for each species
+/// the joined arrays `upNN` [Np, 6] (position and velocity) and `upNN_id` [Np] (ID).
 ///
 class ParticleDiag : public HybridChunkDiagWriter
 {
@@ -69,9 +72,59 @@ protected:
     }
   };
 
+  HybridAdiosWriters adios_writers;
+
+  /// write the samples of every species as one ADIOS2 step of prefix
+  void write_adios(data_type& data, const std::string& prefix, int num_species, float64 fraction)
+  {
+    constexpr size_t width = nix::XtensorParticle::Nc - 1;
+
+    std::vector<std::vector<float64>>       values(num_species);
+    std::vector<std::vector<std::uint64_t>> ids(num_species);
+    for (int is = 0; is < num_species; is++) {
+      for (int i = 0; i < data.chunkvec.size(); i++) {
+        auto& particle = static_cast<chunk_type*>(data.chunkvec[i].get())->state().particles[is];
+        const int N    = particle->Np;
+        const int M    = std::min(static_cast<int>(N * fraction), N);
+        for (auto ip : ParticlePacker::random_index(N, M, data.thisrank)) {
+          for (size_t ic = 0; ic < width; ic++) {
+            values[is].push_back(particle->xu(ip, ic));
+          }
+          std::uint64_t id = 0;
+          std::memcpy(&id, &particle->xu(ip, width), sizeof(id));
+          ids[is].push_back(id);
+        }
+      }
+    }
+
+    nix::AdiosWriter* writer = adios_writers.find(prefix);
+    if (writer == nullptr) {
+      writer = &adios_writers.create(prefix, info, diag_name, interface->get_configuration());
+      for (int is = 0; is < num_species; is++) {
+        const std::string name = fmt::format("up{:02d}", is);
+        writer->define_joined_double(name, width, ids[is].size());
+        writer->define_joined_uint64(name + "_id", ids[is].size());
+      }
+      writer->open();
+    }
+
+    writer->begin_step(static_cast<std::int64_t>(data.curstep), data.curtime);
+    for (int is = 0; is < num_species; is++) {
+      const std::string name = fmt::format("up{:02d}", is);
+      writer->put_joined_double(name, ids[is].size(), values[is].data());
+      writer->put_joined_uint64(name + "_id", ids[is].size(), ids[is].data());
+    }
+    writer->end_step();
+  }
+
 public:
   ParticleDiag(PtrInterface interface) : HybridChunkDiagWriter(diag_name, interface)
   {
+  }
+
+  void shutdown() override
+  {
+    adios_writers.close();
   }
 
   void operator()(json& config) override
@@ -86,6 +139,11 @@ public:
     if (!(fraction >= 0.0 && fraction <= 1.0)) {
       throw std::invalid_argument(
           fmt::format("particle diagnostic: fraction must be between 0 and 1, got {}", fraction));
+    }
+
+    if (info->iomode == "adios") {
+      write_adios(data, this->get_prefix(config, diag_name), num_species, fraction);
+      return;
     }
 
     size_t      disp    = 0;
