@@ -107,7 +107,7 @@ reads `cell_load` (default `1.0`), and the kinetic examples read `random_seed`
 
 ## Diagnostics
 
-Hybrid provides three diagnostics, scheduled with the common keys described in
+Hybrid provides four diagnostics, scheduled with the common keys described in
 [Scheduling output](../framework/io.md#scheduling-output):  
 
 | Name | Output | Content |
@@ -115,6 +115,14 @@ Hybrid provides three diagnostics, scheduled with the common keys described in
 | `history` | `history.txt` | Step, time, magnetic energy $`B^2 / 2`$, and the kinetic energy of each kinetic species. |
 | `field` | `<basedir>/<prefix>/` | Electric and magnetic fields at cell centers. |
 | `fluid` | `<basedir>/<prefix>/` | Electron and ion fluids and, with `Ns > 0`, the moments of each kinetic species. |
+| `particle` | `<basedir>/<prefix>/` | Random samples of the particles of each kinetic species: position, velocity, and ID. |
 
-`field` and `fluid` have no diagnostic-specific parameters. Read them with
-`picnix.hybrid.Run`; see [Reading the output](index.md#reading-the-output).  
+`field` and `fluid` have no diagnostic-specific parameters. `particle` takes
+`fraction`, the fraction of the particles written (default `0.01`, between
+`0.0` and `1.0`), as in the PIC
+[particle samples](../diagnostics.md#particle-samples). Each process samples its
+own chunks with its rank as the random seed, so a sample depends on the number
+of processes; with `fraction = 1.0` every particle is written in chunk order.
+Without kinetic species (`Ns = 0`) `particle` writes nothing. Read the
+diagnostics with `picnix.hybrid.Run`; see
+[Reading the output](index.md#reading-the-output).  

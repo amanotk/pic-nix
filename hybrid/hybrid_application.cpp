@@ -9,6 +9,7 @@
 #include "diag/fluid.hpp"
 #include "diag/history.hpp"
 #include "diag/hybrid_diag.hpp"
+#include "diag/particle.hpp"
 
 #include <algorithm>
 #include <array>
@@ -114,6 +115,7 @@ void HybridApplication::initialize_diagnostic()
   diagvec.push_back(std::make_unique<HistoryDiag>(interface));
   diagvec.push_back(std::make_unique<FieldDiag>(interface));
   diagvec.push_back(std::make_unique<FluidDiag>(interface));
+  diagvec.push_back(std::make_unique<ParticleDiag>(interface));
 }
 
 ChunkRange HybridApplication::chunks()

@@ -4,12 +4,13 @@
 ///
 /// Usage:
 ///
-///   hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R]
+///   hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R] [--diag NAME]...
 ///
-/// Each directory is the base directory of a run (e.g. `data`), holding the `field` and
-/// `fluid` diagnostics written by hybrid::FieldDiag and hybrid::FluidDiag: `<diag>/<step>.json`
-/// and its raw data file. Every dataset must have the same shape in both outputs, and every
-/// element must satisfy
+/// Each directory is the base directory of a run (e.g. `data`), holding the diagnostics to
+/// compare: `<diag>/<step>.json` and its raw data file. By default these are `field` and
+/// `fluid`, written by hybrid::FieldDiag and hybrid::FluidDiag; each `--diag NAME` replaces
+/// the default list by the prefixes given (e.g. `--diag particle`). Every dataset must have
+/// the same shape in both outputs, and every element must satisfy
 ///
 ///   |a - b| <= rtol * max(|a|)
 ///
@@ -224,34 +225,43 @@ int compare_diag(const std::string& dir_a, const std::string& dir_b, int step, d
 
 void print_usage()
 {
-  std::cerr << "usage: hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R]" << std::endl;
+  std::cerr << "usage: hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R] [--diag NAME]..."
+            << std::endl;
 }
 } // namespace
 
 int main(int argc, char** argv)
 {
-  if (argc != 4 && argc != 6) {
+  if (argc < 4 || argc % 2 != 0) {
     print_usage();
     return 2;
   }
 
-  std::string dir_a = argv[1];
-  std::string dir_b = argv[2];
-  int         step  = 0;
-  double      rtol  = 0.0;
+  std::string              dir_a = argv[1];
+  std::string              dir_b = argv[2];
+  int                      step  = 0;
+  double                   rtol  = 0.0;
+  std::vector<std::string> diags;
 
   try {
     step = std::stoi(argv[3]);
-    if (argc == 6) {
-      if (std::strcmp(argv[4], "--rtol") != 0) {
+    for (int i = 4; i < argc; i += 2) {
+      if (std::strcmp(argv[i], "--rtol") == 0) {
+        rtol = std::stod(argv[i + 1]);
+      } else if (std::strcmp(argv[i], "--diag") == 0) {
+        diags.push_back(argv[i + 1]);
+      } else {
         print_usage();
         return 2;
       }
-      rtol = std::stod(argv[5]);
     }
   } catch (const std::exception& e) {
     print_usage();
     return 2;
+  }
+
+  if (diags.empty()) {
+    diags = {"field", "fluid"};
   }
 
   const char* exact = std::getenv("HYBRID_COMPARE_EXACT");
@@ -264,7 +274,7 @@ int main(int argc, char** argv)
   }
 
   int result = 0;
-  for (const char* diag : {"field", "fluid"}) {
+  for (const auto& diag : diags) {
     result = std::max(result, compare_diag(dir_a + "/" + diag, dir_b + "/" + diag, step, rtol));
   }
 

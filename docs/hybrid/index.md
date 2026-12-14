@@ -81,3 +81,12 @@ rho_i = fluid["ion"][..., 0]
 
 Both diagnostics also return the cell-center coordinates `xc`, `yc`, and
 `zc`.  
+
+The `particle` diagnostic returns one array per kinetic species, `up00`,
+`up01`, and so on, of shape `(Np, 6)`: the position x, y, z and the velocity
+vx, vy, vz. `read_particle_id_at` returns the particle IDs in the same order:  
+
+```python
+particle = run.read_at("particle", 200)["up00"]        # (Np, 6)
+ids = run.read_particle_id_at("particle", 200)["up00"]  # (Np,)
+```

@@ -12,8 +12,8 @@ import picnix
 NX, CX, NS = 4, 2, 2
 
 
-def write_grid_step(path, diagnostic, step, arrays):
-    """write the datasets (chunk-major arrays) of one step of a grid diagnostic"""
+def write_step(path, diagnostic, step, arrays, chunk_id_range=True):
+    """write the datasets of one step of a diagnostic"""
     path.mkdir(parents=True, exist_ok=True)
     raw = path / f"{step:08d}.data"
     dataset = {}
@@ -38,8 +38,9 @@ def write_grid_step(path, diagnostic, step, arrays):
         "layout": 1,
         "time": 0.5 * step,
         "step": step,
-        "chunk_id_range": [0, CX - 1],
     }
+    if chunk_id_range:
+        meta["chunk_id_range"] = [0, CX - 1]
     (path / f"{step:08d}.json").write_text(
         json.dumps({"meta": meta, "dataset": dataset})
     )
@@ -50,14 +51,21 @@ def chunked(global_array):
     return np.stack(np.split(global_array, CX, axis=2))
 
 
-def make_run(tmp_path, num_species):
+def particles(species, num_particles):
+    """particles of a species as written: position and velocity, then the int64 ID"""
+    values = species * 1000.0 + np.arange(num_particles)[:, None] * 10.0 + np.arange(6)
+    ids = (species * 100 + np.arange(num_particles)).astype("<i8").view("<f8")
+    return np.column_stack([values, ids])
+
+
+def make_run(tmp_path, num_species, particle=False):
     """Hybrid run with CX chunks along x; every value encodes its cell and component"""
     data_dir = tmp_path / "data"
     ix = np.arange(NX)[None, None, :]
 
     field = ix[..., None] * 100.0 + np.arange(6)
     fluid = ix[..., None] * 100.0 + np.arange(10)
-    write_grid_step(data_dir / "field", "field", 2, {"field_cell": chunked(field)})
+    write_step(data_dir / "field", "field", 2, {"field_cell": chunked(field)})
     arrays = {"fluid": chunked(fluid)}
     if num_species > 0:
         moment = (
@@ -66,7 +74,12 @@ def make_run(tmp_path, num_species):
             + np.arange(10) * 0.1
         )
         arrays["moment"] = chunked(moment)
-    write_grid_step(data_dir / "fluid", "fluid", 2, arrays)
+    write_step(data_dir / "fluid", "fluid", 2, arrays)
+    diagnostic = [{"name": "history"}, {"name": "field"}, {"name": "fluid"}]
+    if particle:
+        species = {f"up{s:02d}": particles(s, 3 + s) for s in range(num_species)}
+        write_step(data_dir / "particle", "particle", 2, species, chunk_id_range=False)
+        diagnostic.append({"name": "particle"})
 
     config = {
         "application": {"basedir": "data"},
@@ -81,7 +94,7 @@ def make_run(tmp_path, num_species):
             "delt": 0.5,
             "delh": 0.25,
         },
-        "diagnostic": [{"name": "history"}, {"name": "field"}, {"name": "fluid"}],
+        "diagnostic": diagnostic,
     }
     profile = data_dir / "profile.msgpack"
     with profile.open("wb") as fp:
@@ -136,6 +149,19 @@ def test_fluid_with_kinetic_species(tmp_path):
     np.testing.assert_allclose(
         data["kin"][0, 0, 3, 1], 300.0 + 10.0 + np.arange(10) * 0.1
     )
+
+
+def test_particle_is_returned_as_stored(tmp_path):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, NS, particle=True)))
+    data = run.read_at("particle", 2)
+    ids = run.read_particle_id_at("particle", 2)
+
+    assert set(data) == {"up00", "up01"}
+    for species in range(NS):
+        name = f"up{species:02d}"
+        expected = particles(species, 3 + species)
+        np.testing.assert_array_equal(data[name], expected[:, 0:6])
+        np.testing.assert_array_equal(ids[name], species * 100 + np.arange(3 + species))
 
 
 def test_raw_reader_is_unchanged(tmp_path):
