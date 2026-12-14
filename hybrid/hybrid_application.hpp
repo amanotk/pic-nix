@@ -5,6 +5,7 @@
 #include "hybrid.hpp"
 #include "hybrid_model.hpp"
 #include "hybrid_profile.hpp"
+#include "scheme/scheme.hpp"
 #include "scheme/services.hpp"
 
 #include "engine/fluid_primitives.hpp"
@@ -49,21 +50,15 @@ public:
   int get_num_species() const;
 
 protected:
-  /// time integration scheme
-  enum class Integrator {
-    Pcc2, ///< predictor-corrector-corrector for kinetic ions (hybrid)
-    Rk3,  ///< TVD third-order Runge-Kutta for fluid ions (quasi-neutral two-fluid)
-  };
-
-  MpiCommVec          mpicommvec;
-  bool                communicators_initialized = false;
-  Model               model_;
-  Integrator          integrator_       = Integrator::Pcc2;
-  engine::Ssor2Config ohm_config_       = {100, 1.0e-5};
-  float64             cfl_limit_        = 1.0;
-  bool                ohm_log_          = false; ///< write the SSOR2 history per step
-  float64             electron_entropy_ = 0;
-  StageProfile        profile_; ///< wall-clock time of the push stages
+  MpiCommVec              mpicommvec;
+  bool                    communicators_initialized = false;
+  Model                   model_;
+  std::unique_ptr<Scheme> scheme_; ///< time integration of the model
+  engine::Ssor2Config     ohm_config_       = {100, 1.0e-5};
+  float64                 cfl_limit_        = 1.0;
+  bool                    ohm_log_          = false; ///< write the SSOR2 history per step
+  float64                 electron_entropy_ = 0;
+  StageProfile            profile_; ///< wall-clock time of the push stages
 
   void initialize(int argc, char** argv) override;
 
@@ -126,12 +121,6 @@ protected:
   virtual void field_stage_completed(const char* stage);
 
   PushParameters make_push_parameters();
-
-  /// second-order predictor-corrector-corrector step (Kunz et al., J. Comput. Phys., 2014)
-  void push_pcc2(const PushParameters& param, std::ostream& log);
-
-  /// third-order TVD Runge-Kutta step for the quasi-neutral two-fluid model
-  void push_rk3(const PushParameters& param, std::ostream& log);
 
   void push() override;
 };

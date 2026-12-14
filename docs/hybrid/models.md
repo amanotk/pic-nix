@@ -39,8 +39,8 @@ the particles and the fields together. The ion fluid of the `fluid` diagnostic
 is inactive: an example sets its initial density to zero, and its
 charge-to-mass ratio is then zero. A nonzero initial ion fluid density (the
 generalized hybrid model, with a charged ion fluid) is rejected, because it is
-not implemented yet. The run log records the model and the charge-to-mass
-ratios at the start.  
+not implemented yet. The run log records the model, its time integration
+scheme and the charge-to-mass ratios at the start.  
 
 **Quasi-neutral two-fluid** (`model = "qntf"`, `Ns = 0`). Both ions and
 electrons are fluids,

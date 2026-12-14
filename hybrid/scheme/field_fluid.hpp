@@ -18,6 +18,12 @@ void advance_field_fluid_rk3(SchemeServices& services, const PushParameters& par
 
 /// average the work state with the accepted state
 void average_work_state(SchemeServices& services);
+
+/// copy the accepted state (fluid and fields) to the work state at the start of a step
+void copy_state_to_work(SchemeServices& services);
+
+/// copy the work state back to the accepted state at the end of a step
+void commit_work_to_state(SchemeServices& services);
 } // namespace hybrid::component
 
 #endif

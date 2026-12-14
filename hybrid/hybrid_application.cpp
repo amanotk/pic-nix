@@ -1,10 +1,6 @@
 // -*- C++ -*-
 #include "hybrid_application.hpp"
 #include "hybrid_cfgparser.hpp"
-#include "scheme/field_fluid.hpp"
-#include "scheme/kinetic.hpp"
-#include "scheme/ohm.hpp"
-#include "scheme/phase_speed.hpp"
 
 #include "hybrid_chunk.hpp"
 #include "hybrid_diag.hpp"
@@ -219,10 +215,14 @@ void HybridApplication::setup_chunks()
   set_chunk_communicators();
   restore_accepted_halos();
   infer_ion_fluid();
-  // moments of the initial particles, so that the initial output includes them; the push
-  // deposits them again before use, and a restart keeps the loaded moments
-  if (argparser->get_load() == "") {
-    component::update_kinetic_moments(*this, model_.num_kinetic_species);
+  // state derived from the initial one (the kinetic moments for the initial output); a restart
+  // keeps the loaded state
+  {
+    const PushParameters param = make_push_parameters();
+    std::ostringstream   no_log;
+    no_log.setstate(std::ios_base::badbit);
+    StepContext context{*this, model_, param, curstep, no_log};
+    scheme_->initialize(context, argparser->get_load() != "");
   }
 }
 
@@ -231,7 +231,7 @@ void HybridApplication::attach_workspaces()
   for (auto& chunk_ptr : chunkvec) {
     auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
     if (!chunk.has_workspace()) {
-      chunk.set_workspace(chunk.make_workspace());
+      chunk.set_workspace(scheme_->create_workspace(chunk));
     }
   }
 }
@@ -240,8 +240,8 @@ void HybridApplication::read_push_configuration()
 {
   auto parameter = cfgparser->get_parameter();
 
-  // integrator of the model (normalize_parameters checks a given `integrator` against it)
-  integrator_ = model_.kind == ModelKind::Qntf ? Integrator::Rk3 : Integrator::Pcc2;
+  // scheme of the model (normalize_parameters checks a given `integrator` against it)
+  scheme_ = make_scheme(model_);
 
   // Ohm's law solver and CFL limit
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
@@ -361,6 +361,7 @@ void HybridApplication::infer_ion_fluid()
 
   json log = {
       {"model", model_name(model_.kind)},
+      {"scheme", scheme_->name()},
       {"kinetic_species", model_.num_kinetic_species},
       {"ion_fluid", model_.ion_fluid ? "charged" : "uncharged"},
       {"ion_charge_to_mass", model_.units.ion_charge_to_mass()},
@@ -465,41 +466,6 @@ PushParameters HybridApplication::make_push_parameters()
   return param;
 }
 
-void HybridApplication::push_pcc2(const PushParameters& param, std::ostream& log)
-{
-  const int species = model_.num_kinetic_species;
-
-  // predictor
-  component::advance_field_fluid(*this, param);
-  stage_completed("PredictorField");
-  component::solve_ohm(*this, param, curstep, 1, 2, log);
-  component::average_work_state(*this);
-
-  // first corrector: particles are pushed for their moments, then rolled back
-  component::advance_particles(*this, param, species, true);
-  component::advance_field_fluid(*this, param);
-  stage_completed("FirstCorrectorField");
-  component::solve_ohm(*this, param, curstep, 2, 2, log);
-  component::average_work_state(*this);
-
-  // second corrector: the particle push is final
-  component::advance_particles(*this, param, species, false);
-  component::advance_field_fluid(*this, param);
-  stage_completed("SecondCorrectorField");
-  component::solve_ohm(*this, param, curstep, 3, 2, log);
-}
-
-void HybridApplication::push_rk3(const PushParameters& param, std::ostream& log)
-{
-  // legacy RK3::push: each stage solves Ohm's law (no filter) for the state of the stage
-  static constexpr const char* rk3_stage_names[] = {"Rk3Stage1", "Rk3Stage2", "Rk3Stage3"};
-  for (int stage = 0; stage < static_cast<int>(engine::tvd_rk3_stages.size()); ++stage) {
-    component::solve_ohm(*this, param, curstep, stage + 1, 0, log);
-    component::advance_field_fluid_rk3(*this, param, engine::tvd_rk3_stages[stage]);
-    stage_completed(rk3_stage_names[stage]);
-  }
-}
-
 void HybridApplication::push()
 {
   const float64 wclock1 = nix::wall_clock();
@@ -508,10 +474,7 @@ void HybridApplication::push()
   try {
     StageProfile::Scope scope(profile_, "other");
 
-    PushParameters param = make_push_parameters();
-    if (integrator_ == Integrator::Pcc2) {
-      component::require_kinetic_particles(*this);
-    }
+    const PushParameters param = make_push_parameters();
 
     // SSOR2 history, only kept if requested
     std::ostringstream ssor_log;
@@ -519,34 +482,8 @@ void HybridApplication::push()
       ssor_log.setstate(std::ios_base::badbit);
     }
 
-    {
-      StageProfile::Scope copy_scope(profile_, "copy");
-      for (auto& chunk_ptr : chunkvec) {
-        static_cast<HybridChunk&>(*chunk_ptr).copy_state_to_work();
-      }
-    }
-
-    // moments of the accepted particles; the phase speeds are evaluated once per step and
-    // reused by all stages
-    component::update_kinetic_moments(*this, model_.num_kinetic_species);
-    component::compute_phase_speed(*this, param);
-    component::check_courant_number(*this, param, curstep);
-
-    switch (integrator_) {
-    case Integrator::Pcc2:
-      push_pcc2(param, ssor_log);
-      break;
-    case Integrator::Rk3:
-      push_rk3(param, ssor_log);
-      break;
-    }
-
-    {
-      StageProfile::Scope copy_scope(profile_, "copy");
-      for (auto& chunk_ptr : chunkvec) {
-        static_cast<HybridChunk&>(*chunk_ptr).commit_work_to_state();
-      }
-    }
+    StepContext context{*this, model_, param, curstep, ssor_log};
+    scheme_->step(context);
 
     if (ohm_log_ && thisrank == 0) {
       StageProfile::Scope log_scope(profile_, "ohm_log");
