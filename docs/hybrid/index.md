@@ -12,7 +12,9 @@ framework as the fully kinetic PIC module, so the
 [Framework](../framework/application.md) pages apply to it, apart from the
 departures listed in [Differences from PIC](differences.md).  
 
-The module provides two models, selected by the number of kinetic species `Ns`:  
+The module provides two models, selected by the `model` key (`hybrid` or
+`qntf`), which defaults to `hybrid` when there are kinetic species (`Ns > 0`)
+and to `qntf` otherwise:  
 
 | Model | Ions | Integrator | Typical use |
 | --- | --- | --- | --- |
@@ -34,11 +36,12 @@ cmake -S . -B build -C cmake/linux-gcc.cmake -DCMAKE_BUILD_TYPE=Release \
 cmake --build build --target hybrid_circular --parallel
 ```
 
-Each example builds a `main.out` in `build/hybrid/example/<name>`, where its
-`config.toml` is copied. Run five wave periods on four MPI processes:  
+Each example builds a `main.out` in `build/example/<model>/<name>`, where
+`<model>` is `hybrid` or `qntf`, and its `config.toml` is copied there. Run
+five wave periods on four MPI processes:  
 
 ```sh
-cd build/hybrid/example/circular
+cd build/example/qntf/circular
 mpiexec -n 4 ./main.out -c config.toml -t 6.65
 ```
 
@@ -49,7 +52,7 @@ With the `picnix` Python module installed as in
 wave against the analytic solution:  
 
 ```sh
-python <source>/hybrid/example/circular/quicklook.py data/profile.msgpack
+python <source>/hybrid/example/qntf/circular/quicklook.py data/profile.msgpack
 ```
 
 The script writes `circular-wave-00000200.png` and reports a relative error of

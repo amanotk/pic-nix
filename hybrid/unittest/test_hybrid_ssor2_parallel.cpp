@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "engine/ssor2.hpp"
 #include "test_hybrid_context.hpp"
+#include "test_hybrid_data.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -36,7 +37,7 @@ TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
   HybridTestGrid grid{{4, 4, 8}, {true, true, true}, {1, 1, mpi_size}, mpi_size};
   auto           context = build_hybrid_exchange_context(grid, false);
   auto&          chunk   = *context.chunk;
-  auto           data    = chunk.get_internal_data();
+  auto           data    = hybrid_test::chunk_data(chunk);
   const auto     offset  = chunk.get_offset();
 
   data.work_field_cell.fill(0);
@@ -122,7 +123,7 @@ TEST_CASE("Ohm moment copy halos preserve constant stress derivatives")
   HybridTestGrid grid{{4, 4, 8}, {true, true, true}, {1, 1, mpi_size}, mpi_size};
   auto           context = build_hybrid_exchange_context(grid, false);
   auto&          chunk   = *context.chunk;
-  auto           data    = chunk.get_internal_data();
+  auto           data    = hybrid_test::chunk_data(chunk);
 
   data.ohm.moment.fill(0);
   for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {

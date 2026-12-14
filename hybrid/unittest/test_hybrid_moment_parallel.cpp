@@ -2,7 +2,9 @@
 #include "engine/filter.hpp"
 #include "engine/moment.hpp"
 #include "hybrid_application.hpp"
+#include "scheme/kinetic.hpp"
 #include "test_hybrid_context.hpp"
+#include "test_hybrid_data.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -42,7 +44,7 @@ void bind_communicators(hybrid::HybridChunk& chunk, MPI_Comm parent, Communicato
 
 void initialize_particles(hybrid::HybridChunk& chunk)
 {
-  auto       data              = chunk.get_internal_data();
+  auto       data              = hybrid_test::chunk_data(chunk);
   const auto dims              = chunk.get_dims();
   const auto offset            = chunk.get_offset();
   auto [xmin, xmax]            = chunk.get_xrange();
@@ -83,8 +85,8 @@ void initialize_particles(hybrid::HybridChunk& chunk)
 
 void run_pipeline(hybrid::HybridChunk& chunk)
 {
-  auto data = chunk.get_internal_data();
-  hybrid::engine::deposit_moments(data);
+  auto data = hybrid_test::chunk_data(chunk);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
   chunk.boundary_pack(data.moment_kinetic, hybrid::BoundaryMomentAccum);
   chunk.boundary_begin(data.moment_kinetic, hybrid::BoundaryMomentAccum);
   chunk.boundary_end(data.moment_kinetic, hybrid::BoundaryMomentAccum);
@@ -94,13 +96,15 @@ void run_pipeline(hybrid::HybridChunk& chunk)
   chunk.boundary_end(data.moment_kinetic, hybrid::BoundaryMomentCopy);
   chunk.boundary_unpack(data.moment_kinetic, hybrid::BoundaryMomentCopy);
   for (int pass = 0; pass < 2; ++pass) {
-    hybrid::engine::filter_moments_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
+    hybrid::engine::filter_moments_once(data.moment_kinetic, data.filter_scratch,
+                                        hybrid::CellRange::of(data), chunk.has_zdim(),
+                                        chunk.has_ydim(), chunk.has_xdim());
     chunk.boundary_pack(data.moment_kinetic, hybrid::BoundaryMomentCopy);
     chunk.boundary_begin(data.moment_kinetic, hybrid::BoundaryMomentCopy);
     chunk.boundary_end(data.moment_kinetic, hybrid::BoundaryMomentCopy);
     chunk.boundary_unpack(data.moment_kinetic, hybrid::BoundaryMomentCopy);
   }
-  hybrid::engine::derive_current(data);
+  hybrid::engine::derive_current(data.particles, data.moment_kinetic, data.current_kinetic);
 }
 
 std::unique_ptr<hybrid::HybridChunk> make_reference(const HybridTestGrid& grid,
@@ -111,6 +115,7 @@ std::unique_ptr<hybrid::HybridChunk> make_reference(const HybridTestGrid& grid,
   reference->set_global_context(offset, grid.gdims.data());
   auto config = make_hybrid_test_config();
   reference->setup(config);
+  reference->set_workspace(hybrid::make_stage_workspace(*reference));
   for (int dirz = -1; dirz <= 1; ++dirz) {
     for (int diry = -1; diry <= 1; ++diry) {
       for (int dirx = -1; dirx <= 1; ++dirx) {
@@ -127,8 +132,8 @@ std::unique_ptr<hybrid::HybridChunk> make_reference(const HybridTestGrid& grid,
 
 void compare_with_reference(const hybrid::HybridChunk& chunk, hybrid::HybridChunk& reference)
 {
-  auto       local    = const_cast<hybrid::HybridChunk&>(chunk).get_internal_data();
-  auto       expected = reference.get_internal_data();
+  auto       local    = hybrid_test::chunk_data(const_cast<hybrid::HybridChunk&>(chunk));
+  auto       expected = hybrid_test::chunk_data(reference);
   const auto dims     = chunk.get_dims();
   const auto offset   = chunk.get_offset();
   for (int iz = 0; iz < dims[0]; ++iz) {
@@ -182,7 +187,7 @@ public:
   void add_chunk(std::unique_ptr<hybrid::HybridChunk> chunk)
   {
     // setup_chunks() is bypassed, so take the species count from the chunks
-    num_species_ = chunk->get_num_species();
+    model_.num_kinetic_species = chunk->get_num_species();
     chunkvec.push_back(std::move(chunk));
   }
 
@@ -210,10 +215,10 @@ public:
 
   void update()
   {
-    update_kinetic_moments();
+    hybrid::component::update_kinetic_moments(*this, model_.num_kinetic_species);
   }
 
-  const ChunkVec& chunks() const
+  const ChunkVec& chunk_vector() const
   {
     return chunkvec;
   }
@@ -235,6 +240,7 @@ void run_multichunk_application_test()
     chunk->set_global_context(offset, grid.gdims.data());
     auto config = make_hybrid_test_config();
     chunk->setup(config);
+    chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
     initialize_particles(*chunk);
     application.add_chunk(std::move(chunk));
   }
@@ -250,7 +256,7 @@ void run_multichunk_application_test()
 
   Communicators reference_communicators;
   auto          reference = make_reference(grid, reference_communicators);
-  for (const auto& chunk : application.chunks()) {
+  for (const auto& chunk : application.chunk_vector()) {
     compare_with_reference(static_cast<const hybrid::HybridChunk&>(*chunk), *reference);
   }
 }

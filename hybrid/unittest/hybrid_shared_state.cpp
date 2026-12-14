@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "hybrid_application.hpp"
 #include "hybrid_chunk.hpp"
+#include "test_hybrid_data.hpp"
 
 #include "engine/mc2.hpp"
 #include "engine/moment.hpp"
@@ -28,6 +29,7 @@ public:
   void setup(nix::json& config) override
   {
     HybridChunk::setup(config);
+    set_workspace(hybrid::make_stage_workspace(*this));
 
     const int     seed  = option.value("random_seed", 42) + 1000 * myid;
     const int     Npc   = config["Npc"].get<int>();
@@ -108,7 +110,7 @@ protected:
   void field_stage_completed(const char* stage) override
   {
     for (const auto& chunk_ptr : chunkvec) {
-      auto data = static_cast<hybrid::HybridChunk&>(*chunk_ptr).get_internal_data();
+      auto data = hybrid_test::chunk_data(static_cast<hybrid::HybridChunk&>(*chunk_ptr));
       for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
         for (int component = 0; component < hybrid::num_field_components; ++component) {
           const auto reference = data.work_field_cell(data.Lbz, data.Lby, ix, component);
@@ -133,7 +135,7 @@ protected:
     }
 
     auto& chunk = static_cast<hybrid::HybridChunk&>(*chunkvec.front());
-    auto  data  = chunk.get_internal_data();
+    auto  data  = hybrid_test::chunk_data(chunk);
 
     for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
       for (int iy = data.Lby; iy <= data.Uby; ++iy) {
@@ -172,7 +174,7 @@ protected:
   {
     HybridApplication::push();
     auto& chunk = static_cast<hybrid::HybridChunk&>(*chunkvec.front());
-    auto  data  = chunk.get_internal_data();
+    auto  data  = hybrid_test::chunk_data(chunk);
     for (int iz = data.Lbz; iz <= data.Ubz; ++iz) {
       for (int iy = data.Lby; iy <= data.Uby; ++iy) {
         for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {

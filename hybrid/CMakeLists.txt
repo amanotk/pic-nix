@@ -20,7 +20,18 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_subdirectory(${PICNIX_DIR}/nix ${CMAKE_CURRENT_BINARY_DIR}/nix)
 endif()
 
-add_library(hybrid STATIC hybrid_application.cpp hybrid_chunk.cpp)
+add_library(hybrid STATIC
+  hybrid_application.cpp
+  hybrid_chunk.cpp
+  scheme/field_fluid.cpp
+  scheme/kinetic.cpp
+  scheme/ohm.cpp
+  scheme/pcc2.cpp
+  scheme/phase_speed.cpp
+  scheme/rk3.cpp
+  scheme/scheme.cpp
+  scheme/workspace.cpp
+)
 
 target_include_directories(hybrid
   PUBLIC
@@ -29,8 +40,10 @@ target_include_directories(hybrid
 )
 target_link_libraries(hybrid PUBLIC nix)
 
+# examples grouped by model, built into <build>/example/hybrid and <build>/example/qntf
 if(PICNIX_BUILD_HYBRID_EXAMPLE)
-  add_subdirectory(example)
+  add_subdirectory(example/hybrid ${CMAKE_BINARY_DIR}/example/hybrid)
+  add_subdirectory(example/qntf ${CMAKE_BINARY_DIR}/example/qntf)
 endif()
 
 if(BUILD_TESTING)

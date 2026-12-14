@@ -4,7 +4,15 @@
 
 #include "nix/nix.hpp"
 
+#include <memory>
+#include <vector>
+
 using namespace nix::typedefs;
+
+namespace nix
+{
+class XtensorParticle;
+}
 
 namespace hybrid
 {
@@ -14,6 +22,27 @@ class HybridApplication;
 class HybridChunk;
 class HybridDiag;
 class HybridPacker;
+struct HaloRequest;
+
+using ParticlePtr = std::shared_ptr<nix::XtensorParticle>;
+using ParticleVec = std::vector<ParticlePtr>; ///< particles of the kinetic species of a chunk
+
+/// interior cells of a chunk: Lb..Ub along z, y, x (inclusive)
+struct CellRange {
+  int Lbz;
+  int Ubz;
+  int Lby;
+  int Uby;
+  int Lbx;
+  int Ubx;
+
+  /// the range of anything with the members Lbz, Ubz, ..., Ubx (a chunk's data or state view)
+  template <typename T>
+  static CellRange of(const T& data)
+  {
+    return {data.Lbz, data.Ubz, data.Lby, data.Uby, data.Lbx, data.Ubx};
+  }
+};
 
 inline constexpr int boundary_margin = 2;
 inline constexpr int particle_order  = 2;
@@ -88,26 +117,6 @@ enum BoundaryMode {
   BoundaryMomentCopy,
   BoundaryParticle,
   NumBoundaryModes,
-};
-
-///
-/// Arrays whose halo is exchanged during a step.
-///
-/// HybridChunk::halo_pack() and friends map each target to its array and BoundaryMode. Targets
-/// sharing a BoundaryMode use the same buffer and must not be exchanged at the same time.
-///
-enum HaloTarget {
-  HaloFluid,              ///< fluid with BoundaryCopy10
-  HaloFieldCell,          ///< field_cell with BoundaryCopy6
-  HaloFieldStaggered,     ///< field_staggered with BoundaryCopy6
-  HaloMoment,             ///< moment_kinetic with BoundaryMomentCopy
-  HaloMomentAccum,        ///< moment_kinetic with BoundaryMomentAccum
-  HaloPhaseCell,          ///< phase_cell with BoundaryCopy9
-  HaloFieldFlux,          ///< Mc2Solver::edge_electric with BoundaryCopy6
-  HaloOhmMoment,          ///< OhmSystem::moment with BoundaryCopy10
-  HaloWorkFluid,          ///< work_fluid with BoundaryCopy10
-  HaloWorkFieldCell,      ///< work_field_cell with BoundaryCopy6
-  HaloWorkFieldStaggered, ///< work_field_staggered with BoundaryCopy6
 };
 } // namespace hybrid
 

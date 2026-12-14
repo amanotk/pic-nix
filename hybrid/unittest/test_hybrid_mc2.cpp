@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "engine/mc2.hpp"
 #include "hybrid_chunk.hpp"
+#include "test_hybrid_data.hpp"
 #include "test_hybrid_units.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -29,6 +30,7 @@ hybrid::HybridChunk make_mc2_chunk()
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
+  chunk.set_workspace(hybrid::make_stage_workspace(chunk));
   return chunk;
 }
 } // namespace
@@ -103,7 +105,7 @@ TEST_CASE("HLL edge electric formulas preserve legacy signs")
 TEST_CASE("nonuniform MC2 keeps directional face states and assembles edge electric field")
 {
   auto chunk = make_mc2_chunk();
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
   for (int iz = 0; iz < static_cast<int>(data.work_fluid.shape()[0]); ++iz) {
     for (int iy = 0; iy < static_cast<int>(data.work_fluid.shape()[1]); ++iy) {
       for (int ix = 0; ix < static_cast<int>(data.work_fluid.shape()[2]); ++ix) {

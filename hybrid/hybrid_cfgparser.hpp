@@ -3,12 +3,14 @@
 #define _HYBRID_CFGPARSER_HPP_
 
 #include "hybrid.hpp"
+#include "hybrid_model.hpp"
 #include "nix/cfgparser.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <string>
 #include <utility>
 
 namespace hybrid
@@ -20,6 +22,9 @@ namespace hybrid
 /// `domain_length` (see HybridApplicationInterface::get_domain_length). The grid spacing is then
 /// `delh = length / max(Nx, Ny, Nz)`, and the configuration must not set `delh` itself. Without a
 /// fixed domain (a length of zero), `delh` is read from the configuration as before.
+///
+/// The model parameters are checked and completed by normalize_parameters() (hybrid_model.hpp):
+/// `Ns` defaults to 0 and `model` follows from it.
 ///
 class HybridCfgParser : public nix::CfgParser
 {
@@ -34,6 +39,13 @@ public:
   bool validate(nix::json& object) override
   {
     if (object["parameter"].is_object() && derive_grid_spacing(object["parameter"]) == false) {
+      return false;
+    }
+    if (object["parameter"].is_object() &&
+        normalize_parameters(object["parameter"], std::cerr) == false) {
+      return false;
+    }
+    if (object["parameter"].is_object() && check_decomposition(object["parameter"]) == false) {
       return false;
     }
     return nix::CfgParser::validate(object);
@@ -65,6 +77,26 @@ protected:
       return false;
     }
     parameter["delh"] = length / nmax;
+    return true;
+  }
+
+  /// each chunk needs at least boundary_margin cells along an active direction: one halo
+  /// exchange copies the neighbour's interior only, never its own (not yet updated) halo
+  bool check_decomposition(const nix::json& parameter)
+  {
+    for (const char* axis : {"x", "y", "z"}) {
+      const auto cells  = parameter.value(std::string("N") + axis, 1);
+      const auto chunks = parameter.value(std::string("C") + axis, 1);
+      if (cells == 1 && chunks == 1) {
+        continue; // ignorable direction
+      }
+      if (chunks <= 0 || cells < boundary_margin * chunks) {
+        std::cerr << "Hybrid chunks must have at least " << boundary_margin << " cells in each "
+                  << "direction: N" << axis << " = " << cells << " with C" << axis << " = "
+                  << chunks << " gives fewer\n";
+        return false;
+      }
+    }
     return true;
   }
 };

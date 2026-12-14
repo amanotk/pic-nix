@@ -69,8 +69,8 @@ target_link_libraries(hybrid_shared_state PRIVATE hybrid)
 add_executable(hybrid_compare_output hybrid_compare_output.cpp)
 target_link_libraries(hybrid_compare_output PRIVATE nix)
 
-# small configurations of the examples for the tests; the example directories hold only the
-# physics run config.toml
+# small configurations of the examples for the tests, grouped by model (config/hybrid, config/qntf);
+# the example directories hold only the physics run config.toml
 set(HYBRID_CONFIG_DIR ${CMAKE_CURRENT_LIST_DIR}/config)
 
 # reference output for the regression tests; see reference/README.md
@@ -90,6 +90,18 @@ function(add_hybrid_compare_test name dir_a dir_b step depends)
   add_test(
     NAME ${name}
     COMMAND $<TARGET_FILE:hybrid_compare_output> ${dir_a} ${dir_b} ${step} ${rtol_args}
+  )
+  set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
+endfunction()
+
+# compare the history.txt of the base directories <dir_a> and <dir_b> at the steps written in
+# both, at least <min_steps> of them, after the tests <depends> (see compare_history.cmake)
+set(HYBRID_COMPARE_HISTORY ${CMAKE_CURRENT_LIST_DIR}/compare_history.cmake)
+function(add_hybrid_history_test name dir_a dir_b min_steps depends)
+  add_test(
+    NAME ${name}
+    COMMAND ${CMAKE_COMMAND} -DA=${dir_a}/history.txt -DB=${dir_b}/history.txt
+      -DMIN_STEPS=${min_steps} -P ${HYBRID_COMPARE_HISTORY}
   )
   set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
 endfunction()
@@ -141,7 +153,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${HYBRID_CONFIG_DIR}/beam.toml -t 0
+        -c ${HYBRID_CONFIG_DIR}/hybrid/beam.toml -t 0
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -163,7 +175,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${HYBRID_CONFIG_DIR}/beam.toml -t 0.01
+        -c ${HYBRID_CONFIG_DIR}/hybrid/beam.toml -t 0.01
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -185,7 +197,7 @@ if(TARGET hybrid_beam)
       NAME ${name}
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${HYBRID_CONFIG_DIR}/beam.toml -t ${tmax}
+        -c ${HYBRID_CONFIG_DIR}/hybrid/beam.toml -t ${tmax}
     )
     set_tests_properties(${name}
       PROPERTIES
@@ -219,14 +231,14 @@ if(TARGET hybrid_beam)
       NAME ${name}_resume
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${config} -t 0.02
+        -c ${config} -t 0.035
         --load ${checkpoint_dir}
     )
     add_test(
       NAME ${name}_direct
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${config} -t 0.02
+        -c ${config} -t 0.035
     )
     set_tests_properties(${name}_save
       PROPERTIES
@@ -254,9 +266,9 @@ if(TARGET hybrid_beam)
     )
   endfunction()
 
-  add_hybrid_restart_test(test_hybrid_beam_restart_np1 1 ${HYBRID_CONFIG_DIR}/beam.toml)
-  add_hybrid_restart_test(test_hybrid_beam_restart_np2 2 ${HYBRID_CONFIG_DIR}/beam.toml)
-  add_hybrid_restart_test(test_hybrid_beam_restart_np4 4 ${HYBRID_CONFIG_DIR}/beam_np4.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np1 1 ${HYBRID_CONFIG_DIR}/hybrid/beam.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np2 2 ${HYBRID_CONFIG_DIR}/hybrid/beam.toml)
+  add_hybrid_restart_test(test_hybrid_beam_restart_np4 4 ${HYBRID_CONFIG_DIR}/hybrid/beam_np4.toml)
 
   # --- Rebalance path test (interval=1, exercises communicator rebinding) ---
   function(add_hybrid_rebalance_test name nproc)
@@ -267,7 +279,7 @@ if(TARGET hybrid_beam)
       NAME ${name}_write_config
       COMMAND
         ${CMAKE_COMMAND} -E
-        copy ${HYBRID_CONFIG_DIR}/beam_rebalance.toml ${rebalance_toml}
+        copy ${HYBRID_CONFIG_DIR}/hybrid/beam_rebalance.toml ${rebalance_toml}
     )
     set_tests_properties(${name}_write_config PROPERTIES
       DEPENDS ${name}_prepare
@@ -299,14 +311,14 @@ if(TARGET hybrid_beam)
     set(save_dir ${tmpdir}/save)
     set(resume_dir ${tmpdir}/resume)
     set(direct_dir ${tmpdir}/direct)
-    set(fixed_config ${HYBRID_CONFIG_DIR}/beam_rebalance_skew_fixed.toml)
-    set(rebalance_config ${HYBRID_CONFIG_DIR}/beam_rebalance_skew.toml)
+    set(fixed_config ${HYBRID_CONFIG_DIR}/hybrid/beam_rebalance_skew_fixed.toml)
+    set(rebalance_config ${HYBRID_CONFIG_DIR}/hybrid/beam_rebalance_skew.toml)
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -DSUBDIRS=fixed,save,resume,direct -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}_fixed
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${fixed_config} -t 0.03
+        -c ${fixed_config} -t 0.045
     )
     add_test(
       NAME ${name}_save
@@ -319,14 +331,14 @@ if(TARGET hybrid_beam)
       NAME ${name}_resume
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${rebalance_config} -t 0.03
+        -c ${rebalance_config} -t 0.045
         --load ${checkpoint_dir}
     )
     add_test(
       NAME ${name}_direct
       COMMAND
         ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam>
-        -c ${rebalance_config} -t 0.03
+        -c ${rebalance_config} -t 0.045
     )
     set_tests_properties(${name}_fixed
       PROPERTIES
@@ -367,7 +379,7 @@ if(TARGET hybrid_beam)
   # --- np4 variants (Cx=2,Cy=2,Cz=1) ---
   function(add_hybrid_np4_test name nproc tmax)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
-    set(config ${HYBRID_CONFIG_DIR}/beam_np4.toml)
+    set(config ${HYBRID_CONFIG_DIR}/hybrid/beam_np4.toml)
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
@@ -410,25 +422,43 @@ if(TARGET hybrid_beam)
     ${bindir}/test_hybrid_beam_short_run_np4/data
     3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4")
 
-  # restart: the resumed run must reproduce the direct run
+  # restart: the resumed run must reproduce the direct run, at the restored step 1 and at the
+  # steps 2 and 3 after it (the output of a step is written before its push)
   foreach(nproc IN ITEMS 1 2 4)
     set(restart test_hybrid_beam_restart_np${nproc})
-    add_hybrid_compare_test(${restart}_compare
+    foreach(step IN ITEMS 1 2 3)
+      add_hybrid_compare_test(${restart}_compare_step${step}
+        ${bindir}/${restart}/direct/data
+        ${bindir}/${restart}/resume/data
+        ${step} "${restart}_direct;${restart}_resume")
+    endforeach()
+    add_hybrid_history_test(${restart}_compare_history
       ${bindir}/${restart}/direct/data
       ${bindir}/${restart}/resume/data
-      1 "${restart}_direct;${restart}_resume")
+      3 "${restart}_direct;${restart}_resume")
   endforeach()
 
   # rebalance: migration and restart after rebalance must not change the result
   set(rebalance test_hybrid_beam_rebalance_restart_np2)
-  add_hybrid_compare_test(${rebalance}_compare_fixed
+  # (checkpoint at step 2; the runs write steps up to 4)
+  foreach(step IN ITEMS 2 3 4)
+    add_hybrid_compare_test(${rebalance}_compare_fixed_step${step}
+      ${bindir}/${rebalance}/fixed/data
+      ${bindir}/${rebalance}/direct/data
+      ${step} "${rebalance}_fixed;${rebalance}_direct")
+    add_hybrid_compare_test(${rebalance}_compare_resume_step${step}
+      ${bindir}/${rebalance}/direct/data
+      ${bindir}/${rebalance}/resume/data
+      ${step} "${rebalance}_direct;${rebalance}_resume")
+  endforeach()
+  add_hybrid_history_test(${rebalance}_compare_fixed_history
     ${bindir}/${rebalance}/fixed/data
     ${bindir}/${rebalance}/direct/data
-    2 "${rebalance}_fixed;${rebalance}_direct")
-  add_hybrid_compare_test(${rebalance}_compare_resume
+    5 "${rebalance}_fixed;${rebalance}_direct")
+  add_hybrid_history_test(${rebalance}_compare_resume_history
     ${bindir}/${rebalance}/direct/data
     ${bindir}/${rebalance}/resume/data
-    2 "${rebalance}_direct;${rebalance}_resume")
+    3 "${rebalance}_direct;${rebalance}_resume")
 
   # regression against the stored reference output (20 steps)
   function(add_hybrid_regression_test name nproc config reference)
@@ -454,25 +484,52 @@ if(TARGET hybrid_beam)
       20 ${name}_run ${HYBRID_REFERENCE_RTOL})
   endfunction()
 
-  set(beam_config ${HYBRID_CONFIG_DIR}/beam.toml)
-  set(beam_np4_config ${HYBRID_CONFIG_DIR}/beam_np4.toml)
+  set(beam_config ${HYBRID_CONFIG_DIR}/hybrid/beam.toml)
+  set(beam_np4_config ${HYBRID_CONFIG_DIR}/hybrid/beam_np4.toml)
   add_hybrid_regression_test(test_hybrid_beam_regression_np1 1 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_regression_np2 2 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np4 4 ${beam_np4_config} beam_np4)
+
+  # --- lp scaling test ---
+  # Doubling lp, delt and delh is a change of the unit of length and time: velocities, fields and
+  # densities stay the same, and the factor two is exact in floating point. So beam_lp2.toml must
+  # reproduce the beam reference at step 20. This requires the kinetic charge-to-mass ratio c / lp
+  # (issue #100).
+  set(name test_hybrid_beam_lp_scaling_np2)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_beam>
+      -c ${HYBRID_CONFIG_DIR}/hybrid/beam_lp2.toml -t 0.41
+  )
+  set_tests_properties(${name}_run
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 2
+      TIMEOUT 120
+      WORKING_DIRECTORY ${tmpdir}
+  )
+  add_hybrid_compare_test(${name}_compare
+    ${HYBRID_REFERENCE_DIR}/beam
+    ${tmpdir}/data
+    20 ${name}_run ${HYBRID_REFERENCE_RTOL})
 endif()
 
 #
 # --- Examples with a test configuration ---
 #
-# Each example runs config/<example>.toml for steps 0 to 20 with outputs every 4 steps on 1, 2 and 4
+# Each example runs config/<group>/<example>.toml for steps 0 to 20 with outputs every 4 steps on 1, 2 and 4
 # ranks; the restart saves midway at <tsave> and resumes to <tmax>. The runs are compared
 # across the decompositions, with the restart, and with the reference in reference/<example>.
 # The configuration fixes the chunk layout, so the result does not depend on the rank count.
 #
-function(add_hybrid_fluid_example_tests example tmax tsave)
+function(add_hybrid_fluid_example_tests group example tmax tsave)
   set(target hybrid_${example})
-  set(config ${HYBRID_CONFIG_DIR}/${example}.toml)
+  set(config ${HYBRID_CONFIG_DIR}/${group}/${example}.toml)
   set(prefix test_hybrid_${example})
   set(bindir ${CMAKE_CURRENT_BINARY_DIR})
 
@@ -513,9 +570,14 @@ function(add_hybrid_fluid_example_tests example tmax tsave)
     set(run ${prefix}_run_np${nproc})
     add_hybrid_compare_test(${prefix}_compare_decomposition_np${nproc}
       ${bindir}/${run_np1}/data ${bindir}/${run}/data 20 "${run_np1};${run}")
+    add_hybrid_history_test(${prefix}_compare_decomposition_history_np${nproc}
+      ${bindir}/${run_np1}/data ${bindir}/${run}/data 6 "${run_np1};${run}")
   endforeach()
   add_hybrid_compare_test(${restart}_compare
     ${bindir}/${prefix}_run_np2/data ${tmpdir}/resume/data 20
+    "${prefix}_run_np2;${restart}_resume")
+  add_hybrid_history_test(${restart}_compare_history
+    ${bindir}/${prefix}_run_np2/data ${tmpdir}/resume/data 2
     "${prefix}_run_np2;${restart}_resume")
   add_hybrid_compare_test(${prefix}_regression_np1
     ${HYBRID_REFERENCE_DIR}/${example} ${bindir}/${run_np1}/data 20 ${run_np1}
@@ -524,20 +586,20 @@ endfunction()
 
 if(TARGET hybrid_circular)
   # time step 0.03324820682908495
-  add_hybrid_fluid_example_tests(circular 0.68 0.34)
+  add_hybrid_fluid_example_tests(qntf circular 0.68 0.34)
 endif()
 
 if(TARGET hybrid_riemann1d)
   # time step 9.765625e-4
-  add_hybrid_fluid_example_tests(riemann1d 0.0196 0.0098)
+  add_hybrid_fluid_example_tests(qntf riemann1d 0.0196 0.0098)
 endif()
 
 if(TARGET hybrid_vortex)
   # time step 2.5e-3
-  add_hybrid_fluid_example_tests(vortex 0.0501 0.0251)
+  add_hybrid_fluid_example_tests(qntf vortex 0.0501 0.0251)
 endif()
 
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
-  add_hybrid_fluid_example_tests(anisotropy 0.1001 0.0501)
+  add_hybrid_fluid_example_tests(hybrid anisotropy 0.1001 0.0501)
 endif()

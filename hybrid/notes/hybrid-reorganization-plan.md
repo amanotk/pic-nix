@@ -49,10 +49,32 @@ Perhaps we may harmonize the implementation with the similar implementation in p
 ## engine/ohm_*.hpp and engine/ssor2.hpp
 We will eventually migrate to PETSc-based solvers, so we will not do any major refactoring unless it is necessary. One possible exception is that some working storage in hybrid_chunk.hpp may be moved to the solver classes.
 
+# Status after the model/scheme refactor (December 2026)
+The refactor on `experimental/hybrid-refactor` (PRs #103–#112) addressed the notes on `hybrid_application.cpp`, `hybrid_chunk.hpp` and `hybrid_chunk.cpp` above. The layout is now:
+
+| Part | Role |
+|---|---|
+| `hybrid_application.*` | common work only: configuration, model checks, chunk setup and rebalance, halo exchange, particle migration, diagnostics; `push()` builds the step parameters and calls the scheme |
+| `hybrid_chunk.*` | accepted state (fluid, fields, kinetic moments, particles), serialization, halo exchange of a `HaloRequest`, physical boundaries; it owns a `Workspace` but does not know its type |
+| `hybrid_model.hpp` | `Units` (`cc`, `lp`, `mie`, `gamma`), `Model` (`qntf` or `hybrid`, kinetic species, charged ion fluid, `scheme`), and the normalization of the configuration |
+| `scheme/scheme.hpp` | the `Scheme` interface (create the workspace of a chunk, initialize, step) and `make_scheme()`; `QntfRk3Scheme` (`rk3.*`) and `HybridPcc2Scheme` (`pcc2.*`) |
+| `scheme/workspace.*` | `StageWorkspace` (PCC2) and `Rk3Workspace`, the scratch arrays of a step and their halo requests |
+| `scheme/services.hpp` | `SchemeServices`, the narrow interface through which schemes and components reach the application |
+| `scheme/{phase_speed,field_fluid,ohm,kinetic}.*` | the components a scheme calls, with the per-chunk kernels that used to be `HybridChunk` methods |
+
+Departures from the notes above:
+
+- The solver methods were not kept as chunk member functions (the note on `hybrid_chunk.cpp`): they moved into the components, so the chunk holds no scheme-specific code and a new scheme brings its own workspace.  
+- The QNTF and kinetic paths were not split into separate applications (the deferred item below): one application selects the scheme of its model, which also leaves room for the generalized hybrid model.  
+
+The engine notes (`engine/*.hpp`), the `using namespace nix` and background-field items are not addressed yet.
+
 # Deferred Design Items
 The items below were discussed during the port and deferred (December 2026). They are recorded here so that the design is not lost; none of them is scheduled yet.
 
 ## Splitting the two-fluid (QNTF) and kinetic Hybrid paths
+Superseded by the model/scheme refactor (see the status above): one application with a scheme per model. The proposal is kept for the record.  
+
 `hybrid_application.cpp` serves both models and branches on the integrator or the number of kinetic species in many places: PCC2 vs RK3, whether particles are needed, the ion charge-to-mass ratio, the phase speed, and the consistency checks of the `integrator` key.  
 The proposal is to keep one `hybrid/` directory but split the application internally:
 
@@ -69,6 +91,8 @@ The proposal is to keep one `hybrid/` directory but split the application intern
 Suggested order: first split the applications with no change in behavior (the stored regression references must stay bitwise identical), then add the variable time step to the QNTF side.
 
 ## Adaptive time step (QNTF)
+Not planned: QNTF keeps a fixed `delt` (decided December 2026), which avoids physical-time outputs in `nix` and the checkpoint changes below. The design is kept for the record.  
+
 Today `delt` is a required input, and `cfl_max` only stops a run whose Courant number exceeds it.  
 Computing a fixed `delt` from the CFL condition once at the start is not enough:
 
@@ -89,8 +113,8 @@ The kinetic path keeps a fixed `delt`: PCC2 assumes it and particle outputs are 
 ## Phase speed for the HLL dissipation
 The HLL phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber. In kinetic runs it is several Alfvén speeds and the resulting numerical dissipation damps the particle noise too strongly, which cools the ions (a few percent energy loss in the firehose example). The choice of phase speed for kinetic runs should be revisited.
 
-## Open review findings (PR #47)
-Two findings from the automated review of PR #47 were deferred and are tracked as issues:
+## Review findings of PR #47
+Both findings of the automated review of PR #47 are fixed by #104 on the refactor branch:
 
-- #100: a non-unit `lp` breaks charge balance with kinetic ions.  
-- #101: `Ns` is documented with a default of 0 but is required.  
+- #100: a non-unit `lp` broke charge balance with kinetic ions; the kinetic charge-to-mass ratio now comes from the units (`cc / lp`).  
+- #101: `Ns` was documented with a default of 0 but was required; it now defaults to 0.  

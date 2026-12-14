@@ -2,6 +2,7 @@
 #include "engine/filter.hpp"
 #include "engine/moment.hpp"
 #include "hybrid_chunk.hpp"
+#include "test_hybrid_data.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -26,6 +27,7 @@ hybrid::HybridChunk make_moment_chunk(int species = 1, bool one_dimensional = fa
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
+  chunk.set_workspace(hybrid::make_stage_workspace(chunk));
   return chunk;
 }
 
@@ -34,7 +36,7 @@ hybrid::HybridChunk make_moment_chunk(int species = 1, bool one_dimensional = fa
 TEST_CASE("single particle deposits the ten legacy raw moments")
 {
   auto  chunk       = make_moment_chunk();
-  auto  data        = chunk.get_internal_data();
+  auto  data        = hybrid_test::chunk_data(chunk);
   auto& particle    = *data.particles[0];
   particle.m        = 2.0;
   particle.q        = 1.0;
@@ -45,7 +47,7 @@ TEST_CASE("single particle deposits the ten legacy raw moments")
   particle.xu(0, 3) = 1.1;
   particle.xu(0, 4) = -2.3;
   particle.xu(0, 5) = 3.7;
-  hybrid::engine::deposit_moments(data);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
   const int                                               iz            = data.Lbz + 2;
   const int                                               iy            = data.Lby + 2;
   const int                                               ix            = data.Lbx + 2;
@@ -73,7 +75,7 @@ TEST_CASE("single particle deposits the ten legacy raw moments")
 TEST_CASE("deposition includes an outbound particle before migration")
 {
   auto  chunk       = make_moment_chunk();
-  auto  data        = chunk.get_internal_data();
+  auto  data        = hybrid_test::chunk_data(chunk);
   auto& particle    = *data.particles[0];
   particle.m        = 1;
   particle.q        = 1;
@@ -82,7 +84,7 @@ TEST_CASE("deposition includes an outbound particle before migration")
   particle.xu(0, 1) = 2.5;
   particle.xu(0, 2) = 2.5;
 
-  hybrid::engine::deposit_moments(data);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
   double total_mass = 0;
   for (auto value : xt::view(data.moment_kinetic, xt::all(), xt::all(), xt::all(), 0,
                              hybrid::moment_component::density)) {
@@ -96,7 +98,7 @@ TEST_CASE("deposition includes an outbound particle before migration")
 TEST_CASE("deposition preserves unsorted particle buffers and ID association")
 {
   auto  chunk    = make_moment_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.m     = 1;
   particle.q     = 1;
@@ -114,7 +116,7 @@ TEST_CASE("deposition preserves unsorted particle buffers and ID association")
   const auto accepted  = particle.xu;
   const auto temporary = particle.xv;
 
-  hybrid::engine::deposit_moments(data);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
 
   REQUIRE(xt::all(xt::equal(particle.xu, accepted)));
   REQUIRE(xt::all(xt::equal(particle.xv, temporary)));
@@ -129,7 +131,7 @@ TEST_CASE("deposition preserves unsorted particle buffers and ID association")
 TEST_CASE("kinetic current uses each species charge-to-mass ratio")
 {
   auto chunk           = make_moment_chunk(2);
-  auto data            = chunk.get_internal_data();
+  auto data            = hybrid_test::chunk_data(chunk);
   data.particles[0]->q = 2;
   data.particles[0]->m = 4;
   data.particles[1]->q = -3;
@@ -141,7 +143,7 @@ TEST_CASE("kinetic current uses each species charge-to-mass ratio")
         .fill(2 * (component + 1));
   }
 
-  hybrid::engine::derive_current(data);
+  hybrid::engine::derive_current(data.particles, data.moment_kinetic, data.current_kinetic);
   for (int component = 0; component < hybrid::num_current_components; ++component) {
     const double expected = 0.5 * (component + 1) - 1.5 * 2 * (component + 1);
     REQUIRE(data.current_kinetic(0, 0, 0, component) == expected);
@@ -151,17 +153,21 @@ TEST_CASE("kinetic current uses each species charge-to-mass ratio")
 TEST_CASE("binomial moment filter has the legacy one- and two-pass impulse response")
 {
   auto chunk = make_moment_chunk();
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
   data.moment_kinetic.fill(0);
   const int iz                          = data.Lbz + 2;
   const int iy                          = data.Lby + 2;
   const int ix                          = data.Lbx + 2;
   data.moment_kinetic(iz, iy, ix, 0, 0) = 1;
 
-  hybrid::engine::filter_moments_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
+  hybrid::engine::filter_moments_once(data.moment_kinetic, data.filter_scratch,
+                                      hybrid::CellRange::of(data), chunk.has_zdim(),
+                                      chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.moment_kinetic(iz, iy, ix, 0, 0) == 0.125);
   REQUIRE(data.moment_kinetic(iz, iy, ix + 1, 0, 0) == 0.0625);
-  hybrid::engine::filter_moments_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
+  hybrid::engine::filter_moments_once(data.moment_kinetic, data.filter_scratch,
+                                      hybrid::CellRange::of(data), chunk.has_zdim(),
+                                      chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.moment_kinetic(iz, iy, ix, 0, 0) ==
           Catch::Approx(0.375 * 0.375 * 0.375).margin(1.0e-15));
 }
@@ -169,12 +175,14 @@ TEST_CASE("binomial moment filter has the legacy one- and two-pass impulse respo
 TEST_CASE("binomial filter collapses inactive dimensions")
 {
   auto chunk = make_moment_chunk(1, true);
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
   data.moment_kinetic.fill(0);
   const int ix                                      = data.Lbx + 2;
   data.moment_kinetic(data.Lbz, data.Lby, ix, 0, 0) = 1;
 
-  hybrid::engine::filter_moments_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
+  hybrid::engine::filter_moments_once(data.moment_kinetic, data.filter_scratch,
+                                      hybrid::CellRange::of(data), chunk.has_zdim(),
+                                      chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.moment_kinetic(data.Lbz, data.Lby, ix, 0, 0) == 0.5);
   REQUIRE(data.moment_kinetic(data.Lbz, data.Lby, ix + 1, 0, 0) == 0.25);
 }
@@ -182,7 +190,7 @@ TEST_CASE("binomial filter collapses inactive dimensions")
 TEST_CASE("electric filter has the legacy two-pass response and preserves magnetic field")
 {
   auto chunk = make_moment_chunk();
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
   data.work_field_cell.fill(0);
   const int iz                                                          = data.Lbz + 2;
   const int iy                                                          = data.Lby + 2;
@@ -192,10 +200,14 @@ TEST_CASE("electric filter has the legacy two-pass response and preserves magnet
            hybrid::field_component::magnetic_x)
       .fill(7);
 
-  hybrid::engine::filter_electric_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
+  hybrid::engine::filter_electric_once(data.work_field_cell, data.filter_scratch,
+                                       hybrid::CellRange::of(data), chunk.has_zdim(),
+                                       chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.work_field_cell(iz, iy, ix, hybrid::field_component::electric_x) == 0.125);
   REQUIRE(data.work_field_cell(iz, iy, ix + 1, hybrid::field_component::electric_x) == 0.0625);
-  hybrid::engine::filter_electric_once(data, chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
+  hybrid::engine::filter_electric_once(data.work_field_cell, data.filter_scratch,
+                                       hybrid::CellRange::of(data), chunk.has_zdim(),
+                                       chunk.has_ydim(), chunk.has_xdim());
   REQUIRE(data.work_field_cell(iz, iy, ix, hybrid::field_component::electric_x) ==
           Catch::Approx(0.375 * 0.375 * 0.375).margin(1.0e-15));
   REQUIRE(xt::all(xt::equal(xt::view(data.work_field_cell, xt::all(), xt::all(), xt::all(),

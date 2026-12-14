@@ -1,7 +1,9 @@
 // -*- C++ -*-
 #include "test_hybrid_context.hpp"
+#include "test_hybrid_data.hpp"
 
 #include "hybrid_application.hpp"
+#include "scheme/kinetic.hpp"
 
 #include "nix/chunkmap.hpp"
 #include "nix/chunkvector.hpp"
@@ -54,7 +56,7 @@ float64 accepted_position(int direction, float64 lower, float64 upper)
 void run_particle_test(const HybridTestGrid& grid, const std::array<int, 3>& direction)
 {
   auto          context      = build_hybrid_exchange_context(grid);
-  auto          data         = context.chunk->get_internal_data();
+  auto          data         = hybrid_test::chunk_data(*context.chunk);
   const int     rank         = get_mpi_rank();
   constexpr int num_outgoing = 140;
 
@@ -166,11 +168,13 @@ void run_multichunk_particle_test()
     chunk->set_global_context(offset.data(), global_dims.data());
     auto config = make_hybrid_test_config();
     chunk->setup(config);
+    chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
 
     std::vector<unsigned char> buffer(static_cast<size_t>(chunk->get_size_byte()));
     REQUIRE(chunk->pack(buffer.data(), 0) == static_cast<int>(buffer.size()));
     auto restored = std::make_shared<hybrid::HybridChunk>(local_dims, has_dim, id);
     REQUIRE(restored->unpack(buffer.data(), 0) == static_cast<int>(buffer.size()));
+    restored->set_workspace(hybrid::make_stage_workspace(*restored));
     chunks.push_back(restored);
   }
   chunks.set_neighbors(chunkmap);
@@ -192,7 +196,7 @@ void run_multichunk_particle_test()
   }
 
   for (auto& chunk : chunks) {
-    auto  data        = chunk->get_internal_data();
+    auto  data        = hybrid_test::chunk_data(*chunk);
     auto& particle    = *data.particles[0];
     auto [xmin, xmax] = chunk->get_xrange();
     particle.Np       = 2;
@@ -220,7 +224,7 @@ void run_multichunk_particle_test()
 
   int local_count = 0;
   for (const auto& chunk : chunks) {
-    auto        data     = chunk->get_internal_data();
+    auto        data     = hybrid_test::chunk_data(*chunk);
     const auto& particle = *data.particles[0];
     REQUIRE(particle.Np == 2);
     local_count += particle.Np;
@@ -261,9 +265,9 @@ public:
     migrate_particles();
   }
 
-  void require_particles() const
+  void require_particles()
   {
-    require_kinetic_particles();
+    hybrid::component::require_kinetic_particles(*this);
   }
 };
 
@@ -282,6 +286,7 @@ void run_application_migration_test()
   chunk->set_global_context(offset.data(), global_dims.data());
   auto config = make_hybrid_test_config();
   chunk->setup(config);
+  chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
   nix::ChunkVector<std::unique_ptr<nix::Chunk>> base_chunks;
   base_chunks.push_back(std::move(chunk));
   base_chunks.set_neighbors(chunkmap);
@@ -303,7 +308,7 @@ void run_application_migration_test()
 
   TestHybridApplication application;
   auto&                 installed = application.add_chunk(std::move(chunk));
-  auto                  data      = installed.get_internal_data();
+  auto                  data      = hybrid_test::chunk_data(installed);
   auto&                 particle  = *data.particles[0];
   auto [xmin, xmax]               = installed.get_xrange();
   REQUIRE_THROWS_AS(application.require_particles(), std::invalid_argument);
@@ -317,11 +322,11 @@ void run_application_migration_test()
   particle.xv(0, 0) = xmax - 0.1;
   store_id(particle.xu(0, 6), rank * 100 + 7);
   application.migrate();
-  auto restored = installed.get_internal_data();
+  auto restored = hybrid_test::chunk_data(installed);
   REQUIRE(restored.particles[0]->Np == 1);
   REQUIRE(load_id(restored.particles[0]->xu(0, 6)) == (1 - rank) * 100 + 7);
   REQUIRE(restored.particles[0]->xu(0, 0) == Catch::Approx(xmin + 0.1).margin(1.0e-12));
-  REQUIRE(restored.load[hybrid::LoadParticle] == 1.0 / local_dims[2]);
+  REQUIRE(installed.get_load()[hybrid::LoadParticle] == 1.0 / local_dims[2]);
 
   for (auto& communicator : communicators) {
     MPI_Comm_free(&communicator);

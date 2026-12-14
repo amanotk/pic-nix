@@ -12,7 +12,7 @@ Build an example by its target name and run it from the build directory, as in
 
 ```sh
 cmake --build build --target heatflux --parallel
-cd build/pic/example/heatflux
+cd build/example/pic/heatflux
 mpiexec -n 8 ./main.out -c config.toml
 ```
 
