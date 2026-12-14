@@ -30,33 +30,12 @@ void compute_curl_b(const CellRange& range, StageWorkspace& w, const engine::Gri
   }
 }
 
-/// MC2 fluid fluxes at faces and HLL electric fields at edges from the work state
-void compute_mc2_flux(HybridChunk& chunk, StageWorkspace& w, float64 delt,
-                      const engine::FluidParameters& parameters)
+/// MC2 fluid fluxes at the faces and HLL electric field at the edges from the work state
+void compute_mc2_flux(StageWorkspace& w, float64 light_speed, const PushParameters& param)
 {
-  w.mc2.compute_face_fluxes(w.work_fluid, w.work_field_cell, w.work_field_staggered, delt,
-                            parameters);
-  w.mc2.compute_edge_electric(chunk.state().light_speed);
-}
-
-/// constrained-transport update of the staggered magnetic field (needs the edge electric halo)
-void advance_magnetic(HybridChunk& chunk, StageWorkspace& w, float64 delt,
-                      const engine::GridSpacing& spacing)
-{
-  auto data = chunk.state();
-  w.mc2.advance_magnetic(data.field_staggered, w.work_field_staggered, spacing, data.light_speed,
-                         delt);
-}
-
-/// RK3 stage of the constrained-transport update of the staggered magnetic field (needs the
-/// edge electric halo)
-void advance_magnetic_rk3(HybridChunk& chunk, StageWorkspace& w, float64 delt,
-                          const engine::GridSpacing&     spacing,
-                          const engine::Rk3Coefficients& coefficients)
-{
-  auto data = chunk.state();
-  w.mc2.advance_magnetic_rk3(data.field_staggered, w.work_field_staggered, spacing,
-                             data.light_speed, delt, coefficients);
+  w.mc2.compute_face_fluxes(w.work_fluid, w.work_field_cell, w.work_field_staggered, param.delt,
+                            param.fluid);
+  w.mc2.compute_edge_electric(light_speed);
 }
 
 /// interpolate the staggered magnetic field to cell centers (needs its halo)
@@ -72,15 +51,12 @@ void magnetic_face_to_cell(HybridChunk& chunk, StageWorkspace& w)
     for (int iy = range.Lby - sy; iy <= range.Uby + sy; ++iy) {
       for (int ix = range.Lbx - sx; ix <= range.Ubx + sx; ++ix) {
         w.work_field_cell(iz, iy, ix, field_component::magnetic_x) = engine::magnetic_face_to_cell(
-            field_component::magnetic_x,
             w.work_field_staggered(iz, iy, ix, field_component::magnetic_x),
             w.work_field_staggered(iz, iy, ix - sx, field_component::magnetic_x));
         w.work_field_cell(iz, iy, ix, field_component::magnetic_y) = engine::magnetic_face_to_cell(
-            field_component::magnetic_y,
             w.work_field_staggered(iz, iy, ix, field_component::magnetic_y),
             w.work_field_staggered(iz, iy - sy, ix, field_component::magnetic_y));
         w.work_field_cell(iz, iy, ix, field_component::magnetic_z) = engine::magnetic_face_to_cell(
-            field_component::magnetic_z,
             w.work_field_staggered(iz, iy, ix, field_component::magnetic_z),
             w.work_field_staggered(iz - sz, iy, ix, field_component::magnetic_z));
       }
@@ -180,13 +156,16 @@ void advance_field_fluid(SchemeServices& services, const PushParameters& param)
   StageProfile::Scope scope(services.profile(), "field_fluid");
   // MC2 fluxes; edge electric values need two ghost cells for the Lb-1 CT update
   for (auto& chunk : services.chunks()) {
-    compute_mc2_flux(chunk, chunk.workspace<StageWorkspace>(), param.delt, param.fluid);
+    compute_mc2_flux(chunk.workspace<StageWorkspace>(), chunk.state().light_speed, param);
   }
   services.exchange_halo({StageWorkspace::halo_edge_electric()});
 
-  // magnetic field
+  // magnetic field (constrained transport)
   for (auto& chunk : services.chunks()) {
-    advance_magnetic(chunk, chunk.workspace<StageWorkspace>(), param.delt, param.spacing);
+    auto  data = chunk.state();
+    auto& w    = chunk.workspace<StageWorkspace>();
+    w.mc2.advance_magnetic(data.field_staggered, w.work_field_staggered, param.spacing,
+                           data.light_speed, param.delt);
   }
   services.exchange_halo({StageWorkspace::halo_work_field_staggered()});
 
@@ -206,14 +185,16 @@ void advance_field_fluid_rk3(SchemeServices& services, const PushParameters& par
   StageProfile::Scope scope(services.profile(), "field_fluid");
   // MC2 fluxes; edge electric values need two ghost cells for the Lb-1 CT update
   for (auto& chunk : services.chunks()) {
-    compute_mc2_flux(chunk, chunk.workspace<Rk3Workspace>(), param.delt, param.fluid);
+    compute_mc2_flux(chunk.workspace<Rk3Workspace>(), chunk.state().light_speed, param);
   }
   services.exchange_halo({StageWorkspace::halo_edge_electric()});
 
-  // magnetic field
+  // magnetic field (RK3 stage of the constrained transport)
   for (auto& chunk : services.chunks()) {
-    advance_magnetic_rk3(chunk, chunk.workspace<Rk3Workspace>(), param.delt, param.spacing,
-                         coefficients);
+    auto  data = chunk.state();
+    auto& w    = chunk.workspace<Rk3Workspace>();
+    w.mc2.advance_magnetic_rk3(data.field_staggered, w.work_field_staggered, param.spacing,
+                               data.light_speed, param.delt, coefficients);
   }
   services.exchange_halo({StageWorkspace::halo_work_field_staggered()});
 

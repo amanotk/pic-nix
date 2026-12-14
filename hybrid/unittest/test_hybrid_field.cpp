@@ -11,18 +11,7 @@ constexpr double tolerance = 1.0e-13;
 
 TEST_CASE("magnetic interpolation preserves legacy face staggering")
 {
-  REQUIRE(hybrid::engine::magnetic_cell_to_face(hybrid::field_component::magnetic_x, 1.25, -0.75) ==
-          Catch::Approx(0.25));
-  REQUIRE(hybrid::engine::magnetic_face_to_cell(hybrid::field_component::magnetic_z, -2.0, 0.5) ==
-          Catch::Approx(-0.75));
-  REQUIRE_THROWS_AS(
-      hybrid::engine::magnetic_cell_to_face(hybrid::field_component::electric_x, 0, 0),
-      std::out_of_range);
-}
-
-TEST_CASE("edge electric average matches legacy four-cell stencil")
-{
-  REQUIRE(hybrid::engine::edge_electric_average(1.0, -0.5, 2.5, 4.0) == Catch::Approx(1.75));
+  REQUIRE(hybrid::engine::magnetic_face_to_cell(-2.0, 0.5) == Catch::Approx(-0.75));
 }
 
 TEST_CASE("cell-centered curl gives c rot B")

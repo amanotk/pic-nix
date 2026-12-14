@@ -92,13 +92,11 @@ TEST_CASE("HLL fluid flux matches legacy weighted flux and state jump")
 
 TEST_CASE("HLL edge electric formulas preserve legacy signs")
 {
-  REQUIRE(hybrid::engine::hll_edge_electric_positive(0.6, -0.2, -0.3, 1.4, 1.7, 1.2, 20.0) ==
+  REQUIRE(hybrid::engine::hll_edge_electric(0.6, -0.2, -0.3, 1.4, 1.7, 1.2, 1 / 20.0, +1.0) ==
           Catch::Approx(0.19427586206896552).epsilon(tolerance));
-  REQUIRE(hybrid::engine::hll_edge_electric_negative(0.7, -0.4, -0.8, 0.9, 1.7, 1.2, 20.0) ==
+  REQUIRE(hybrid::engine::hll_edge_electric(0.7, -0.4, -0.8, 0.9, 1.7, 1.2, 1 / 20.0, -1.0) ==
           Catch::Approx(0.06262068965517241).epsilon(tolerance));
-  REQUIRE_THROWS_AS(hybrid::engine::hll_edge_electric_positive(0.6, -0.2, -0.3, 1.4, 0, 0, 20.0),
-                    std::invalid_argument);
-  REQUIRE_THROWS_AS(hybrid::engine::hll_edge_electric_negative(0.7, -0.4, -0.8, 0.9, 1.7, 1.2, 0),
+  REQUIRE_THROWS_AS(hybrid::engine::hll_edge_electric(0.6, -0.2, -0.3, 1.4, 0, 0, 1 / 20.0, +1.0),
                     std::invalid_argument);
 }
 
@@ -132,6 +130,7 @@ TEST_CASE("nonuniform MC2 keeps directional face states and assembles edge elect
   data.mc2.compute_face_fluxes(data.work_fluid, data.work_field_cell, data.work_field_staggered,
                                0.01, parameters());
   data.mc2.compute_edge_electric(data.light_speed);
+  REQUIRE_THROWS_AS(data.mc2.compute_edge_electric(0.0), std::invalid_argument);
 
   const int iz = data.Lbz;
   const int iy = data.Lby;

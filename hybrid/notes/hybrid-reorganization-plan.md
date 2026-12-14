@@ -73,7 +73,8 @@ Status of the general and engine notes:
 - Background magnetic field: removed.  
 - `FieldState` and `VectorState`, `engine/pcc2.hpp`: removed; `engine/fluid.hpp` is now `engine/fluid_primitives.hpp`.  
 - `engine/phasespeed.hpp`: `PhaseSpeedParameters` removed; the phase speed takes the fluid parameters and the grid spacing (one `GridSpacing`, which also replaces `FluxSpacing`). The application no longer builds the step parameters (`make_push_parameters()` in `scheme/scheme.cpp`).  
-- Not addressed yet: `engine/field.hpp` and `engine/mc2.hpp` as handler classes, `engine/moment.hpp` harmonized with `pic/`, and the particle push and shape functions of `nix` (`engine/particle.hpp`, `engine/interpolation.hpp`).  
+- `engine/field.hpp` and `engine/mc2.hpp`: the field functions are part of `engine/mc2.hpp`, and `engine::Mc2Solver` is the handler class: it owns its work arrays (face phase speeds, face fields, fluid fluxes, edge electric field) and computes the fluxes, the edge electric field and the constrained-transport update. The two edge-electric HLL functions are one with an orientation, the light speed is checked once per stage, and the unused interpolation helpers are removed.  
+- Not addressed yet: `engine/moment.hpp` harmonized with `pic/`, and the particle push and shape functions of `nix` (`engine/particle.hpp`, `engine/interpolation.hpp`); both are left for the performance work.  
 
 # Deferred Design Items
 The items below were discussed during the port and deferred (December 2026). They are recorded here so that the design is not lost; none of them is scheduled yet.
