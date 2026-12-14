@@ -4,6 +4,7 @@
 #include "field_fluid.hpp"
 #include "ohm.hpp"
 #include "phase_speed.hpp"
+#include "workspace.hpp"
 
 #include "engine/rk3.hpp"
 
@@ -16,7 +17,7 @@ const char* QntfRk3Scheme::name() const
 
 std::unique_ptr<Workspace> QntfRk3Scheme::create_workspace(const HybridChunk& chunk) const
 {
-  return chunk.make_workspace();
+  return make_rk3_workspace(chunk);
 }
 
 void QntfRk3Scheme::initialize(StepContext&, bool)

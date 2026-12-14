@@ -1,5 +1,6 @@
 // -*- C++ -*-
 #include "test_hybrid_context.hpp"
+#include "test_hybrid_data.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -18,7 +19,7 @@ int direction(int index, int lower, int upper, bool active)
 }
 
 template <typename Array>
-void fill_copy_interior(Array& array, const hybrid::HybridChunk::DataContainer& data, int rank)
+void fill_copy_interior(Array& array, const hybrid_test::ChunkData& data, int rank)
 {
   array.fill(-1);
   const int trailing =
@@ -39,7 +40,7 @@ void fill_copy_interior(Array& array, const hybrid::HybridChunk::DataContainer& 
 
 template <typename Array>
 void verify_copy(const Array& array, const HybridExchangeContext& context,
-                 const hybrid::HybridChunk::DataContainer& data)
+                 const hybrid_test::ChunkData& data)
 {
   const int trailing =
       static_cast<int>(array.size() / (array.shape()[0] * array.shape()[1] * array.shape()[2]));
@@ -87,7 +88,7 @@ bool in_boundary_strip(int index, int lower, int upper)
 void run_boundary_test(const HybridTestGrid& grid)
 {
   auto context = build_hybrid_exchange_context(grid);
-  auto data    = context.chunk->get_internal_data();
+  auto data    = hybrid_test::chunk_data(*context.chunk);
 
   fill_copy_interior(data.fluid, data, get_mpi_rank());
   exchange_copy(*context.chunk, data.fluid, hybrid::BoundaryCopy10);
@@ -147,8 +148,8 @@ void run_dlb_rebind_test()
     chunk->set_global_context(offset.data(), global_dims.data());
     auto config = make_hybrid_test_config();
     chunk->setup(config);
-    chunk->set_workspace(chunk->make_workspace());
-    auto data = chunk->get_internal_data();
+    chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
+    auto data = hybrid_test::chunk_data(*chunk);
     fill_copy_interior(data.fluid, data, id);
     fill_copy_interior(data.moment_kinetic, data, id);
     local_chunks.push_back(chunk);
@@ -169,7 +170,8 @@ void run_dlb_rebind_test()
     MPI_Recv(buffer.data(), size, MPI_BYTE, 0, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     auto migrated = std::make_shared<hybrid::HybridChunk>(local_dims, has_dim, 1);
     REQUIRE(migrated->unpack(buffer.data(), 0) == size);
-    migrated->set_workspace(migrated->make_workspace()); // as the application after a rebalance
+    migrated->set_workspace(
+        hybrid::make_stage_workspace(*migrated)); // as the application after a rebalance
     local_chunks.push_back(migrated);
   }
 
@@ -199,12 +201,12 @@ void run_dlb_rebind_test()
 
   auto exchange_all = [&](auto get_array, hybrid::BoundaryMode mode) {
     for (auto& chunk : local_chunks) {
-      auto data = chunk->get_internal_data();
+      auto data = hybrid_test::chunk_data(*chunk);
       chunk->boundary_pack(get_array(data), mode);
       chunk->boundary_begin(get_array(data), mode);
     }
     for (auto& chunk : local_chunks) {
-      auto data = chunk->get_internal_data();
+      auto data = hybrid_test::chunk_data(*chunk);
       chunk->boundary_end(get_array(data), mode);
       chunk->boundary_unpack(get_array(data), mode);
     }
@@ -213,7 +215,7 @@ void run_dlb_rebind_test()
   exchange_all([](auto& data) -> auto& { return data.fluid; }, hybrid::BoundaryCopy10);
   exchange_all([](auto& data) -> auto& { return data.moment_kinetic; }, hybrid::BoundaryMomentCopy);
   for (const auto& chunk : local_chunks) {
-    auto data = chunk->get_internal_data();
+    auto data = hybrid_test::chunk_data(*chunk);
     for (int ix = 0; ix < static_cast<int>(data.fluid.shape()[2]); ++ix) {
       const int dirx      = direction(ix, data.Lbx, data.Ubx, true);
       const int source_id = chunk->get_nb_id(0, 0, dirx);
@@ -232,12 +234,12 @@ void run_dlb_rebind_test()
   }
 
   for (auto& chunk : local_chunks) {
-    chunk->get_internal_data().moment_kinetic.fill(1);
+    hybrid_test::chunk_data(*chunk).moment_kinetic.fill(1);
   }
   exchange_all([](auto& data) -> auto& { return data.moment_kinetic; },
                hybrid::BoundaryMomentAccum);
   for (const auto& chunk : local_chunks) {
-    auto data = chunk->get_internal_data();
+    auto data = hybrid_test::chunk_data(*chunk);
     for (int ix = data.Lbx; ix <= data.Ubx; ++ix) {
       const int expected = in_boundary_strip(ix, data.Lbx, data.Ubx) ? 2 : 1;
       for (int is = 0; is < data.num_species; ++is) {

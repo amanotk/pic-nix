@@ -62,7 +62,7 @@ TEST_CASE("accelerated fluid + kinetic moment accumulation fills ohm_moment")
                          0.25 * 0.04)));
 }
 
-TEST_CASE("solve_ssor2_electric adapts DataContainer arrays to solver workspace")
+TEST_CASE("solve_ssor2_electric adapts chunk arrays to solver workspace")
 {
   constexpr int interior_nz = 2;
   constexpr int interior_ny = 2;
