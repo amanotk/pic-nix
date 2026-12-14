@@ -4,6 +4,7 @@
 #include "hybrid_application.hpp"
 #include "scheme/kinetic.hpp"
 #include "test_hybrid_context.hpp"
+#include "test_hybrid_data.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -43,7 +44,7 @@ void bind_communicators(hybrid::HybridChunk& chunk, MPI_Comm parent, Communicato
 
 void initialize_particles(hybrid::HybridChunk& chunk)
 {
-  auto       data              = chunk.get_internal_data();
+  auto       data              = hybrid_test::chunk_data(chunk);
   const auto dims              = chunk.get_dims();
   const auto offset            = chunk.get_offset();
   auto [xmin, xmax]            = chunk.get_xrange();
@@ -84,7 +85,7 @@ void initialize_particles(hybrid::HybridChunk& chunk)
 
 void run_pipeline(hybrid::HybridChunk& chunk)
 {
-  auto data = chunk.get_internal_data();
+  auto data = hybrid_test::chunk_data(chunk);
   hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
   chunk.boundary_pack(data.moment_kinetic, hybrid::BoundaryMomentAccum);
   chunk.boundary_begin(data.moment_kinetic, hybrid::BoundaryMomentAccum);
@@ -114,7 +115,7 @@ std::unique_ptr<hybrid::HybridChunk> make_reference(const HybridTestGrid& grid,
   reference->set_global_context(offset, grid.gdims.data());
   auto config = make_hybrid_test_config();
   reference->setup(config);
-  reference->set_workspace(reference->make_workspace());
+  reference->set_workspace(hybrid::make_stage_workspace(*reference));
   for (int dirz = -1; dirz <= 1; ++dirz) {
     for (int diry = -1; diry <= 1; ++diry) {
       for (int dirx = -1; dirx <= 1; ++dirx) {
@@ -131,8 +132,8 @@ std::unique_ptr<hybrid::HybridChunk> make_reference(const HybridTestGrid& grid,
 
 void compare_with_reference(const hybrid::HybridChunk& chunk, hybrid::HybridChunk& reference)
 {
-  auto       local    = const_cast<hybrid::HybridChunk&>(chunk).get_internal_data();
-  auto       expected = reference.get_internal_data();
+  auto       local    = hybrid_test::chunk_data(const_cast<hybrid::HybridChunk&>(chunk));
+  auto       expected = hybrid_test::chunk_data(reference);
   const auto dims     = chunk.get_dims();
   const auto offset   = chunk.get_offset();
   for (int iz = 0; iz < dims[0]; ++iz) {
@@ -239,7 +240,7 @@ void run_multichunk_application_test()
     chunk->set_global_context(offset, grid.gdims.data());
     auto config = make_hybrid_test_config();
     chunk->setup(config);
-    chunk->set_workspace(chunk->make_workspace());
+    chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
     initialize_particles(*chunk);
     application.add_chunk(std::move(chunk));
   }

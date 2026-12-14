@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "engine/interpolation.hpp"
 #include "hybrid_chunk.hpp"
+#include "test_hybrid_data.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -33,7 +34,16 @@ bool array_is_zero(const Array& array)
   return std::all_of(array.begin(), array.end(), [](auto value) { return value == 0; });
 }
 
-hybrid::HybridChunk make_chunk()
+/// a chunk whose load and options the tests can read and set
+class TestChunk : public hybrid::HybridChunk
+{
+public:
+  using HybridChunk::HybridChunk;
+  using HybridChunk::load;
+  using HybridChunk::option;
+};
+
+TestChunk make_chunk()
 {
   const Dims3D dims{2, 3, 4};
   const Bool3D has_dim{true, true, true};
@@ -47,10 +57,10 @@ hybrid::HybridChunk make_chunk()
       {"option", {{"cell_load", 2.0}}},
   };
 
-  hybrid::HybridChunk chunk(dims, has_dim, 7);
+  TestChunk chunk(dims, has_dim, 7);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
-  chunk.set_workspace(chunk.make_workspace());
+  chunk.set_workspace(hybrid::make_stage_workspace(chunk));
   return chunk;
 }
 } // namespace
@@ -58,7 +68,7 @@ hybrid::HybridChunk make_chunk()
 TEST_CASE("HybridChunk allocates the legacy state layout")
 {
   auto chunk = make_chunk();
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
 
   REQUIRE(data.boundary_margin == hybrid::boundary_margin);
   REQUIRE(data.order == hybrid::particle_order);
@@ -95,14 +105,14 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(data.particles[0]->Np_total == nix::Particle::alloc_unit);
   REQUIRE(data.particles[0]->q == 0);
   REQUIRE(data.particles[0]->m == 0);
-  REQUIRE(data.load[hybrid::LoadCell] == 2.0);
-  REQUIRE(data.load[hybrid::LoadParticle] == 0.0);
+  REQUIRE(chunk.load[hybrid::LoadCell] == 2.0);
+  REQUIRE(chunk.load[hybrid::LoadParticle] == 0.0);
 }
 
 TEST_CASE("HybridChunk serialization preserves accepted state only")
 {
   auto source = make_chunk();
-  auto src    = source.get_internal_data();
+  auto src    = hybrid_test::chunk_data(source);
 
   fill_sequence(src.fluid, 30);
   fill_sequence(src.field_cell, 40);
@@ -142,32 +152,32 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
       particle.pcount.data()[i] = static_cast<int32>(3 * i + species);
     }
   }
-  src.load[hybrid::LoadCell]     = 3.5;
-  src.load[hybrid::LoadParticle] = 7.5;
+  source.load[hybrid::LoadCell]     = 3.5;
+  source.load[hybrid::LoadParticle] = 7.5;
 
   const int size = source.pack(nullptr, 0);
   REQUIRE(source.get_size_byte() == size);
   std::vector<uint8_t> buffer(size);
   REQUIRE(source.pack(buffer.data(), 0) == size);
 
-  const Dims3D        dims{2, 3, 4};
-  const Bool3D        has_dim{true, true, true};
-  hybrid::HybridChunk restored(dims, has_dim);
+  const Dims3D dims{2, 3, 4};
+  const Bool3D has_dim{true, true, true};
+  TestChunk    restored(dims, has_dim);
   REQUIRE(restored.unpack(buffer.data(), 0) == size);
 
   // the workspace is not serialized: the application attaches a new, zero-filled one
   REQUIRE_FALSE(restored.has_workspace());
-  REQUIRE_THROWS_AS(restored.get_internal_data(), std::logic_error);
-  restored.set_workspace(restored.make_workspace());
-  auto dst = restored.get_internal_data();
+  REQUIRE_THROWS_AS(restored.workspace<hybrid::StageWorkspace>(), std::logic_error);
+  restored.set_workspace(hybrid::make_stage_workspace(restored));
+  auto dst = hybrid_test::chunk_data(restored);
 
   REQUIRE(restored.get_id() == source.get_id());
   REQUIRE(dst.order == src.order);
   REQUIRE(dst.num_species == src.num_species);
   REQUIRE(dst.light_speed == src.light_speed);
   REQUIRE(dst.adiabatic_index == src.adiabatic_index);
-  REQUIRE(dst.load == src.load);
-  REQUIRE(dst.option == src.option);
+  REQUIRE(restored.load == source.load);
+  REQUIRE(restored.option == source.option);
   REQUIRE(arrays_equal(dst.fluid, src.fluid));
   REQUIRE(arrays_equal(dst.field_cell, src.field_cell));
   REQUIRE(arrays_equal(dst.field_staggered, src.field_staggered));
@@ -231,8 +241,8 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(restored.get_size_byte() == size);
 
   restored.reset_load();
-  REQUIRE(dst.load[hybrid::LoadCell] == 2.0);
-  REQUIRE(dst.load[hybrid::LoadParticle] == 0.25);
+  REQUIRE(restored.load[hybrid::LoadCell] == 2.0);
+  REQUIRE(restored.load[hybrid::LoadParticle] == 0.25);
   for (auto& particle : dst.particles) {
     for (int ip = 0; ip < particle->Np; ++ip) {
       particle->xu(ip, 0) = 0.5 * (particle->xmin + particle->xmax);
@@ -283,7 +293,7 @@ std::unique_ptr<BoundaryChunk> make_boundary_chunk()
   auto chunk = std::make_unique<BoundaryChunk>(dims, has_dim, 3);
   chunk->set_global_context(offset, global);
   chunk->setup(config);
-  chunk->set_workspace(chunk->make_workspace());
+  chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
   for (int dirz = -1; dirz <= 1; ++dirz) {
     for (int diry = -1; diry <= 1; ++diry) {
       for (int dirx = -1; dirx <= 1; ++dirx) {
@@ -306,10 +316,10 @@ TEST_CASE("HybridChunk without kinetic species has a zero kinetic current")
   chunk.set_global_context(offset, global);
   nix::json config = {{"cc", 10000.0}, {"gamma", 5.0 / 3.0}, {"delh", 0.25}};
   chunk.setup(config);
-  chunk.set_workspace(chunk.make_workspace());
+  chunk.set_workspace(hybrid::make_stage_workspace(chunk));
 
   // the QNTF integrator reads current_kinetic, so it is allocated and zero even with Ns = 0
-  auto data = chunk.get_internal_data();
+  auto data = hybrid_test::chunk_data(chunk);
   REQUIRE(data.num_species == 0);
   REQUIRE(data.particles.empty());
   REQUIRE(data.current_kinetic.shape() == std::array<size_t, 4>{5, 7, 8, 4});
@@ -327,7 +337,7 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
   REQUIRE_FALSE(chunk->is_physical_boundary(0, -1)); // unused direction
   REQUIRE_FALSE(chunk->is_physical_boundary(0, +1));
 
-  auto       data = chunk->get_internal_data();
+  auto       data = hybrid_test::chunk_data(*chunk);
   const int  nb   = data.boundary_margin;
   const int  lbx  = data.Lbx;
   const int  ubx  = data.Ubx;
@@ -394,7 +404,7 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
     fill(data.moment_kinetic);
     const auto edge   = nix::Array4D<float64>(data.mc2.edge_electric);
     const auto moment = nix::Array5D<float64>(data.moment_kinetic);
-    chunk->set_mirror_boundary(hybrid::HybridChunk::halo_edge_electric());
+    chunk->set_mirror_boundary(hybrid::StageWorkspace::halo_edge_electric());
     chunk->set_mirror_boundary(hybrid::HybridChunk::halo_moment_accum());
     REQUIRE(arrays_equal(data.mc2.edge_electric, edge));
     REQUIRE(arrays_equal(data.moment_kinetic, moment));
@@ -435,27 +445,35 @@ TEST_CASE("HybridChunk owns a workspace attached after setup")
 
   // setup allocates the accepted state only
   REQUIRE_FALSE(chunk.has_workspace());
-  REQUIRE_THROWS_AS(chunk.get_internal_data(), std::logic_error);
+  REQUIRE_THROWS_AS(chunk.workspace<hybrid::StageWorkspace>(), std::logic_error);
   REQUIRE(chunk.state().fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
 
   // a new workspace is sized for the chunk and zero-filled
-  auto workspace = chunk.make_workspace();
+  auto workspace = hybrid::make_stage_workspace(chunk);
   REQUIRE(workspace->work_fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
   REQUIRE(workspace->work_field_cell.shape() == std::array<size_t, 4>{6, 7, 8, 6});
   REQUIRE(workspace->filter_scratch.shape() == std::array<size_t, 3>{6, 7, 8});
   REQUIRE(array_is_zero(workspace->work_fluid));
-  REQUIRE(array_is_zero(workspace->work_conserved));
   REQUIRE(array_is_zero(workspace->mc2.edge_electric));
+
+  // the RK3 workspace adds the conserved variables of a stage and is also a stage workspace
+  auto rk3 = hybrid::make_rk3_workspace(chunk);
+  REQUIRE(rk3->work_conserved.shape() == std::array<size_t, 4>{6, 7, 8, 5});
+  REQUIRE(array_is_zero(rk3->work_conserved));
+  chunk.set_workspace(std::move(rk3));
+  REQUIRE_NOTHROW(chunk.workspace<hybrid::StageWorkspace>());
+  REQUIRE_NOTHROW(chunk.workspace<hybrid::Rk3Workspace>());
 
   chunk.set_workspace(std::move(workspace));
   REQUIRE(chunk.has_workspace());
-  auto data = chunk.get_internal_data();
+  auto data = hybrid_test::chunk_data(chunk);
   REQUIRE(&data.fluid == &chunk.state().fluid);
+  REQUIRE_THROWS_AS(chunk.workspace<hybrid::Rk3Workspace>(), std::logic_error);
 
   // a workspace of another type is rejected when the chunk needs its arrays
   struct OtherWorkspace : hybrid::Workspace {
   };
   chunk.set_workspace(std::make_unique<OtherWorkspace>());
   REQUIRE(chunk.has_workspace());
-  REQUIRE_THROWS_AS(chunk.get_internal_data(), std::logic_error);
+  REQUIRE_THROWS_AS(chunk.workspace<hybrid::StageWorkspace>(), std::logic_error);
 }

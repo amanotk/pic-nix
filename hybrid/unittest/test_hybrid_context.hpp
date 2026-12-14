@@ -3,6 +3,7 @@
 #define HYBRID_UNITTEST_TEST_HYBRID_CONTEXT_HPP
 
 #include "hybrid_chunk.hpp"
+#include "test_hybrid_data.hpp"
 #include "test_parallel.hpp"
 
 #include "nix/chunkmap.hpp"
@@ -79,14 +80,14 @@ inline HybridExchangeContext build_hybrid_exchange_context(const HybridTestGrid&
   chunk->set_global_context(offset.data(), grid.gdims.data());
   auto config = make_hybrid_test_config();
   chunk->setup(config);
-  chunk->set_workspace(chunk->make_workspace());
+  chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
 
   if (serialize_first) {
     std::vector<unsigned char> buffer(static_cast<size_t>(chunk->get_size_byte()));
     REQUIRE(chunk->pack(buffer.data(), 0) == static_cast<int>(buffer.size()));
     chunk = std::make_shared<hybrid::HybridChunk>(local_dims, grid.has_dim, id);
     REQUIRE(chunk->unpack(buffer.data(), 0) == static_cast<int>(buffer.size()));
-    chunk->set_workspace(chunk->make_workspace());
+    chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
     nix::ChunkVector<std::shared_ptr<hybrid::HybridChunk>> restored_chunks;
     restored_chunks.push_back(chunk);
     restored_chunks.set_neighbors(chunkmap);

@@ -3,6 +3,7 @@
 #include "engine/moment.hpp"
 #include "engine/particle.hpp"
 #include "hybrid_chunk.hpp"
+#include "test_hybrid_data.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -28,7 +29,7 @@ hybrid::HybridChunk make_particle_chunk(int num_species = 1)
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
-  chunk.set_workspace(chunk.make_workspace());
+  chunk.set_workspace(hybrid::make_stage_workspace(chunk));
   return chunk;
 }
 
@@ -46,7 +47,7 @@ hybrid::HybridChunk make_particle_chunk_1d()
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
-  chunk.set_workspace(chunk.make_workspace());
+  chunk.set_workspace(hybrid::make_stage_workspace(chunk));
   return chunk;
 }
 
@@ -72,7 +73,7 @@ int64_t particle_id(const float64& slot)
 TEST_CASE("second-order particle shape has compact normalized support")
 {
   auto  chunk    = make_particle_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
 
   // the stencil is the nearest cell center and its two neighbors
@@ -107,7 +108,7 @@ TEST_CASE("second-order particle shape has compact normalized support")
 TEST_CASE("collocated interpolation reproduces uniform and linear fields")
 {
   auto          chunk       = make_particle_chunk();
-  auto          data        = chunk.get_internal_data();
+  auto          data        = hybrid_test::chunk_data(chunk);
   auto&         particle    = *data.particles[0];
   const float64 position[3] = {1.2, 1.7, 2.1};
   const auto    shape       = hybrid::engine::particle_shape(particle, position);
@@ -137,7 +138,7 @@ TEST_CASE("collocated interpolation reproduces uniform and linear fields")
 TEST_CASE("particle push samples a nonuniform field after the first half drift")
 {
   auto  chunk    = make_particle_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.q     = 2.0;
   particle.m     = 4.0;
@@ -164,7 +165,7 @@ TEST_CASE("particle push samples a nonuniform field after the first half drift")
 TEST_CASE("Buneman-Boris push preserves rollback state and raw ID bits")
 {
   auto  chunk      = make_particle_chunk();
-  auto  data       = chunk.get_internal_data();
+  auto  data       = hybrid_test::chunk_data(chunk);
   auto& particle   = *data.particles[0];
   particle.q       = 2.0;
   particle.m       = 1.0;
@@ -191,7 +192,7 @@ TEST_CASE("Buneman-Boris push preserves rollback state and raw ID bits")
 TEST_CASE("first-corrector deposition preserves a bitwise accepted particle snapshot")
 {
   auto  chunk    = make_particle_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.q     = 0;
   particle.m     = 1;
@@ -223,7 +224,7 @@ TEST_CASE("first-corrector deposition preserves a bitwise accepted particle snap
 TEST_CASE("Buneman-Boris magnetic rotation matches the legacy formula")
 {
   auto  chunk    = make_particle_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.q     = 1.0;
   particle.m     = 1.0;
@@ -246,7 +247,7 @@ TEST_CASE("Buneman-Boris magnetic rotation matches the legacy formula")
 TEST_CASE("particle Courant number uses the maximum component displacement")
 {
   auto  chunk    = make_particle_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.delx  = 0.5;
   particle.dely  = 2.0;
@@ -265,7 +266,7 @@ TEST_CASE("particle Courant number uses the maximum component displacement")
 TEST_CASE("particle push enforces the cell CFL precondition")
 {
   auto  chunk    = make_particle_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.q     = 0;
   particle.m     = 1;
@@ -279,7 +280,7 @@ TEST_CASE("particle push enforces the cell CFL precondition")
 TEST_CASE("post-push CFL failure restores every particle atomically")
 {
   auto  chunk    = make_particle_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.q     = 1;
   particle.m     = 1;
@@ -311,7 +312,7 @@ TEST_CASE("post-push CFL failure restores every particle atomically")
 TEST_CASE("CFL failure also restores the particles not pushed yet")
 {
   auto chunk = make_particle_chunk(2);
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
   REQUIRE(data.particles.size() == 2);
 
   // the first particle of the first species fails the pre-push check
@@ -353,7 +354,7 @@ TEST_CASE("CFL failure also restores the particles not pushed yet")
 TEST_CASE("inactive axes use the center field plane but retain transverse drift and CFL")
 {
   auto  chunk    = make_particle_chunk_1d();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.q     = 0;
   particle.m     = 1;

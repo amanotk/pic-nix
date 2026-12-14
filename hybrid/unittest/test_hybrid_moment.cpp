@@ -2,6 +2,7 @@
 #include "engine/filter.hpp"
 #include "engine/moment.hpp"
 #include "hybrid_chunk.hpp"
+#include "test_hybrid_data.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -26,7 +27,7 @@ hybrid::HybridChunk make_moment_chunk(int species = 1, bool one_dimensional = fa
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
-  chunk.set_workspace(chunk.make_workspace());
+  chunk.set_workspace(hybrid::make_stage_workspace(chunk));
   return chunk;
 }
 
@@ -35,7 +36,7 @@ hybrid::HybridChunk make_moment_chunk(int species = 1, bool one_dimensional = fa
 TEST_CASE("single particle deposits the ten legacy raw moments")
 {
   auto  chunk       = make_moment_chunk();
-  auto  data        = chunk.get_internal_data();
+  auto  data        = hybrid_test::chunk_data(chunk);
   auto& particle    = *data.particles[0];
   particle.m        = 2.0;
   particle.q        = 1.0;
@@ -74,7 +75,7 @@ TEST_CASE("single particle deposits the ten legacy raw moments")
 TEST_CASE("deposition includes an outbound particle before migration")
 {
   auto  chunk       = make_moment_chunk();
-  auto  data        = chunk.get_internal_data();
+  auto  data        = hybrid_test::chunk_data(chunk);
   auto& particle    = *data.particles[0];
   particle.m        = 1;
   particle.q        = 1;
@@ -97,7 +98,7 @@ TEST_CASE("deposition includes an outbound particle before migration")
 TEST_CASE("deposition preserves unsorted particle buffers and ID association")
 {
   auto  chunk    = make_moment_chunk();
-  auto  data     = chunk.get_internal_data();
+  auto  data     = hybrid_test::chunk_data(chunk);
   auto& particle = *data.particles[0];
   particle.m     = 1;
   particle.q     = 1;
@@ -130,7 +131,7 @@ TEST_CASE("deposition preserves unsorted particle buffers and ID association")
 TEST_CASE("kinetic current uses each species charge-to-mass ratio")
 {
   auto chunk           = make_moment_chunk(2);
-  auto data            = chunk.get_internal_data();
+  auto data            = hybrid_test::chunk_data(chunk);
   data.particles[0]->q = 2;
   data.particles[0]->m = 4;
   data.particles[1]->q = -3;
@@ -152,7 +153,7 @@ TEST_CASE("kinetic current uses each species charge-to-mass ratio")
 TEST_CASE("binomial moment filter has the legacy one- and two-pass impulse response")
 {
   auto chunk = make_moment_chunk();
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
   data.moment_kinetic.fill(0);
   const int iz                          = data.Lbz + 2;
   const int iy                          = data.Lby + 2;
@@ -174,7 +175,7 @@ TEST_CASE("binomial moment filter has the legacy one- and two-pass impulse respo
 TEST_CASE("binomial filter collapses inactive dimensions")
 {
   auto chunk = make_moment_chunk(1, true);
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
   data.moment_kinetic.fill(0);
   const int ix                                      = data.Lbx + 2;
   data.moment_kinetic(data.Lbz, data.Lby, ix, 0, 0) = 1;
@@ -189,7 +190,7 @@ TEST_CASE("binomial filter collapses inactive dimensions")
 TEST_CASE("electric filter has the legacy two-pass response and preserves magnetic field")
 {
   auto chunk = make_moment_chunk();
-  auto data  = chunk.get_internal_data();
+  auto data  = hybrid_test::chunk_data(chunk);
   data.work_field_cell.fill(0);
   const int iz                                                          = data.Lbz + 2;
   const int iy                                                          = data.Lby + 2;

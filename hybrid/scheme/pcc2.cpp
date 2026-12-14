@@ -5,6 +5,7 @@
 #include "kinetic.hpp"
 #include "ohm.hpp"
 #include "phase_speed.hpp"
+#include "workspace.hpp"
 
 namespace hybrid
 {
@@ -15,7 +16,7 @@ const char* HybridPcc2Scheme::name() const
 
 std::unique_ptr<Workspace> HybridPcc2Scheme::create_workspace(const HybridChunk& chunk) const
 {
-  return chunk.make_workspace();
+  return make_stage_workspace(chunk);
 }
 
 void HybridPcc2Scheme::initialize(StepContext& context, bool restart)

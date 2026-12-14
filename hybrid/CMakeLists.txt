@@ -30,6 +30,7 @@ add_library(hybrid STATIC
   scheme/phase_speed.cpp
   scheme/rk3.cpp
   scheme/scheme.cpp
+  scheme/workspace.cpp
 )
 
 target_include_directories(hybrid
