@@ -67,7 +67,13 @@ Departures from the notes above:
 - The solver methods were not kept as chunk member functions (the note on `hybrid_chunk.cpp`): they moved into the components, so the chunk holds no scheme-specific code and a new scheme brings its own workspace.  
 - The QNTF and kinetic paths were not split into separate applications (the deferred item below): one application selects the scheme of its model, which also leaves room for the generalized hybrid model.  
 
-The engine notes (`engine/*.hpp`), the `using namespace nix` and background-field items are not addressed yet.
+Status of the general and engine notes:  
+
+- `using namespace nix`: the module imports `nix::typedefs`, as `pic/` does (`float64` and the like need no prefix); other `nix` names such as `nix::Array4D` keep the prefix, also as in `pic/`.  
+- Background magnetic field: removed.  
+- `FieldState` and `VectorState`, `engine/pcc2.hpp`: removed; `engine/fluid.hpp` is now `engine/fluid_primitives.hpp`.  
+- `engine/phasespeed.hpp`: `PhaseSpeedParameters` removed; the phase speed takes the fluid parameters and the grid spacing (one `GridSpacing`, which also replaces `FluxSpacing`). The application no longer builds the step parameters (`make_push_parameters()` in `scheme/scheme.cpp`).  
+- Not addressed yet: `engine/field.hpp` and `engine/mc2.hpp` as handler classes, `engine/moment.hpp` harmonized with `pic/`, and the particle push and shape functions of `nix` (`engine/particle.hpp`, `engine/interpolation.hpp`).  
 
 # Deferred Design Items
 The items below were discussed during the port and deferred (December 2026). They are recorded here so that the design is not lost; none of them is scheduled yet.

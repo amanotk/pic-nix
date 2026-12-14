@@ -12,7 +12,8 @@ namespace
 {
 /// maximum phase speeds at cell centers from the accepted state
 void compute_phase_speed_cell(HybridChunk& chunk, StageWorkspace& w,
-                              const engine::PhaseSpeedParameters& parameters)
+                              const engine::FluidParameters& parameters,
+                              const engine::GridSpacing&     spacing)
 {
   auto       data           = chunk.state();
   const auto charge_to_mass = kinetic_charge_to_mass(data.particles);
@@ -31,11 +32,11 @@ void compute_phase_speed_cell(HybridChunk& chunk, StageWorkspace& w,
         const float64* field = &data.field_cell(iz, iy, ix, 0);
         float64*       phase = &w.phase_cell(iz, iy, ix, 0, 0);
         if (data.num_species == 0) {
-          engine::default_phase_speed(fluid, field, parameters, phase);
+          engine::default_phase_speed(fluid, field, parameters, spacing, phase);
         } else {
           engine::default_phase_speed(fluid, field, data.num_species,
                                       &data.moment_kinetic(iz, iy, ix, 0, 0), charge_to_mass.data(),
-                                      parameters, phase);
+                                      parameters, spacing, phase);
         }
       }
     }
@@ -69,7 +70,7 @@ void compute_phase_speed(SchemeServices& services, const PushParameters& param)
 {
   StageProfile::Scope scope(services.profile(), "phase_speed");
   for (auto& chunk : services.chunks()) {
-    compute_phase_speed_cell(chunk, chunk.workspace<StageWorkspace>(), param.phase);
+    compute_phase_speed_cell(chunk, chunk.workspace<StageWorkspace>(), param.fluid, param.spacing);
   }
   services.exchange_halo({StageWorkspace::halo_phase_cell()});
   for (auto& chunk : services.chunks()) {

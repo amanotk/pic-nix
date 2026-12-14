@@ -8,12 +8,6 @@
 #include "scheme/scheme.hpp"
 #include "scheme/services.hpp"
 
-#include "engine/fluid_primitives.hpp"
-#include "engine/mc2.hpp"
-#include "engine/ohm_solver.hpp"
-#include "engine/phasespeed.hpp"
-#include "engine/rk3.hpp"
-#include "engine/ssor2.hpp"
 #include "nix/application.hpp"
 #include "nix/chunk.hpp"
 #include "nix/diag.hpp"

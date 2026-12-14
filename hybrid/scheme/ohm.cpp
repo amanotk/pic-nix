@@ -43,12 +43,12 @@ void solve_ohm(SchemeServices& services, const PushParameters& param, int step, 
 
   // moments and source term
   for (auto& chunk : services.chunks()) {
-    compute_ohm_moment(chunk, chunk.workspace<StageWorkspace>(), param.phase.ion_charge_to_mass,
-                       param.phase.electron_charge_to_mass);
+    compute_ohm_moment(chunk, chunk.workspace<StageWorkspace>(), param.fluid.ion_charge_to_mass,
+                       param.fluid.electron_charge_to_mass);
   }
   services.exchange_halo({StageWorkspace::halo_ohm_moment()});
   for (auto& chunk : services.chunks()) {
-    compute_ohm_source(chunk, chunk.workspace<StageWorkspace>(), param.grid_spacing);
+    compute_ohm_source(chunk, chunk.workspace<StageWorkspace>(), param.spacing);
   }
 
   // global SSOR2 solve for the electric field

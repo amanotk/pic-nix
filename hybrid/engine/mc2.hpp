@@ -15,12 +15,6 @@
 
 namespace hybrid::engine
 {
-struct GridSpacing {
-  float64 x;
-  float64 y;
-  float64 z;
-};
-
 inline float64 magnetic_cell_to_face(int component, float64 cell, float64 forward_cell)
 {
   if (component < field_component::magnetic_x || component > field_component::magnetic_z) {

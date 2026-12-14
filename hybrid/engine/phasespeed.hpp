@@ -17,24 +17,16 @@ namespace hybrid::engine
 /// negative directions (phase[3 d], phase[3 d + 1]) and the fast-mode speed in the rest frame
 /// (phase[3 d + 2]). The fluid and field arrays are those of engine/fluid_primitives.hpp.
 ///
-struct PhaseSpeedParameters {
-  float64 light_speed;
-  float64 adiabatic_index;
-  float64 ion_charge_to_mass;
-  float64 electron_charge_to_mass;
-  float64 spacing_x;
-  float64 spacing_y;
-  float64 spacing_z;
-  int     max_iterations = 20;
-  float64 tolerance      = 1.0e-4;
-};
+
+/// Halley iteration of the phase-speed cubic: maximum number of iterations and relative tolerance
+constexpr int     phase_speed_max_iterations = 20;
+constexpr float64 phase_speed_tolerance      = 1.0e-4;
 
 inline std::array<float64, num_phase_directions>
-nyquist_wavenumber_squared(const PhaseSpeedParameters& parameters)
+nyquist_wavenumber_squared(const GridSpacing& spacing)
 {
-  std::array<float64, num_phase_directions> result = {nix::math::pi / parameters.spacing_x,
-                                                      nix::math::pi / parameters.spacing_y,
-                                                      nix::math::pi / parameters.spacing_z};
+  std::array<float64, num_phase_directions> result = {
+      nix::math::pi / spacing.x, nix::math::pi / spacing.y, nix::math::pi / spacing.z};
   for (auto& value : result) {
     value *= value;
   }
@@ -58,8 +50,7 @@ inline float64 phase_cubic_second_derivative_legacy(const float64               
 }
 
 inline float64 solve_phase_cubic(const float64 k2, const float64 ct2, const float64 beta,
-                                 const float64 electron_ion_ratio, const float64 x0,
-                                 const PhaseSpeedParameters& parameters)
+                                 const float64 electron_ion_ratio, const float64 x0)
 {
   const float64                p = 1 + electron_ion_ratio * k2;
   const std::array<float64, 4> c = {
@@ -71,25 +62,25 @@ inline float64 solve_phase_cubic(const float64 k2, const float64 ct2, const floa
 
   const float64 maximum = (-c[1] + std::sqrt(c[1] * c[1] - 3 * c[0] * c[2])) / (3 * c[0]);
   float64       x       = std::max(maximum * 1.001, x0);
-  for (int iteration = 1; iteration <= parameters.max_iterations; ++iteration) {
+  for (int iteration = 1; iteration <= phase_speed_max_iterations; ++iteration) {
     const float64 ff = phase_cubic(x, c);
     const float64 gg = phase_cubic_first_derivative(x, c);
     const float64 hh = phase_cubic_second_derivative_legacy(x, c);
     const float64 dx = -2 * ff * gg / (2 * gg * gg - ff * hh);
     x += dx;
-    if (std::abs(dx / x) < parameters.tolerance) {
+    if (std::abs(dx / x) < phase_speed_tolerance) {
       break;
     }
   }
   return x;
 }
 
-inline void rest_frame_phase_speed(const float64               fluid[num_fluid_components],
-                                   const float64               field[num_field_components],
-                                   const PhaseSpeedParameters& parameters,
+inline void rest_frame_phase_speed(const float64          fluid[num_fluid_components],
+                                   const float64          field[num_field_components],
+                                   const FluidParameters& parameters, const GridSpacing& spacing,
                                    float64 phase[num_phase_directions * num_phase_branches])
 {
-  const auto    kn  = nyquist_wavenumber_squared(parameters);
+  const auto    kn  = nyquist_wavenumber_squared(spacing);
   const float64 cc  = parameters.light_speed * parameters.light_speed;
   const float64 wpi = fluid[fluid_component::ion_density] * parameters.ion_charge_to_mass *
                       parameters.ion_charge_to_mass;
@@ -113,19 +104,19 @@ inline void rest_frame_phase_speed(const float64               fluid[num_fluid_c
     const float64 ct2  = magnetic[direction] * magnetic[direction] / b2;
     const float64 k2   = kn[direction] * rki;
     const float64 root = solve_phase_cubic(
-        k2, ct2, beta, mei, phase[3 * direction + 2] * phase[3 * direction + 2] / va2, parameters);
+        k2, ct2, beta, mei, phase[3 * direction + 2] * phase[3 * direction + 2] / va2);
     phase[3 * direction + 2] = std::sqrt(root * va2);
   }
 }
 
 /// phase speeds of the fluid plasma
-inline void default_phase_speed(const float64               fluid[num_fluid_components],
-                                const float64               field[num_field_components],
-                                const PhaseSpeedParameters& parameters,
+inline void default_phase_speed(const float64          fluid[num_fluid_components],
+                                const float64          field[num_field_components],
+                                const FluidParameters& parameters, const GridSpacing& spacing,
                                 float64 phase[num_phase_directions * num_phase_branches])
 {
-  rest_frame_phase_speed(fluid, field, parameters, phase);
-  const auto    kn  = nyquist_wavenumber_squared(parameters);
+  rest_frame_phase_speed(fluid, field, parameters, spacing, phase);
+  const auto    kn  = nyquist_wavenumber_squared(spacing);
   const float64 cc  = parameters.light_speed * parameters.light_speed;
   const float64 wpe = fluid[fluid_component::electron_density] *
                       parameters.electron_charge_to_mass * parameters.electron_charge_to_mass;
@@ -155,10 +146,10 @@ inline void default_phase_speed(const float64               fluid[num_fluid_comp
 inline void default_phase_speed(const float64 fluid[num_fluid_components],
                                 const float64 field[num_field_components], int num_species,
                                 const float64* moment, const float64* charge_to_mass,
-                                const PhaseSpeedParameters& parameters,
+                                const FluidParameters& parameters, const GridSpacing& spacing,
                                 float64 phase[num_phase_directions * num_phase_branches])
 {
-  const auto    kn  = nyquist_wavenumber_squared(parameters);
+  const auto    kn  = nyquist_wavenumber_squared(spacing);
   const float64 cc  = parameters.light_speed * parameters.light_speed;
   float64       wpi = fluid[fluid_component::ion_density] * parameters.ion_charge_to_mass *
                 parameters.ion_charge_to_mass;
@@ -206,9 +197,8 @@ inline void default_phase_speed(const float64 fluid[num_fluid_components],
   std::fill_n(phase, num_phase_directions * num_phase_branches, 0.0);
   for (int direction = 0; direction < num_phase_directions; ++direction) {
     const int     index = 3 * direction;
-    const float64 root =
-        solve_phase_cubic(kn[direction] * rki, magnetic[direction] * magnetic[direction] / b2, beta,
-                          mei, 0, parameters);
+    const float64 root  = solve_phase_cubic(
+        kn[direction] * rki, magnetic[direction] * magnetic[direction] / b2, beta, mei, 0);
     phase[index + 2]    = std::sqrt(root * va2);
     const float64 speed = phase[index + 2];
     phase[index] =
