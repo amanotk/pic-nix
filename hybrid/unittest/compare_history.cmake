@@ -6,6 +6,9 @@
 # significant digits), and at least MIN_STEPS (default 1) steps must be common to both. Comment
 # lines (starting with #), such as the header and the restart marker, are ignored.
 
+# a script run with -P starts with the policies of CMake 2.x; IN_LIST needs CMP0057 (CMake 3.3)
+cmake_minimum_required(VERSION 3.23)
+
 if(NOT DEFINED A OR NOT DEFINED B)
   message(FATAL_ERROR "usage: cmake -DA=<history_a> -DB=<history_b> [-DMIN_STEPS=<n>] -P compare_history.cmake")
 endif()
