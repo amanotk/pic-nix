@@ -33,7 +33,7 @@ class Scheme
 public:
   virtual ~Scheme() = default;
 
-  /// name of the scheme (the `integrator` key: "pcc2", "rk3")
+  /// name of the scheme (the `scheme` key: "pcc2", "rk3")
   virtual const char* name() const = 0;
 
   /// zero-filled scratch storage of this scheme for a chunk
@@ -47,7 +47,8 @@ public:
   virtual void step(StepContext& context) = 0;
 };
 
-/// the scheme of a model: RK3 for qntf, PCC2 for hybrid
+/// the scheme of a model (Model::scheme, or the default of the model: RK3 for qntf, PCC2 for
+/// hybrid)
 std::unique_ptr<Scheme> make_scheme(const Model& model);
 } // namespace hybrid
 

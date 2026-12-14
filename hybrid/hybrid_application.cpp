@@ -240,7 +240,7 @@ void HybridApplication::read_push_configuration()
 {
   auto parameter = cfgparser->get_parameter();
 
-  // scheme of the model (normalize_parameters checks a given `integrator` against it)
+  // scheme of the model (normalize_parameters checks the `scheme` key against it)
   scheme_ = make_scheme(model_);
 
   // Ohm's law solver and CFL limit

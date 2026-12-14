@@ -34,7 +34,7 @@ The `model` key selects the model. When it is omitted, it follows from `Ns`:
 
 **Hybrid** (`model = "hybrid"`, `Ns > 0`). The ions are kinetic particles of
 `Ns` species, and their moments (density, momentum, and stress) enter Ohm's
-law and the fluid equations. The predictor-corrector integrator `pcc2` advances
+law and the fluid equations. The predictor-corrector scheme `pcc2` advances
 the particles and the fields together. The ion fluid of the `fluid` diagnostic
 is inactive: an example sets its initial density to zero, and its
 charge-to-mass ratio is then zero. A nonzero initial ion fluid density (the
@@ -44,7 +44,7 @@ scheme and the charge-to-mass ratios at the start.
 
 **Quasi-neutral two-fluid** (`model = "qntf"`, `Ns = 0`). Both ions and
 electrons are fluids,
-advanced by the third-order TVD Runge-Kutta integrator `rk3`. Ohm's law is
+advanced by the third-order TVD Runge-Kutta scheme `rk3`. Ohm's law is
 solved before the first step, so the initial electric field of an example only
 serves as a starting guess.  
 
@@ -85,7 +85,7 @@ The Hybrid module reads these `[parameter]` keys:
 | --- | --- | --- |
 | `Ns` | `0` | Number of kinetic ion species. |
 | `model` | `"hybrid"` if `Ns > 0`, else `"qntf"` | Model: `"qntf"` requires `Ns = 0`, `"hybrid"` requires `Ns > 0`. |
-| `integrator` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integrator; must be the one of the model. |
+| `scheme` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; must be one of the model (today each model has one). The former name `integrator` is still accepted, but not together with `scheme`. |
 | `cc` | Required | Speed of light; positive. |
 | `gamma` | Required | Adiabatic index; above one. |
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |

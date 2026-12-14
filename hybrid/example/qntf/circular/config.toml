@@ -35,7 +35,7 @@
   Cy = 2
   Cz = 1
   Ns = 0
-  integrator = 'rk3'
+  scheme = 'rk3'
   cc = 1.0e+4
   gamma = 1.666666666666667
   delt = 0.03324820682908495
