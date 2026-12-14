@@ -15,26 +15,10 @@
 
 namespace hybrid::engine
 {
-inline float64 magnetic_cell_to_face(int component, float64 cell, float64 forward_cell)
+/// magnetic field at a cell center from the faces on either side of it
+inline float64 magnetic_face_to_cell(float64 face, float64 backward_face)
 {
-  if (component < field_component::magnetic_x || component > field_component::magnetic_z) {
-    throw std::out_of_range("Hybrid magnetic interpolation component must be Bx, By, or Bz");
-  }
-  return 0.5 * (cell + forward_cell);
-}
-
-inline float64 magnetic_face_to_cell(int component, float64 face, float64 backward_face)
-{
-  if (component < field_component::magnetic_x || component > field_component::magnetic_z) {
-    throw std::out_of_range("Hybrid magnetic interpolation component must be Bx, By, or Bz");
-  }
   return 0.5 * (face + backward_face);
-}
-
-inline float64 edge_electric_average(float64 value00, float64 value01, float64 value10,
-                                     float64 value11)
-{
-  return 0.25 * (value00 + value01 + value10 + value11);
 }
 
 /// c * rot(B) (the current density) at a cell from the cell fields of its six neighbors
@@ -86,6 +70,7 @@ inline void constrained_transport_magnetic(const float64 baseline[num_field_comp
                 cdty * (edge_electric[field_component::electric_x] -
                         y_minus_electric[field_component::electric_x]);
 }
+
 struct Mc2Reconstruction {
   float64 left;
   float64 right;
@@ -155,31 +140,20 @@ inline void hll_fluid_flux(int direction, const float64 left_fluid[num_fluid_com
   }
 }
 
-inline float64 hll_edge_electric_positive(float64 left_electric, float64 right_electric,
-                                          float64 left_magnetic, float64 right_magnetic,
-                                          float64 phase_max, float64 phase_min, float64 light_speed)
+///
+/// HLL electric field at a cell edge from the reconstructed left and right states of a face.
+/// orientation is +1 or -1, the sign of the magnetic term for the edge component (the electric
+/// field is -v x B / c, so the two transverse components carry opposite signs).
+///
+inline float64 hll_edge_electric(float64 left_electric, float64 right_electric,
+                                 float64 left_magnetic, float64 right_magnetic, float64 phase_max,
+                                 float64 phase_min, float64 reciprocal_light_speed,
+                                 float64 orientation)
 {
-  if (!std::isfinite(light_speed) || light_speed == 0) {
-    throw std::invalid_argument("Hybrid edge-electric HLL requires finite nonzero light speed");
-  }
-  const float64 reciprocal_speed       = reciprocal_hll_speed(phase_max, phase_min);
-  const float64 reciprocal_light_speed = 1.0 / light_speed;
+  const float64 reciprocal_speed = reciprocal_hll_speed(phase_max, phase_min);
   return (0.5 * (phase_max * left_electric + phase_min * right_electric) +
-          reciprocal_light_speed * phase_max * phase_min * (right_magnetic - left_magnetic)) *
-         reciprocal_speed;
-}
-
-inline float64 hll_edge_electric_negative(float64 left_electric, float64 right_electric,
-                                          float64 left_magnetic, float64 right_magnetic,
-                                          float64 phase_max, float64 phase_min, float64 light_speed)
-{
-  if (!std::isfinite(light_speed) || light_speed == 0) {
-    throw std::invalid_argument("Hybrid edge-electric HLL requires finite nonzero light speed");
-  }
-  const float64 reciprocal_speed       = reciprocal_hll_speed(phase_max, phase_min);
-  const float64 reciprocal_light_speed = 1.0 / light_speed;
-  return (0.5 * (phase_max * left_electric + phase_min * right_electric) -
-          reciprocal_light_speed * phase_max * phase_min * (right_magnetic - left_magnetic)) *
+          orientation *
+              (reciprocal_light_speed * phase_max * phase_min * (right_magnetic - left_magnetic))) *
          reciprocal_speed;
 }
 
@@ -370,29 +344,25 @@ public:
   /// HLL electric field at the cell edges (edge_electric) from the face fields and phase speeds
   void compute_edge_electric(float64 light_speed)
   {
+    if (!std::isfinite(light_speed) || light_speed == 0) {
+      throw std::invalid_argument("Hybrid edge-electric HLL requires finite nonzero light speed");
+    }
+    const float64 reciprocal_light_speed = 1.0 / light_speed;
+
     edge_electric.fill(0);
     const auto phase_average = [&](int direction, int branch, int iz0, int iy0, int ix0, int iz1,
                                    int iy1, int ix1) {
       return 0.5 * (phase_face(iz0, iy0, ix0, direction, branch) +
                     phase_face(iz1, iy1, ix1, direction, branch));
     };
-    const auto positive = [&](const nix::Array4D<float64>& array, int direction, int iz, int iy,
-                              int ix, int electric_component, int magnetic_component,
-                              float64 phase_max, float64 phase_min) {
+    const auto edge = [&](const nix::Array4D<float64>& array, int direction, int iz, int iy, int ix,
+                          int electric_component, int magnetic_component, float64 phase_max,
+                          float64 phase_min, float64 orientation) {
       const int  step     = stride[2 - direction];
       const auto electric = mc2_face_pair(array, direction, iz, iy, ix, electric_component, step);
       const auto magnetic = mc2_face_pair(array, direction, iz, iy, ix, magnetic_component, step);
-      return hll_edge_electric_positive(electric[0], electric[1], magnetic[0], magnetic[1],
-                                        phase_max, phase_min, light_speed);
-    };
-    const auto negative = [&](const nix::Array4D<float64>& array, int direction, int iz, int iy,
-                              int ix, int electric_component, int magnetic_component,
-                              float64 phase_max, float64 phase_min) {
-      const int  step     = stride[2 - direction];
-      const auto electric = mc2_face_pair(array, direction, iz, iy, ix, electric_component, step);
-      const auto magnetic = mc2_face_pair(array, direction, iz, iy, ix, magnetic_component, step);
-      return hll_edge_electric_negative(electric[0], electric[1], magnetic[0], magnetic[1],
-                                        phase_max, phase_min, light_speed);
+      return hll_edge_electric(electric[0], electric[1], magnetic[0], magnetic[1], phase_max,
+                               phase_min, reciprocal_light_speed, orientation);
     };
 
     const int sz = stride[0];
@@ -404,35 +374,35 @@ public:
           auto vmax = phase_average(0, 0, iz, iy, ix, iz, iy + sy, ix);
           auto vmin = phase_average(0, 1, iz, iy, ix, iz, iy + sy, ix);
           edge_electric(iz, iy, ix, field_component::electric_z) +=
-              positive(face_field_y, 0, iz, iy, ix, field_component::electric_z,
-                       field_component::magnetic_y, vmax, vmin);
+              edge(face_field_y, 0, iz, iy, ix, field_component::electric_z,
+                   field_component::magnetic_y, vmax, vmin, +1.0);
           vmax = phase_average(0, 0, iz, iy, ix, iz + sz, iy, ix);
           vmin = phase_average(0, 1, iz, iy, ix, iz + sz, iy, ix);
           edge_electric(iz, iy, ix, field_component::electric_y) +=
-              negative(face_field_z, 0, iz, iy, ix, field_component::electric_y,
-                       field_component::magnetic_z, vmax, vmin);
+              edge(face_field_z, 0, iz, iy, ix, field_component::electric_y,
+                   field_component::magnetic_z, vmax, vmin, -1.0);
 
           vmax = phase_average(1, 0, iz, iy, ix, iz + sz, iy, ix);
           vmin = phase_average(1, 1, iz, iy, ix, iz + sz, iy, ix);
           edge_electric(iz, iy, ix, field_component::electric_x) +=
-              positive(face_field_z, 1, iz, iy, ix, field_component::electric_x,
-                       field_component::magnetic_z, vmax, vmin);
+              edge(face_field_z, 1, iz, iy, ix, field_component::electric_x,
+                   field_component::magnetic_z, vmax, vmin, +1.0);
           vmax = phase_average(1, 0, iz, iy, ix, iz, iy, ix + sx);
           vmin = phase_average(1, 1, iz, iy, ix, iz, iy, ix + sx);
           edge_electric(iz, iy, ix, field_component::electric_z) +=
-              negative(face_field_x, 1, iz, iy, ix, field_component::electric_z,
-                       field_component::magnetic_x, vmax, vmin);
+              edge(face_field_x, 1, iz, iy, ix, field_component::electric_z,
+                   field_component::magnetic_x, vmax, vmin, -1.0);
 
           vmax = phase_average(2, 0, iz, iy, ix, iz, iy, ix + sx);
           vmin = phase_average(2, 1, iz, iy, ix, iz, iy, ix + sx);
           edge_electric(iz, iy, ix, field_component::electric_y) +=
-              positive(face_field_x, 2, iz, iy, ix, field_component::electric_y,
-                       field_component::magnetic_x, vmax, vmin);
+              edge(face_field_x, 2, iz, iy, ix, field_component::electric_y,
+                   field_component::magnetic_x, vmax, vmin, +1.0);
           vmax = phase_average(2, 0, iz, iy, ix, iz, iy + sy, ix);
           vmin = phase_average(2, 1, iz, iy, ix, iz, iy + sy, ix);
           edge_electric(iz, iy, ix, field_component::electric_x) +=
-              negative(face_field_y, 2, iz, iy, ix, field_component::electric_x,
-                       field_component::magnetic_y, vmax, vmin);
+              edge(face_field_y, 2, iz, iy, ix, field_component::electric_x,
+                   field_component::magnetic_y, vmax, vmin, -1.0);
 
           for (int component = 0; component < num_vector_components; ++component) {
             if (!std::isfinite(edge_electric(iz, iy, ix, component))) {
