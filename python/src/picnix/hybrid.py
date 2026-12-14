@@ -12,6 +12,10 @@ the cell-center coordinates ``xc``, ``yc`` and ``zc``:
   ``(Nz, Ny, Nx, Ns, 10)``: 0 mass density, 1-3 momentum density, 4-9 momentum flux
   (xx, yy, zz, xy, xz, yz).
 
+Any other diagnostic is returned as by ``picnix.Run``: ``"particle"`` gives ``upNN`` of shape
+``(Np, 6)`` for each kinetic species (position and velocity), and ``read_particle_id_at`` the
+particle IDs.
+
 The arrays are views of the data read from the files.
 """
 

@@ -10,6 +10,11 @@
   name = 'fluid'
   interval = 1
 
+[[diagnostic]]
+  name = 'particle'
+  interval = 1
+  fraction = 1.0
+
 [application]
   basedir = 'data'
 

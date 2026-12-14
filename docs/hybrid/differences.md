@@ -12,9 +12,9 @@ empty.
 
 ## Diagnostics
 
-- Only the `history`, `field`, and `fluid` diagnostics exist (see
-  [Diagnostics](models.md#diagnostics)). There is no particle output and no
-  `load`, `resource`, `pickup_tracker`, `tracker`, or `ascent` diagnostic.  
+- Only the `history`, `field`, `fluid`, and `particle` diagnostics exist (see
+  [Diagnostics](models.md#diagnostics)). There is no `load`, `resource`,
+  `pickup_tracker`, `tracker`, or `ascent` diagnostic.  
 - `history.txt` records the magnetic energy and the kinetic energy of each
   kinetic species only, with no electric energy, fluid energy, or divergence
   errors.  

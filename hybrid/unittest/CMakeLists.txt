@@ -94,6 +94,20 @@ function(add_hybrid_compare_test name dir_a dir_b step depends)
   set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
 endfunction()
 
+# compare the particle diagnostics <diags> (prefixes, e.g. "particle;particle_sample") of step
+# <step> in the base directories <dir_a> and <dir_b> after the tests <depends>, bitwise
+function(add_hybrid_particle_compare_test name dir_a dir_b step depends diags)
+  set(diag_args)
+  foreach(diag IN LISTS diags)
+    list(APPEND diag_args --diag ${diag})
+  endforeach()
+  add_test(
+    NAME ${name}
+    COMMAND $<TARGET_FILE:hybrid_compare_output> ${dir_a} ${dir_b} ${step} ${diag_args}
+  )
+  set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
+endfunction()
+
 # compare the history.txt of the base directories <dir_a> and <dir_b> at the steps written in
 # both, at least <min_steps> of them, after the tests <depends> (see compare_history.cmake)
 set(HYBRID_COMPARE_HISTORY ${CMAKE_CURRENT_LIST_DIR}/compare_history.cmake)
@@ -451,12 +465,27 @@ if(TARGET hybrid_beam)
     ${bindir}/test_hybrid_beam_short_run_4chunk_np1/data
     ${bindir}/test_hybrid_beam_short_run_np4/data
     3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4")
+  # with fraction = 1 the particle output holds every particle in chunk order, whatever the
+  # decomposition (the samples of fraction < 1 depend on the ranks)
+  add_hybrid_particle_compare_test(test_hybrid_beam_compare_decomposition_particle
+    ${bindir}/test_hybrid_beam_short_run_np1/data
+    ${bindir}/test_hybrid_beam_short_run_np2/data
+    3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2" particle)
+  add_hybrid_particle_compare_test(test_hybrid_beam_compare_decomposition_4chunk_particle
+    ${bindir}/test_hybrid_beam_short_run_4chunk_np1/data
+    ${bindir}/test_hybrid_beam_short_run_np4/data
+    3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4" particle)
 
   # I/O mode: the posix output of a single node (node000000) must match the mpiio output
   add_hybrid_compare_test(test_hybrid_beam_compare_posix
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
     3 "test_hybrid_beam_short_run_np2;test_hybrid_beam_short_run_posix_np2")
+  add_hybrid_particle_compare_test(test_hybrid_beam_compare_posix_particle
+    ${bindir}/test_hybrid_beam_short_run_np2/data
+    ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
+    3 "test_hybrid_beam_short_run_np2;test_hybrid_beam_short_run_posix_np2"
+    "particle;particle_sample")
   add_hybrid_history_test(test_hybrid_beam_compare_posix_history
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
@@ -466,11 +495,20 @@ if(TARGET hybrid_beam)
   # steps 2 and 3 after it (the output of a step is written before its push)
   foreach(nproc IN ITEMS 1 2 4)
     set(restart test_hybrid_beam_restart_np${nproc})
+    if(nproc EQUAL 4)
+      set(particle_diags particle)
+    else()
+      set(particle_diags "particle;particle_sample")
+    endif()
     foreach(step IN ITEMS 1 2 3)
       add_hybrid_compare_test(${restart}_compare_step${step}
         ${bindir}/${restart}/direct/data
         ${bindir}/${restart}/resume/data
         ${step} "${restart}_direct;${restart}_resume")
+      add_hybrid_particle_compare_test(${restart}_compare_particle_step${step}
+        ${bindir}/${restart}/direct/data
+        ${bindir}/${restart}/resume/data
+        ${step} "${restart}_direct;${restart}_resume" "${particle_diags}")
     endforeach()
     add_hybrid_history_test(${restart}_compare_history
       ${bindir}/${restart}/direct/data
@@ -490,6 +528,14 @@ if(TARGET hybrid_beam)
       ${bindir}/${rebalance}/direct/data
       ${bindir}/${rebalance}/resume/data
       ${step} "${rebalance}_direct;${rebalance}_resume")
+    add_hybrid_particle_compare_test(${rebalance}_compare_fixed_particle_step${step}
+      ${bindir}/${rebalance}/fixed/data
+      ${bindir}/${rebalance}/direct/data
+      ${step} "${rebalance}_fixed;${rebalance}_direct" particle)
+    add_hybrid_particle_compare_test(${rebalance}_compare_resume_particle_step${step}
+      ${bindir}/${rebalance}/direct/data
+      ${bindir}/${rebalance}/resume/data
+      ${step} "${rebalance}_direct;${rebalance}_resume" particle)
   endforeach()
   add_hybrid_history_test(${rebalance}_compare_fixed_history
     ${bindir}/${rebalance}/fixed/data
