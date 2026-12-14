@@ -102,7 +102,7 @@ protected:
   void restore_accepted_halos();
 
   /// exchange the halos of the given targets on all chunks (their modes must differ)
-  void exchange_halo(std::initializer_list<HaloTarget> targets);
+  void exchange_halo(std::initializer_list<HaloRequest> requests);
 
   void migrate_particles();
 
