@@ -29,6 +29,7 @@ hybrid::HybridChunk make_mc2_chunk()
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
+  chunk.set_workspace(chunk.make_workspace());
   return chunk;
 }
 } // namespace

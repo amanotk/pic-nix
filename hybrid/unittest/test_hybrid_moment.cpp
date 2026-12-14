@@ -26,6 +26,7 @@ hybrid::HybridChunk make_moment_chunk(int species = 1, bool one_dimensional = fa
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
+  chunk.set_workspace(chunk.make_workspace());
   return chunk;
 }
 

@@ -28,6 +28,7 @@ hybrid::HybridChunk make_particle_chunk(int num_species = 1)
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
+  chunk.set_workspace(chunk.make_workspace());
   return chunk;
 }
 
@@ -45,6 +46,7 @@ hybrid::HybridChunk make_particle_chunk_1d()
   hybrid::HybridChunk chunk(dims, has_dim);
   chunk.set_global_context(offset, global);
   chunk.setup(config);
+  chunk.set_workspace(chunk.make_workspace());
   return chunk;
 }
 

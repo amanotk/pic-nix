@@ -166,11 +166,13 @@ void run_multichunk_particle_test()
     chunk->set_global_context(offset.data(), global_dims.data());
     auto config = make_hybrid_test_config();
     chunk->setup(config);
+    chunk->set_workspace(chunk->make_workspace());
 
     std::vector<unsigned char> buffer(static_cast<size_t>(chunk->get_size_byte()));
     REQUIRE(chunk->pack(buffer.data(), 0) == static_cast<int>(buffer.size()));
     auto restored = std::make_shared<hybrid::HybridChunk>(local_dims, has_dim, id);
     REQUIRE(restored->unpack(buffer.data(), 0) == static_cast<int>(buffer.size()));
+    restored->set_workspace(restored->make_workspace());
     chunks.push_back(restored);
   }
   chunks.set_neighbors(chunkmap);
@@ -282,6 +284,7 @@ void run_application_migration_test()
   chunk->set_global_context(offset.data(), global_dims.data());
   auto config = make_hybrid_test_config();
   chunk->setup(config);
+  chunk->set_workspace(chunk->make_workspace());
   nix::ChunkVector<std::unique_ptr<nix::Chunk>> base_chunks;
   base_chunks.push_back(std::move(chunk));
   base_chunks.set_neighbors(chunkmap);

@@ -165,6 +165,7 @@ void HybridApplication::setup_chunks()
   model_ = make_model(cfgparser->get_parameter());
   check_chunk_model();
   read_push_configuration();
+  attach_workspaces();
   set_chunk_communicators();
   restore_accepted_halos();
   infer_ion_fluid();
@@ -172,6 +173,16 @@ void HybridApplication::setup_chunks()
   // deposits them again before use, and a restart keeps the loaded moments
   if (argparser->get_load() == "") {
     update_kinetic_moments();
+  }
+}
+
+void HybridApplication::attach_workspaces()
+{
+  for (auto& chunk_ptr : chunkvec) {
+    auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
+    if (!chunk.has_workspace()) {
+      chunk.set_workspace(chunk.make_workspace());
+    }
   }
 }
 
@@ -313,6 +324,8 @@ bool HybridApplication::rebalance()
   if (!base_type::rebalance()) {
     return false;
   }
+  // chunks received from other ranks come without a workspace
+  attach_workspaces();
   set_chunk_communicators();
   restore_accepted_halos();
   return true;

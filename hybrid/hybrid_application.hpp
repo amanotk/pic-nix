@@ -99,6 +99,10 @@ protected:
   /// read the time integration parameters and check them against the chunks
   void read_push_configuration();
 
+  /// attach a zero-filled workspace to every chunk without one: after setup or a restart, and
+  /// to the chunks received in a rebalance
+  void attach_workspaces();
+
   void restore_accepted_halos();
 
   /// exchange the halos of the given targets on all chunks (their modes must differ)

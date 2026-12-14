@@ -147,6 +147,7 @@ void run_dlb_rebind_test()
     chunk->set_global_context(offset.data(), global_dims.data());
     auto config = make_hybrid_test_config();
     chunk->setup(config);
+    chunk->set_workspace(chunk->make_workspace());
     auto data = chunk->get_internal_data();
     fill_copy_interior(data.fluid, data, id);
     fill_copy_interior(data.moment_kinetic, data, id);
@@ -168,6 +169,7 @@ void run_dlb_rebind_test()
     MPI_Recv(buffer.data(), size, MPI_BYTE, 0, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     auto migrated = std::make_shared<hybrid::HybridChunk>(local_dims, has_dim, 1);
     REQUIRE(migrated->unpack(buffer.data(), 0) == size);
+    migrated->set_workspace(migrated->make_workspace()); // as the application after a rebalance
     local_chunks.push_back(migrated);
   }
 
