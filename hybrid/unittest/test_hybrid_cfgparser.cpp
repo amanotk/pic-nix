@@ -1,5 +1,6 @@
 // -*- C++ -*-
 #include "hybrid_cfgparser.hpp"
+#include "scheme/scheme.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -179,4 +180,15 @@ TEST_CASE("HybridCfgParser rejects chunks thinner than the halo")
   REQUIRE_FALSE(validates_grid(8, 1, 8, 1)); // 1 cell per chunk in x
   REQUIRE_FALSE(validates_grid(8, 2, 2, 2)); // 1 cell per chunk in y
   REQUIRE_FALSE(validates_grid(8, 1, 1, 2)); // more chunks than cells in y
+}
+
+TEST_CASE("Hybrid models choose their scheme")
+{
+  hybrid::Model qntf;
+  qntf.kind = hybrid::ModelKind::Qntf;
+  REQUIRE(std::string(hybrid::make_scheme(qntf)->name()) == "rk3");
+
+  hybrid::Model kinetic;
+  kinetic.kind = hybrid::ModelKind::Hybrid;
+  REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "pcc2");
 }

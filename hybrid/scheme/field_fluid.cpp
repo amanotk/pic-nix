@@ -60,4 +60,20 @@ void average_work_state(SchemeServices& services)
   }
   services.exchange_halo({HybridChunk::halo_work_fluid(), HybridChunk::halo_work_field_cell()});
 }
+
+void copy_state_to_work(SchemeServices& services)
+{
+  StageProfile::Scope scope(services.profile(), "copy");
+  for (auto& chunk : services.chunks()) {
+    chunk.copy_state_to_work();
+  }
+}
+
+void commit_work_to_state(SchemeServices& services)
+{
+  StageProfile::Scope scope(services.profile(), "copy");
+  for (auto& chunk : services.chunks()) {
+    chunk.commit_work_to_state();
+  }
+}
 } // namespace hybrid::component

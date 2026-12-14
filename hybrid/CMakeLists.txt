@@ -26,7 +26,10 @@ add_library(hybrid STATIC
   scheme/field_fluid.cpp
   scheme/kinetic.cpp
   scheme/ohm.cpp
+  scheme/pcc2.cpp
   scheme/phase_speed.cpp
+  scheme/rk3.cpp
+  scheme/scheme.cpp
 )
 
 target_include_directories(hybrid
