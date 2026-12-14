@@ -24,10 +24,8 @@ namespace hybrid
 /// parameters of a time step, shared by all chunks
 struct PushParameters {
   float64                       delt;
-  engine::PhaseSpeedParameters  phase;
   engine::FluidParameters       fluid;
-  engine::GridSpacing           grid_spacing;
-  engine::FluxSpacing           flux_spacing;
+  engine::GridSpacing           spacing;
   engine::OhmSolverCoefficients ssor2_coefficients;
   engine::Ssor2Config           ssor2_config;
   float64                       cfl_limit; ///< largest Courant number of the phase speeds

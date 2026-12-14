@@ -438,32 +438,9 @@ void HybridApplication::field_stage_completed(const char*)
 
 PushParameters HybridApplication::make_push_parameters()
 {
-  auto&         first_chunk     = static_cast<HybridChunk&>(*chunkvec.front());
-  auto          first_data      = first_chunk.state();
-  const float64 light_speed     = first_data.light_speed;
-  const float64 adiabatic_index = first_data.adiabatic_index;
-  const float64 delx            = first_chunk.get_delx();
-  const float64 dely            = first_chunk.get_dely();
-  const float64 delz            = first_chunk.get_delz();
-
-  // Charge-to-mass ratios for the unit ion mass density (see Units): qmi = c / lp makes the ion
-  // inertial length c / omega_pi = lp (omega_pi^2 = rho qmi^2), and qme = -mie * qmi. Without a
-  // charged ion fluid (standard hybrid) qmi = 0, as in the legacy code.
-  const float64 qmi = model_.fluid_ion_charge_to_mass();
-  const float64 qme = model_.units.electron_charge_to_mass();
-
-  PushParameters param{
-      cfgparser->get_delt(),
-      {light_speed, adiabatic_index, qmi, qme, delx, dely, delz},
-      {light_speed, adiabatic_index, qme, qmi, electron_entropy_},
-      {delx, dely, delz},
-      {delx, dely, delz},
-      engine::compute_ssor2_coefficients(light_speed, delx, dely, delz, first_chunk.has_xdim(),
-                                         first_chunk.has_ydim(), first_chunk.has_zdim()),
-      ohm_config_,
-      cfl_limit_,
-  };
-  return param;
+  auto& first_chunk = static_cast<HybridChunk&>(*chunkvec.front());
+  return hybrid::make_push_parameters(model_, first_chunk, cfgparser->get_delt(), electron_entropy_,
+                                      ohm_config_, cfl_limit_);
 }
 
 void HybridApplication::push()

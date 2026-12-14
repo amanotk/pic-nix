@@ -90,8 +90,7 @@ void magnetic_face_to_cell(HybridChunk& chunk, StageWorkspace& w)
 
 /// advance the fluid from the accepted state with the MC2 fluxes
 void advance_fluid(HybridChunk& chunk, StageWorkspace& w, float64 delt,
-                   const engine::FluidParameters& parameters, const engine::GridSpacing& spacing,
-                   const engine::FluxSpacing& flux_spacing)
+                   const engine::FluidParameters& parameters, const engine::GridSpacing& spacing)
 {
   auto       data   = chunk.state();
   const auto range  = chunk.cell_range();
@@ -114,7 +113,7 @@ void advance_fluid(HybridChunk& chunk, StageWorkspace& w, float64 delt,
         engine::advance_conserved_fluid(
             uc, &flux(iz, iy, ix - stride[2], 0, 0), &flux(iz, iy, ix, 0, 0),
             &flux(iz, iy - stride[1], ix, 1, 0), &flux(iz, iy, ix, 1, 0),
-            &flux(iz - stride[0], iy, ix, 2, 0), &flux(iz, iy, ix, 2, 0), rh, flux_spacing, vc);
+            &flux(iz - stride[0], iy, ix, 2, 0), &flux(iz, iy, ix, 2, 0), rh, spacing, vc);
         engine::primitive(vc, field, &w.curl_b(iz, iy, ix, 0), current, parameters,
                           &w.work_fluid(iz, iy, ix, 0));
       }
@@ -127,7 +126,7 @@ void advance_fluid(HybridChunk& chunk, StageWorkspace& w, float64 delt,
 void advance_conserved_rk3(HybridChunk& chunk, Rk3Workspace& w, float64 delt,
                            const engine::Rk3Coefficients& coefficients,
                            const engine::FluidParameters& parameters,
-                           const engine::FluxSpacing&     flux_spacing)
+                           const engine::GridSpacing&     spacing)
 {
   auto       data   = chunk.state();
   const auto range  = chunk.cell_range();
@@ -147,8 +146,8 @@ void advance_conserved_rk3(HybridChunk& chunk, Rk3Workspace& w, float64 delt,
         engine::advance_conserved_fluid_rk3(
             u0, u1, &flux(iz, iy, ix - stride[2], 0, 0), &flux(iz, iy, ix, 0, 0),
             &flux(iz, iy - stride[1], ix, 1, 0), &flux(iz, iy, ix, 1, 0),
-            &flux(iz - stride[0], iy, ix, 2, 0), &flux(iz, iy, ix, 2, 0), rh, flux_spacing,
-            coefficients, &w.work_conserved(iz, iy, ix, 0));
+            &flux(iz - stride[0], iy, ix, 2, 0), &flux(iz, iy, ix, 2, 0), rh, spacing, coefficients,
+            &w.work_conserved(iz, iy, ix, 0));
       }
     }
   }
@@ -187,7 +186,7 @@ void advance_field_fluid(SchemeServices& services, const PushParameters& param)
 
   // magnetic field
   for (auto& chunk : services.chunks()) {
-    advance_magnetic(chunk, chunk.workspace<StageWorkspace>(), param.delt, param.grid_spacing);
+    advance_magnetic(chunk, chunk.workspace<StageWorkspace>(), param.delt, param.spacing);
   }
   services.exchange_halo({StageWorkspace::halo_work_field_staggered()});
 
@@ -195,7 +194,7 @@ void advance_field_fluid(SchemeServices& services, const PushParameters& param)
   for (auto& chunk : services.chunks()) {
     auto& w = chunk.workspace<StageWorkspace>();
     magnetic_face_to_cell(chunk, w);
-    advance_fluid(chunk, w, param.delt, param.fluid, param.grid_spacing, param.flux_spacing);
+    advance_fluid(chunk, w, param.delt, param.fluid, param.spacing);
   }
   services.exchange_halo(
       {StageWorkspace::halo_work_fluid(), StageWorkspace::halo_work_field_cell()});
@@ -213,7 +212,7 @@ void advance_field_fluid_rk3(SchemeServices& services, const PushParameters& par
 
   // magnetic field
   for (auto& chunk : services.chunks()) {
-    advance_magnetic_rk3(chunk, chunk.workspace<Rk3Workspace>(), param.delt, param.grid_spacing,
+    advance_magnetic_rk3(chunk, chunk.workspace<Rk3Workspace>(), param.delt, param.spacing,
                          coefficients);
   }
   services.exchange_halo({StageWorkspace::halo_work_field_staggered()});
@@ -222,9 +221,9 @@ void advance_field_fluid_rk3(SchemeServices& services, const PushParameters& par
   // field is interpolated to the cells
   for (auto& chunk : services.chunks()) {
     auto& w = chunk.workspace<Rk3Workspace>();
-    advance_conserved_rk3(chunk, w, param.delt, coefficients, param.fluid, param.flux_spacing);
+    advance_conserved_rk3(chunk, w, param.delt, coefficients, param.fluid, param.spacing);
     magnetic_face_to_cell(chunk, w);
-    recover_primitive(chunk, w, param.fluid, param.grid_spacing);
+    recover_primitive(chunk, w, param.fluid, param.spacing);
   }
   services.exchange_halo(
       {StageWorkspace::halo_work_fluid(), StageWorkspace::halo_work_field_cell()});

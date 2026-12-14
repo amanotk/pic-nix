@@ -31,7 +31,8 @@ struct FluidParameters {
   float64 electron_entropy;
 };
 
-struct FluxSpacing {
+/// grid spacing along x, y and z
+struct GridSpacing {
   float64 x;
   float64 y;
   float64 z;
@@ -127,7 +128,7 @@ inline void advance_conserved_fluid(const float64      baseline[num_conserved_co
                                     const float64      flux_z_minus[num_conserved_components],
                                     const float64      flux_z_plus[num_conserved_components],
                                     const float64      rhs[num_conserved_components],
-                                    const FluxSpacing& spacing,
+                                    const GridSpacing& spacing,
                                     float64            result[num_conserved_components])
 {
   for (int component = 0; component < num_conserved_components; ++component) {
@@ -154,7 +155,7 @@ inline void advance_conserved_fluid_rk3(const float64      initial[num_conserved
                                         const float64      flux_z_minus[num_conserved_components],
                                         const float64      flux_z_plus[num_conserved_components],
                                         const float64      rhs[num_conserved_components],
-                                        const FluxSpacing& spacing,
+                                        const GridSpacing& spacing,
                                         const Rk3Coefficients& coefficients,
                                         float64                result[num_conserved_components])
 {
