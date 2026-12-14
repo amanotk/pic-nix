@@ -20,7 +20,14 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_subdirectory(${PICNIX_DIR}/nix ${CMAKE_CURRENT_BINARY_DIR}/nix)
 endif()
 
-add_library(hybrid STATIC hybrid_application.cpp hybrid_chunk.cpp)
+add_library(hybrid STATIC
+  hybrid_application.cpp
+  hybrid_chunk.cpp
+  scheme/field_fluid.cpp
+  scheme/kinetic.cpp
+  scheme/ohm.cpp
+  scheme/phase_speed.cpp
+)
 
 target_include_directories(hybrid
   PUBLIC

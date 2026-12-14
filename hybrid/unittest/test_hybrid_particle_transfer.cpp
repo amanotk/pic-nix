@@ -2,6 +2,7 @@
 #include "test_hybrid_context.hpp"
 
 #include "hybrid_application.hpp"
+#include "scheme/kinetic.hpp"
 
 #include "nix/chunkmap.hpp"
 #include "nix/chunkvector.hpp"
@@ -263,9 +264,9 @@ public:
     migrate_particles();
   }
 
-  void require_particles() const
+  void require_particles()
   {
-    require_kinetic_particles();
+    hybrid::component::require_kinetic_particles(*this);
   }
 };
 

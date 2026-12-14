@@ -1,6 +1,10 @@
 // -*- C++ -*-
 #include "hybrid_application.hpp"
 #include "hybrid_cfgparser.hpp"
+#include "scheme/field_fluid.hpp"
+#include "scheme/kinetic.hpp"
+#include "scheme/ohm.hpp"
+#include "scheme/phase_speed.hpp"
 
 #include "hybrid_chunk.hpp"
 #include "hybrid_diag.hpp"
@@ -116,6 +120,52 @@ void HybridApplication::initialize_diagnostic()
   diagvec.push_back(std::make_unique<FluidDiag>(interface));
 }
 
+ChunkRange HybridApplication::chunks()
+{
+  return {chunkvec.begin(), chunkvec.end()};
+}
+
+bool HybridApplication::single_chunk() const
+{
+  return nprocess == 1 && chunkvec.size() == 1;
+}
+
+bool HybridApplication::is_root() const
+{
+  return thisrank == 0;
+}
+
+std::pair<float64, float64> HybridApplication::allreduce_sum(float64 first, float64 second)
+{
+  const float64 local[2]  = {first, second};
+  float64       global[2] = {};
+  MPI_Allreduce(local, global, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  return {global[0], global[1]};
+}
+
+int64 HybridApplication::allreduce_sum(int64 value)
+{
+  int64 global = 0;
+  MPI_Allreduce(&value, &global, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+  return global;
+}
+
+float64 HybridApplication::allreduce_max(float64 value)
+{
+  MPI_Allreduce(MPI_IN_PLACE, &value, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+  return value;
+}
+
+StageProfile& HybridApplication::profile()
+{
+  return profile_;
+}
+
+void HybridApplication::stage_completed(const char* name)
+{
+  field_stage_completed(name);
+}
+
 void HybridApplication::exchange_halo(std::initializer_list<HaloRequest> requests)
 {
   StageProfile::Scope scope(profile_, "halo");
@@ -172,7 +222,7 @@ void HybridApplication::setup_chunks()
   // moments of the initial particles, so that the initial output includes them; the push
   // deposits them again before use, and a restart keeps the loaded moments
   if (argparser->get_load() == "") {
-    update_kinetic_moments();
+    component::update_kinetic_moments(*this, model_.num_kinetic_species);
   }
 }
 
@@ -376,60 +426,6 @@ void HybridApplication::migrate_particles()
   }
 }
 
-void HybridApplication::update_kinetic_moments()
-{
-  if (model_.num_kinetic_species == 0) {
-    return;
-  }
-  StageProfile::Scope scope(profile_, "moment");
-
-  if (nprocess == 1 && chunkvec.size() == 1) {
-    // legacy periodic accumulation for a single chunk
-    auto& chunk = static_cast<HybridChunk&>(*chunkvec.front());
-    chunk.deposit_moment();
-    chunk.append_periodic_moment();
-    for (int pass = 0; pass < 2; ++pass) {
-      chunk.filter_moment();
-      exchange_halo({HybridChunk::halo_moment()});
-    }
-    chunk.compute_current();
-    return;
-  }
-
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).deposit_moment();
-  }
-  exchange_halo({HybridChunk::halo_moment_accum()});
-  exchange_halo({HybridChunk::halo_moment()});
-
-  for (int pass = 0; pass < 2; ++pass) {
-    for (auto& chunk_ptr : chunkvec) {
-      static_cast<HybridChunk&>(*chunk_ptr).filter_moment();
-    }
-    exchange_halo({HybridChunk::halo_moment()});
-  }
-
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).compute_current();
-  }
-}
-
-void HybridApplication::require_kinetic_particles() const
-{
-  int local_count = 0;
-  for (const auto& chunk_ptr : chunkvec) {
-    const auto data = static_cast<HybridChunk&>(*chunk_ptr).state();
-    for (const auto& particle : data.particles) {
-      local_count += particle->Np;
-    }
-  }
-  int global_count = 0;
-  MPI_Allreduce(&local_count, &global_count, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
-  if (global_count == 0) {
-    throw std::invalid_argument("Hybrid application push requires kinetic particles");
-  }
-}
-
 bool HybridApplication::is_push_needed()
 {
   return curtime < argparser->get_physical_time_max();
@@ -439,7 +435,7 @@ void HybridApplication::field_stage_completed(const char*)
 {
 }
 
-HybridApplication::PushParameters HybridApplication::make_push_parameters()
+PushParameters HybridApplication::make_push_parameters()
 {
   auto&         first_chunk     = static_cast<HybridChunk&>(*chunkvec.front());
   auto          first_data      = first_chunk.state();
@@ -464,199 +460,33 @@ HybridApplication::PushParameters HybridApplication::make_push_parameters()
       engine::compute_ssor2_coefficients(light_speed, delx, dely, delz, first_chunk.has_xdim(),
                                          first_chunk.has_ydim(), first_chunk.has_zdim()),
       ohm_config_,
+      cfl_limit_,
   };
   return param;
 }
 
-void HybridApplication::compute_phase_speed(const PushParameters& param)
-{
-  StageProfile::Scope scope(profile_, "phase_speed");
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).compute_phase_speed_cell(param.phase);
-  }
-  exchange_halo({HybridChunk::halo_phase_cell()});
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).compute_phase_speed_face();
-  }
-}
-
-void HybridApplication::check_courant_number(const PushParameters& param)
-{
-  float64 courant = 0;
-  for (const auto& chunk_ptr : chunkvec) {
-    courant = std::max(
-        courant, static_cast<const HybridChunk&>(*chunk_ptr).get_max_courant_number(param.delt));
-  }
-  MPI_Allreduce(MPI_IN_PLACE, &courant, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
-  if (!(courant <= cfl_limit_)) {
-    throw std::runtime_error(fmt::format("Hybrid time step {} violates the CFL condition at step "
-                                         "{}: Courant number {} exceeds cfl_max = {}",
-                                         param.delt, curstep, courant, cfl_limit_));
-  }
-}
-
-void HybridApplication::advance_field_fluid(const PushParameters& param)
-{
-  StageProfile::Scope scope(profile_, "field_fluid");
-  // MC2 fluxes; edge electric values need two ghost cells for the Lb-1 CT update
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).compute_mc2_flux(param.delt, param.fluid);
-  }
-  exchange_halo({HybridChunk::halo_edge_electric()});
-
-  // magnetic field
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).advance_magnetic(param.delt, param.grid_spacing);
-  }
-  exchange_halo({HybridChunk::halo_work_field_staggered()});
-
-  // fluid
-  for (auto& chunk_ptr : chunkvec) {
-    auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
-    chunk.magnetic_face_to_cell();
-    chunk.advance_fluid(param.delt, param.fluid, param.grid_spacing, param.flux_spacing);
-  }
-  exchange_halo({HybridChunk::halo_work_fluid(), HybridChunk::halo_work_field_cell()});
-}
-
-void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, int filter_passes,
-                                  std::ostream& log)
-{
-  StageProfile::Scope scope(profile_, "ohm");
-
-  // moments and source term
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr)
-        .compute_ohm_moment(param.phase.ion_charge_to_mass, param.phase.electron_charge_to_mass);
-  }
-  exchange_halo({HybridChunk::halo_ohm_moment()});
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).compute_ohm_source(param.grid_spacing);
-  }
-
-  // global SSOR2 solve for the electric field
-  engine::OhmSolveContext context = {
-      [&](const engine::OhmSystemOperation& operation) {
-        for (auto& chunk_ptr : chunkvec) {
-          auto                  data   = static_cast<HybridChunk&>(*chunk_ptr).get_internal_data();
-          engine::OhmSystemView system = data.ohm.view(data.work_field_cell);
-          operation(system);
-        }
-      },
-      [&]() { exchange_halo({HybridChunk::halo_work_field_cell()}); },
-      [&](float64 error_sum, float64 norm_sum) {
-        StageProfile::Scope reduce_scope(profile_, "ohm_reduce");
-        const float64       local_residual[2]  = {error_sum, norm_sum};
-        float64             global_residual[2] = {};
-        MPI_Allreduce(local_residual, global_residual, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        return std::pair{global_residual[0], global_residual[1]};
-      },
-      [&](int iteration, const engine::OhmSolveStats& stats) {
-        log << "iter=" << iteration << ", error=" << stats.relative_residual << "\n";
-      },
-  };
-  engine::LegacySsor2 solver(param.ssor2_coefficients, param.ssor2_config);
-  const auto          stats = solver.solve(context);
-  log << "# Ohm stage " << stage_index << ": iterations=" << stats.iterations
-      << " converged=" << (stats.converged ? "true" : "false") << "\n";
-  if (!stats.converged && thisrank == 0) {
-    // as in the legacy code, the last iterate is used
-    std::cerr << fmt::format("warning: Hybrid SSOR2 did not converge at step {} Ohm stage {}: "
-                             "iterations={}, error={}",
-                             curstep, stage_index, stats.iterations, stats.relative_residual)
-              << std::endl;
-  }
-
-  // final E-field halo after the solve (width 2 per legacy), then the filter passes
-  exchange_halo({HybridChunk::halo_work_field_cell()});
-  for (int pass = 0; pass < filter_passes; ++pass) {
-    for (auto& chunk_ptr : chunkvec) {
-      static_cast<HybridChunk&>(*chunk_ptr).filter_electric();
-    }
-    exchange_halo({HybridChunk::halo_work_field_cell()});
-  }
-}
-
-void HybridApplication::average_work_state()
-{
-  StageProfile::Scope scope(profile_, "average");
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).average_work_state();
-  }
-  exchange_halo({HybridChunk::halo_work_fluid(), HybridChunk::halo_work_field_cell()});
-}
-
-void HybridApplication::advance_particles(const PushParameters& param, bool rollback)
-{
-  // push with the averaged work field
-  {
-    StageProfile::Scope scope(profile_, "particle_push");
-    for (auto& chunk_ptr : chunkvec) {
-      static_cast<HybridChunk&>(*chunk_ptr).push_particle(param.delt);
-    }
-  }
-
-  // deposit before sorting so xv remains the accepted particle snapshot
-  update_kinetic_moments();
-
-  if (rollback) {
-    for (auto& chunk_ptr : chunkvec) {
-      static_cast<HybridChunk&>(*chunk_ptr).rollback_particle();
-    }
-  } else {
-    StageProfile::Scope scope(profile_, "particle_migrate");
-    migrate_particles();
-  }
-}
-
 void HybridApplication::push_pcc2(const PushParameters& param, std::ostream& log)
 {
+  const int species = model_.num_kinetic_species;
+
   // predictor
-  advance_field_fluid(param);
-  field_stage_completed("PredictorField");
-  solve_ohm(param, 1, 2, log);
-  average_work_state();
+  component::advance_field_fluid(*this, param);
+  stage_completed("PredictorField");
+  component::solve_ohm(*this, param, curstep, 1, 2, log);
+  component::average_work_state(*this);
 
   // first corrector: particles are pushed for their moments, then rolled back
-  advance_particles(param, true);
-  advance_field_fluid(param);
-  field_stage_completed("FirstCorrectorField");
-  solve_ohm(param, 2, 2, log);
-  average_work_state();
+  component::advance_particles(*this, param, species, true);
+  component::advance_field_fluid(*this, param);
+  stage_completed("FirstCorrectorField");
+  component::solve_ohm(*this, param, curstep, 2, 2, log);
+  component::average_work_state(*this);
 
   // second corrector: the particle push is final
-  advance_particles(param, false);
-  advance_field_fluid(param);
-  field_stage_completed("SecondCorrectorField");
-  solve_ohm(param, 3, 2, log);
-}
-
-void HybridApplication::advance_field_fluid_rk3(const PushParameters&          param,
-                                                const engine::Rk3Coefficients& coefficients)
-{
-  StageProfile::Scope scope(profile_, "field_fluid");
-  // MC2 fluxes; edge electric values need two ghost cells for the Lb-1 CT update
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).compute_mc2_flux(param.delt, param.fluid);
-  }
-  exchange_halo({HybridChunk::halo_edge_electric()});
-
-  // magnetic field
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr)
-        .advance_magnetic_rk3(param.delt, param.grid_spacing, coefficients);
-  }
-  exchange_halo({HybridChunk::halo_work_field_staggered()});
-
-  // fluid: the conservative update uses the cell field of the stage, before the new magnetic
-  // field is interpolated to the cells
-  for (auto& chunk_ptr : chunkvec) {
-    auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
-    chunk.advance_conserved_rk3(param.delt, coefficients, param.fluid, param.flux_spacing);
-    chunk.magnetic_face_to_cell();
-    chunk.recover_primitive(param.fluid, param.grid_spacing);
-  }
-  exchange_halo({HybridChunk::halo_work_fluid(), HybridChunk::halo_work_field_cell()});
+  component::advance_particles(*this, param, species, false);
+  component::advance_field_fluid(*this, param);
+  stage_completed("SecondCorrectorField");
+  component::solve_ohm(*this, param, curstep, 3, 2, log);
 }
 
 void HybridApplication::push_rk3(const PushParameters& param, std::ostream& log)
@@ -664,9 +494,9 @@ void HybridApplication::push_rk3(const PushParameters& param, std::ostream& log)
   // legacy RK3::push: each stage solves Ohm's law (no filter) for the state of the stage
   static constexpr const char* rk3_stage_names[] = {"Rk3Stage1", "Rk3Stage2", "Rk3Stage3"};
   for (int stage = 0; stage < static_cast<int>(engine::tvd_rk3_stages.size()); ++stage) {
-    solve_ohm(param, stage + 1, 0, log);
-    advance_field_fluid_rk3(param, engine::tvd_rk3_stages[stage]);
-    field_stage_completed(rk3_stage_names[stage]);
+    component::solve_ohm(*this, param, curstep, stage + 1, 0, log);
+    component::advance_field_fluid_rk3(*this, param, engine::tvd_rk3_stages[stage]);
+    stage_completed(rk3_stage_names[stage]);
   }
 }
 
@@ -680,7 +510,7 @@ void HybridApplication::push()
 
     PushParameters param = make_push_parameters();
     if (integrator_ == Integrator::Pcc2) {
-      require_kinetic_particles();
+      component::require_kinetic_particles(*this);
     }
 
     // SSOR2 history, only kept if requested
@@ -698,9 +528,9 @@ void HybridApplication::push()
 
     // moments of the accepted particles; the phase speeds are evaluated once per step and
     // reused by all stages
-    update_kinetic_moments();
-    compute_phase_speed(param);
-    check_courant_number(param);
+    component::update_kinetic_moments(*this, model_.num_kinetic_species);
+    component::compute_phase_speed(*this, param);
+    component::check_courant_number(*this, param, curstep);
 
     switch (integrator_) {
     case Integrator::Pcc2:
