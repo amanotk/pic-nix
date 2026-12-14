@@ -329,7 +329,7 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
   {
     fill(data.fluid);
     const auto before = nix::Array4D<float64>(data.fluid);
-    chunk->set_mirror_boundary(hybrid::HaloFluid);
+    chunk->set_mirror_boundary(hybrid::HybridChunk::halo_fluid());
 
     for (int iz = 0; iz < static_cast<int>(before.shape()[0]); ++iz) {
       for (int iy = 0; iy < static_cast<int>(before.shape()[1]); ++iy) {
@@ -352,7 +352,7 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
   {
     fill(data.field_staggered);
     const auto before = nix::Array4D<float64>(data.field_staggered);
-    chunk->set_mirror_boundary(hybrid::HaloFieldStaggered);
+    chunk->set_mirror_boundary(hybrid::HybridChunk::halo_field_staggered());
 
     for (int iz = 0; iz < static_cast<int>(before.shape()[0]); ++iz) {
       for (int iy = 0; iy < static_cast<int>(before.shape()[1]); ++iy) {
@@ -386,8 +386,8 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
     fill(data.moment_kinetic);
     const auto edge   = nix::Array4D<float64>(data.mc2.edge_electric);
     const auto moment = nix::Array5D<float64>(data.moment_kinetic);
-    chunk->set_mirror_boundary(hybrid::HaloFieldFlux);
-    chunk->set_mirror_boundary(hybrid::HaloMomentAccum);
+    chunk->set_mirror_boundary(hybrid::HybridChunk::halo_edge_electric());
+    chunk->set_mirror_boundary(hybrid::HybridChunk::halo_moment_accum());
     REQUIRE(arrays_equal(data.mc2.edge_electric, edge));
     REQUIRE(arrays_equal(data.moment_kinetic, moment));
   }
@@ -395,7 +395,7 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
   SECTION("the unused direction is filled from the interior plane after the mirror")
   {
     fill(data.fluid);
-    chunk->set_mirror_boundary(hybrid::HaloFluid);
+    chunk->set_mirror_boundary(hybrid::HybridChunk::halo_fluid());
     const auto mirrored = nix::Array4D<float64>(data.fluid);
     chunk->fill_inactive_halo(data.fluid);
 

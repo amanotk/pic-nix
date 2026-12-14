@@ -113,9 +113,9 @@ public:
     }
   }
 
-  void set_boundary_halo(hybrid::HaloTarget target) override
+  void set_boundary_halo(const hybrid::HaloRequest& request) override
   {
-    set_mirror_boundary(target);
+    set_mirror_boundary(request);
   }
 };
 

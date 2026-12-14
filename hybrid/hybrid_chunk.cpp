@@ -491,61 +491,97 @@ void HybridChunk::setup(nix::json& config)
   reset_load();
 }
 
-BoundaryMode HybridChunk::get_halo_mode(HaloTarget target)
-{
-  switch (target) {
-  case HaloFluid:
-  case HaloOhmMoment:
-  case HaloWorkFluid:
-    return BoundaryCopy10;
-  case HaloFieldCell:
-  case HaloFieldStaggered:
-  case HaloFieldFlux:
-  case HaloWorkFieldCell:
-  case HaloWorkFieldStaggered:
-    return BoundaryCopy6;
-  case HaloMoment:
-    return BoundaryMomentCopy;
-  case HaloMomentAccum:
-    return BoundaryMomentAccum;
-  case HaloPhaseCell:
-    return BoundaryCopy9;
-  }
-  throw std::invalid_argument("unknown Hybrid halo target");
-}
-
 namespace
 {
-/// call f(array) with the array of a halo target
+using Array4D = nix::Array4D<float64>;
+using Array5D = nix::Array5D<float64>;
+
+/// call f(array) with the array of a halo request
 template <typename F>
-void with_halo_array(HybridChunk::DataContainer& data, HaloTarget target, F&& f)
+void with_halo_array(HybridChunk& chunk, const HaloRequest& request, F&& f)
 {
-  switch (target) {
-  case HaloFluid:
-    return f(data.fluid);
-  case HaloFieldCell:
-    return f(data.field_cell);
-  case HaloFieldStaggered:
-    return f(data.field_staggered);
-  case HaloMoment:
-  case HaloMomentAccum:
-    return f(data.moment_kinetic);
-  case HaloPhaseCell:
-    return f(data.phase_cell);
-  case HaloFieldFlux:
-    return f(data.mc2.edge_electric);
-  case HaloOhmMoment:
-    return f(data.ohm.moment);
-  case HaloWorkFluid:
-    return f(data.work_fluid);
-  case HaloWorkFieldCell:
-    return f(data.work_field_cell);
-  case HaloWorkFieldStaggered:
-    return f(data.work_field_staggered);
-  }
-  throw std::invalid_argument("unknown Hybrid halo target");
+  std::visit([&](auto accessor) { f(accessor(chunk)); }, request.array);
 }
 } // namespace
+
+HaloRequest HybridChunk::halo_fluid()
+{
+  return {"fluid", BoundaryCopy10,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.fluid; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest HybridChunk::halo_field_cell()
+{
+  return {"field_cell", BoundaryCopy6,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.field_cell; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest HybridChunk::halo_field_staggered()
+{
+  return {"field_staggered", BoundaryCopy6,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.field_staggered; }},
+          MirrorPolicy::StaggeredMagnetic};
+}
+
+HaloRequest HybridChunk::halo_moment()
+{
+  return {"moment", BoundaryMomentCopy,
+          HaloRequest::Accessor5D{[](HybridChunk& c) -> Array5D& { return c.moment_kinetic; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest HybridChunk::halo_moment_accum()
+{
+  // followed by a copy exchange (halo_moment()), which fills the ghost cells
+  return {"moment_accum", BoundaryMomentAccum,
+          HaloRequest::Accessor5D{[](HybridChunk& c) -> Array5D& { return c.moment_kinetic; }},
+          MirrorPolicy::None};
+}
+
+HaloRequest HybridChunk::halo_phase_cell()
+{
+  return {"phase_cell", BoundaryCopy9,
+          HaloRequest::Accessor5D{[](HybridChunk& c) -> Array5D& { return c.phase_cell; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest HybridChunk::halo_edge_electric()
+{
+  return {"edge_electric", BoundaryCopy6,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.mc2.edge_electric; }},
+          MirrorPolicy::None};
+}
+
+HaloRequest HybridChunk::halo_ohm_moment()
+{
+  return {"ohm_moment", BoundaryCopy10,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.ohm.moment; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest HybridChunk::halo_work_fluid()
+{
+  return {"work_fluid", BoundaryCopy10,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.work_fluid; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest HybridChunk::halo_work_field_cell()
+{
+  return {"work_field_cell", BoundaryCopy6,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.work_field_cell; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest HybridChunk::halo_work_field_staggered()
+{
+  return {
+      "work_field_staggered", BoundaryCopy6,
+      HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.work_field_staggered; }},
+      MirrorPolicy::StaggeredMagnetic};
+}
 
 namespace
 {
@@ -559,37 +595,32 @@ xt::xstrided_slice_vector make_layer_slice(int dim, int layer)
 }
 } // namespace
 
-void HybridChunk::halo_pack(HaloTarget target)
+void HybridChunk::halo_pack(const HaloRequest& request)
 {
-  auto data = get_internal_data();
-  with_halo_array(data, target, [&](auto& array) { boundary_pack(array, get_halo_mode(target)); });
+  with_halo_array(*this, request, [&](auto& array) { boundary_pack(array, request.mode); });
 }
 
-void HybridChunk::halo_begin(HaloTarget target)
+void HybridChunk::halo_begin(const HaloRequest& request)
 {
-  auto data = get_internal_data();
-  with_halo_array(data, target, [&](auto& array) { boundary_begin(array, get_halo_mode(target)); });
+  with_halo_array(*this, request, [&](auto& array) { boundary_begin(array, request.mode); });
 }
 
-void HybridChunk::halo_end(HaloTarget target)
+void HybridChunk::halo_end(const HaloRequest& request)
 {
-  auto data = get_internal_data();
-  with_halo_array(data, target, [&](auto& array) { boundary_end(array, get_halo_mode(target)); });
+  with_halo_array(*this, request, [&](auto& array) { boundary_end(array, request.mode); });
 }
 
-void HybridChunk::halo_unpack(HaloTarget target)
+void HybridChunk::halo_unpack(const HaloRequest& request)
 {
-  auto data = get_internal_data();
-  with_halo_array(data, target,
-                  [&](auto& array) { boundary_unpack(array, get_halo_mode(target)); });
-  set_boundary_halo(target);
-  // an accumulated halo is followed by a copy exchange (HaloMoment), which fills them
-  if (target != HaloMomentAccum) {
-    with_halo_array(data, target, [&](auto& array) { fill_inactive_halo(array); });
+  with_halo_array(*this, request, [&](auto& array) { boundary_unpack(array, request.mode); });
+  set_boundary_halo(request);
+  // an accumulated halo is followed by a copy exchange (halo_moment()), which fills them
+  if (request.mode != BoundaryMomentAccum) {
+    with_halo_array(*this, request, [&](auto& array) { fill_inactive_halo(array); });
   }
 }
 
-void HybridChunk::set_boundary_halo(HaloTarget)
+void HybridChunk::set_boundary_halo(const HaloRequest&)
 {
 }
 
@@ -601,22 +632,21 @@ bool HybridChunk::is_physical_boundary(int dir, int side) const
   return active[dir] && get_nb_rank(offset[0], offset[1], offset[2]) == MPI_PROC_NULL;
 }
 
-void HybridChunk::set_mirror_boundary(HaloTarget target)
+void HybridChunk::set_mirror_boundary(const HaloRequest& request)
 {
   // cell-centered values are mirrored about the boundary face; the normal component of the
   // staggered magnetic field lives on the faces and is mirrored about the boundary face, which
   // itself is advanced by the constrained-transport update
-  const bool staggered = target == HaloFieldStaggered || target == HaloWorkFieldStaggered;
-  if (target == HaloFieldFlux || target == HaloMomentAccum) {
+  if (request.mirror == MirrorPolicy::None) {
     return;
   }
+  const bool staggered = request.mirror == MirrorPolicy::StaggeredMagnetic;
 
-  auto       data  = get_internal_data();
   const int  nb    = boundary_margin;
   const auto lower = std::array<int, 3>{Lbz, Lby, Lbx};
   const auto upper = std::array<int, 3>{Ubz, Uby, Ubx};
 
-  with_halo_array(data, target, [&](auto& array) {
+  with_halo_array(*this, request, [&](auto& array) {
     const auto copy_layer = [&](int dir, int dst, int src, int component) {
       auto dst_slice = make_layer_slice(dir, dst);
       auto src_slice = make_layer_slice(dir, src);

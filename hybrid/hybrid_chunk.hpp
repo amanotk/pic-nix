@@ -17,10 +17,33 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <variant>
 #include <vector>
 
 namespace hybrid
 {
+/// physical-boundary rule of a halo request (see HybridChunk::set_mirror_boundary)
+enum class MirrorPolicy {
+  Cell,              ///< every component is mirrored about the boundary face
+  StaggeredMagnetic, ///< magnetic components of a staggered field; the normal one about its face
+  None,              ///< left alone (edge electric field, accumulated moments)
+};
+
+///
+/// An array whose halo is exchanged, with its BoundaryMode and its physical-boundary rule.
+/// Requests are built by the HybridChunk::halo_*() factories. Requests sharing a BoundaryMode use
+/// the same buffer and must not be exchanged at the same time.
+///
+struct HaloRequest {
+  using Accessor4D = nix::Array4D<float64>& (*)(HybridChunk&);
+  using Accessor5D = nix::Array5D<float64>& (*)(HybridChunk&);
+
+  const char*                          name;   ///< tells the arrays apart (e.g. "fluid")
+  BoundaryMode                         mode;   ///< exchange mode and buffer
+  std::variant<Accessor4D, Accessor5D> array;  ///< the array of a chunk
+  MirrorPolicy                         mirror; ///< rule at a non-periodic domain boundary
+};
+
 class HybridChunk : public nix::Chunk
 {
 public:
@@ -145,9 +168,9 @@ protected:
     return {has_zdim() ? 1 : 0, has_ydim() ? 1 : 0, has_xdim() ? 1 : 0};
   }
 
-  /// mirror boundary (legacy SymmetricBoundary) for the array of a halo target at every
-  /// non-periodic domain boundary of the chunk
-  void set_mirror_boundary(HaloTarget target);
+  /// mirror boundary (legacy SymmetricBoundary) for the array of a halo request at every
+  /// non-periodic domain boundary of the chunk, following its MirrorPolicy
+  void set_mirror_boundary(const HaloRequest& request);
 
 public:
   HybridChunk(Dims3D dims, Bool3D has_dim, int id = 0);
@@ -203,19 +226,35 @@ public:
 
   bool particle_boundary_probe(bool wait = true);
 
-  void halo_pack(HaloTarget target);
+  void halo_pack(const HaloRequest& request);
 
-  void halo_begin(HaloTarget target);
+  void halo_begin(const HaloRequest& request);
 
-  void halo_end(HaloTarget target);
+  void halo_end(const HaloRequest& request);
 
-  void halo_unpack(HaloTarget target);
+  /// unpack, then the physical boundary and, except after an accumulation, the copies along the
+  /// dimensions without extent
+  void halo_unpack(const HaloRequest& request);
 
-  /// physical boundary condition for the array of a halo target, applied after its exchange;
+  /// physical boundary condition for the array of a halo request, applied after its exchange;
   /// the default does nothing (periodic domain)
-  virtual void set_boundary_halo(HaloTarget target);
+  virtual void set_boundary_halo(const HaloRequest& request);
 
-  static BoundaryMode get_halo_mode(HaloTarget target);
+  //
+  // Halo requests of the chunk arrays
+  //
+
+  static HaloRequest halo_fluid();                ///< fluid (BoundaryCopy10)
+  static HaloRequest halo_field_cell();           ///< field_cell (BoundaryCopy6)
+  static HaloRequest halo_field_staggered();      ///< field_staggered (BoundaryCopy6)
+  static HaloRequest halo_moment();               ///< moment_kinetic (BoundaryMomentCopy)
+  static HaloRequest halo_moment_accum();         ///< moment_kinetic (BoundaryMomentAccum)
+  static HaloRequest halo_phase_cell();           ///< phase_cell (BoundaryCopy9)
+  static HaloRequest halo_edge_electric();        ///< Mc2Solver::edge_electric (BoundaryCopy6)
+  static HaloRequest halo_ohm_moment();           ///< OhmSystem::moment (BoundaryCopy10)
+  static HaloRequest halo_work_fluid();           ///< work_fluid (BoundaryCopy10)
+  static HaloRequest halo_work_field_cell();      ///< work_field_cell (BoundaryCopy6)
+  static HaloRequest halo_work_field_staggered(); ///< work_field_staggered (BoundaryCopy6)
 
   //
   // Time integration kernels. They work on this chunk only; the application exchanges halos

@@ -116,46 +116,46 @@ void HybridApplication::initialize_diagnostic()
   diagvec.push_back(std::make_unique<FluidDiag>(interface));
 }
 
-void HybridApplication::exchange_halo(std::initializer_list<HaloTarget> targets)
+void HybridApplication::exchange_halo(std::initializer_list<HaloRequest> requests)
 {
   StageProfile::Scope scope(profile_, "halo");
   {
     std::array<bool, NumBoundaryModes> used = {};
-    for (auto target : targets) {
-      auto mode = HybridChunk::get_halo_mode(target);
-      assert_mpi(used[mode] == false, "halo targets of one exchange must use distinct modes");
-      used[mode] = true;
+    for (const auto& request : requests) {
+      assert_mpi(used[request.mode] == false,
+                 "halo requests of one exchange must use distinct modes");
+      used[request.mode] = true;
     }
   }
 
   // pack-all -> begin-all -> end-all -> unpack-all, as rank-local exchanges require
   for (auto& chunk_ptr : chunkvec) {
     auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
-    for (auto target : targets) {
-      chunk.halo_pack(target);
+    for (const auto& request : requests) {
+      chunk.halo_pack(request);
     }
-    for (auto target : targets) {
-      chunk.halo_begin(target);
+    for (const auto& request : requests) {
+      chunk.halo_begin(request);
     }
   }
   for (auto& chunk_ptr : chunkvec) {
     auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
-    for (auto target : targets) {
-      chunk.halo_end(target);
+    for (const auto& request : requests) {
+      chunk.halo_end(request);
     }
-    for (auto target : targets) {
-      chunk.halo_unpack(target);
+    for (const auto& request : requests) {
+      chunk.halo_unpack(request);
     }
   }
 }
 
 void HybridApplication::restore_accepted_halos()
 {
-  exchange_halo({HaloFluid});
-  exchange_halo({HaloFieldCell});
-  exchange_halo({HaloFieldStaggered});
+  exchange_halo({HybridChunk::halo_fluid()});
+  exchange_halo({HybridChunk::halo_field_cell()});
+  exchange_halo({HybridChunk::halo_field_staggered()});
   if (model_.num_kinetic_species > 0) {
-    exchange_halo({HaloMoment});
+    exchange_halo({HybridChunk::halo_moment()});
   }
 }
 
@@ -377,7 +377,7 @@ void HybridApplication::update_kinetic_moments()
     chunk.append_periodic_moment();
     for (int pass = 0; pass < 2; ++pass) {
       chunk.filter_moment();
-      exchange_halo({HaloMoment});
+      exchange_halo({HybridChunk::halo_moment()});
     }
     chunk.compute_current();
     return;
@@ -386,14 +386,14 @@ void HybridApplication::update_kinetic_moments()
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).deposit_moment();
   }
-  exchange_halo({HaloMomentAccum});
-  exchange_halo({HaloMoment});
+  exchange_halo({HybridChunk::halo_moment_accum()});
+  exchange_halo({HybridChunk::halo_moment()});
 
   for (int pass = 0; pass < 2; ++pass) {
     for (auto& chunk_ptr : chunkvec) {
       static_cast<HybridChunk&>(*chunk_ptr).filter_moment();
     }
-    exchange_halo({HaloMoment});
+    exchange_halo({HybridChunk::halo_moment()});
   }
 
   for (auto& chunk_ptr : chunkvec) {
@@ -461,7 +461,7 @@ void HybridApplication::compute_phase_speed(const PushParameters& param)
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_phase_speed_cell(param.phase);
   }
-  exchange_halo({HaloPhaseCell});
+  exchange_halo({HybridChunk::halo_phase_cell()});
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_phase_speed_face();
   }
@@ -489,13 +489,13 @@ void HybridApplication::advance_field_fluid(const PushParameters& param)
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_mc2_flux(param.delt, param.fluid);
   }
-  exchange_halo({HaloFieldFlux});
+  exchange_halo({HybridChunk::halo_edge_electric()});
 
   // magnetic field
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).advance_magnetic(param.delt, param.grid_spacing);
   }
-  exchange_halo({HaloWorkFieldStaggered});
+  exchange_halo({HybridChunk::halo_work_field_staggered()});
 
   // fluid
   for (auto& chunk_ptr : chunkvec) {
@@ -503,7 +503,7 @@ void HybridApplication::advance_field_fluid(const PushParameters& param)
     chunk.magnetic_face_to_cell();
     chunk.advance_fluid(param.delt, param.fluid, param.grid_spacing, param.flux_spacing);
   }
-  exchange_halo({HaloWorkFluid, HaloWorkFieldCell});
+  exchange_halo({HybridChunk::halo_work_fluid(), HybridChunk::halo_work_field_cell()});
 }
 
 void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, int filter_passes,
@@ -516,7 +516,7 @@ void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, 
     static_cast<HybridChunk&>(*chunk_ptr)
         .compute_ohm_moment(param.phase.ion_charge_to_mass, param.phase.electron_charge_to_mass);
   }
-  exchange_halo({HaloOhmMoment});
+  exchange_halo({HybridChunk::halo_ohm_moment()});
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_ohm_source(param.grid_spacing);
   }
@@ -530,7 +530,7 @@ void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, 
           operation(system);
         }
       },
-      [&]() { exchange_halo({HaloWorkFieldCell}); },
+      [&]() { exchange_halo({HybridChunk::halo_work_field_cell()}); },
       [&](float64 error_sum, float64 norm_sum) {
         StageProfile::Scope reduce_scope(profile_, "ohm_reduce");
         const float64       local_residual[2]  = {error_sum, norm_sum};
@@ -555,12 +555,12 @@ void HybridApplication::solve_ohm(const PushParameters& param, int stage_index, 
   }
 
   // final E-field halo after the solve (width 2 per legacy), then the filter passes
-  exchange_halo({HaloWorkFieldCell});
+  exchange_halo({HybridChunk::halo_work_field_cell()});
   for (int pass = 0; pass < filter_passes; ++pass) {
     for (auto& chunk_ptr : chunkvec) {
       static_cast<HybridChunk&>(*chunk_ptr).filter_electric();
     }
-    exchange_halo({HaloWorkFieldCell});
+    exchange_halo({HybridChunk::halo_work_field_cell()});
   }
 }
 
@@ -570,7 +570,7 @@ void HybridApplication::average_work_state()
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).average_work_state();
   }
-  exchange_halo({HaloWorkFluid, HaloWorkFieldCell});
+  exchange_halo({HybridChunk::halo_work_fluid(), HybridChunk::halo_work_field_cell()});
 }
 
 void HybridApplication::advance_particles(const PushParameters& param, bool rollback)
@@ -626,14 +626,14 @@ void HybridApplication::advance_field_fluid_rk3(const PushParameters&          p
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).compute_mc2_flux(param.delt, param.fluid);
   }
-  exchange_halo({HaloFieldFlux});
+  exchange_halo({HybridChunk::halo_edge_electric()});
 
   // magnetic field
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr)
         .advance_magnetic_rk3(param.delt, param.grid_spacing, coefficients);
   }
-  exchange_halo({HaloWorkFieldStaggered});
+  exchange_halo({HybridChunk::halo_work_field_staggered()});
 
   // fluid: the conservative update uses the cell field of the stage, before the new magnetic
   // field is interpolated to the cells
@@ -643,7 +643,7 @@ void HybridApplication::advance_field_fluid_rk3(const PushParameters&          p
     chunk.magnetic_face_to_cell();
     chunk.recover_primitive(param.fluid, param.grid_spacing);
   }
-  exchange_halo({HaloWorkFluid, HaloWorkFieldCell});
+  exchange_halo({HybridChunk::halo_work_fluid(), HybridChunk::halo_work_field_cell()});
 }
 
 void HybridApplication::push_rk3(const PushParameters& param, std::ostream& log)
