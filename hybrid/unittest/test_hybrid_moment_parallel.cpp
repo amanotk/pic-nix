@@ -2,6 +2,7 @@
 #include "engine/filter.hpp"
 #include "engine/moment.hpp"
 #include "hybrid_application.hpp"
+#include "scheme/kinetic.hpp"
 #include "test_hybrid_context.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -213,10 +214,10 @@ public:
 
   void update()
   {
-    update_kinetic_moments();
+    hybrid::component::update_kinetic_moments(*this, model_.num_kinetic_species);
   }
 
-  const ChunkVec& chunks() const
+  const ChunkVec& chunk_vector() const
   {
     return chunkvec;
   }
@@ -254,7 +255,7 @@ void run_multichunk_application_test()
 
   Communicators reference_communicators;
   auto          reference = make_reference(grid, reference_communicators);
-  for (const auto& chunk : application.chunks()) {
+  for (const auto& chunk : application.chunk_vector()) {
     compare_with_reference(static_cast<const hybrid::HybridChunk&>(*chunk), *reference);
   }
 }

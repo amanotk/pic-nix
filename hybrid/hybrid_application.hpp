@@ -5,6 +5,7 @@
 #include "hybrid.hpp"
 #include "hybrid_model.hpp"
 #include "hybrid_profile.hpp"
+#include "scheme/services.hpp"
 
 #include "engine/fluid_primitives.hpp"
 #include "engine/mc2.hpp"
@@ -35,7 +36,7 @@ public:
   virtual float64 get_domain_length(const nix::json& parameter);
 };
 
-class HybridApplication : public nix::Application
+class HybridApplication : public nix::Application, public SchemeServices
 {
 public:
   using base_type  = nix::Application;
@@ -52,17 +53,6 @@ protected:
   enum class Integrator {
     Pcc2, ///< predictor-corrector-corrector for kinetic ions (hybrid)
     Rk3,  ///< TVD third-order Runge-Kutta for fluid ions (quasi-neutral two-fluid)
-  };
-
-  /// parameters of a time step, shared by all chunks
-  struct PushParameters {
-    float64                       delt;
-    engine::PhaseSpeedParameters  phase;
-    engine::FluidParameters       fluid;
-    engine::GridSpacing           grid_spacing;
-    engine::FluxSpacing           flux_spacing;
-    engine::OhmSolverCoefficients ssor2_coefficients;
-    engine::Ssor2Config           ssor2_config;
   };
 
   MpiCommVec          mpicommvec;
@@ -105,14 +95,29 @@ protected:
 
   void restore_accepted_halos();
 
-  /// exchange the halos of the given targets on all chunks (their modes must differ)
-  void exchange_halo(std::initializer_list<HaloRequest> requests);
+  //
+  // SchemeServices
+  //
 
-  void migrate_particles();
+  ChunkRange chunks() override;
 
-  void update_kinetic_moments();
+  bool single_chunk() const override;
 
-  void require_kinetic_particles() const;
+  bool is_root() const override;
+
+  void exchange_halo(std::initializer_list<HaloRequest> requests) override;
+
+  void migrate_particles() override;
+
+  std::pair<float64, float64> allreduce_sum(float64 first, float64 second) override;
+
+  int64 allreduce_sum(int64 value) override;
+
+  float64 allreduce_max(float64 value) override;
+
+  StageProfile& profile() override;
+
+  void stage_completed(const char* name) override;
 
   bool is_push_needed() override;
 
@@ -122,31 +127,8 @@ protected:
 
   PushParameters make_push_parameters();
 
-  /// maximum phase speeds at cells and faces from the accepted state
-  void compute_phase_speed(const PushParameters& param);
-
-  /// abort if the time step exceeds the CFL limit of the phase speeds
-  void check_courant_number(const PushParameters& param);
-
-  /// advance the magnetic field and the fluid from the accepted to the work state
-  void advance_field_fluid(const PushParameters& param);
-
-  /// solve Ohm's law for the electric field of the work state, then filter it
-  void solve_ohm(const PushParameters& param, int stage_index, int filter_passes,
-                 std::ostream& log);
-
-  /// average the work state with the accepted state
-  void average_work_state();
-
-  /// push particles with the work field and deposit their moments
-  void advance_particles(const PushParameters& param, bool rollback);
-
   /// second-order predictor-corrector-corrector step (Kunz et al., J. Comput. Phys., 2014)
   void push_pcc2(const PushParameters& param, std::ostream& log);
-
-  /// one RK3 stage of the magnetic field and the fluid in the work state
-  void advance_field_fluid_rk3(const PushParameters&          param,
-                               const engine::Rk3Coefficients& coefficients);
 
   /// third-order TVD Runge-Kutta step for the quasi-neutral two-fluid model
   void push_rk3(const PushParameters& param, std::ostream& log);
