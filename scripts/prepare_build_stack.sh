@@ -32,6 +32,8 @@ Options:
                             aarch64 cross build)
   --with-ascent-full       Build the upstream full TPL set (native only;
                             slow; no Sphinx/docs; needs Cython for ZFP)
+  --with-petsc             Build PETSc with hypre for -DPICNIX_ENABLE_PETSC=ON
+                            (native only; downloads PETSc and its packages)
   --no-deps                Skip the ordinary C++ dependencies
   --no-picnix              Skip the editable picnix install
   --check                  Validate an existing stack; do not build
@@ -68,6 +70,7 @@ MPICXX_EXPLICIT=""
 PYTHON_FALLBACK_VERSION="3.12"
 WITH_ADIOS2=false
 WITH_ADIOS2_PYTHON=false
+WITH_PETSC=false
 WITH_ASCENT=false
 ASCENT_FULL=false
 ASCENT_RENDERING=false
@@ -145,6 +148,10 @@ while (( $# > 0 )); do
       ;;
     --with-ascent)
       WITH_ASCENT=true
+      shift
+      ;;
+    --with-petsc)
+      WITH_PETSC=true
       shift
       ;;
     --with-ascent-rendering)
@@ -242,6 +249,7 @@ STACK_VENV_BIN="$STACK_PYTHON/bin/python"
 STACK_DEPS="$STACK_DIR/deps"
 STACK_ADIOS2="$STACK_DIR/adios2"
 STACK_ASCENT="$STACK_DIR/ascent"
+STACK_PETSC="$STACK_DIR/petsc"
 STAMP_DIR="$STACK_DIR/stamp"
 ENV_SH="$STACK_DIR/env.sh"
 ENV_LOCAL_SH="$STACK_DIR/env.local.sh"
@@ -918,6 +926,34 @@ install_adios2_component() {
   write_stamp_meta adios2 "${meta_items[@]}"
 }
 
+install_petsc_component() {
+  if [[ "$WITH_PETSC" != true ]]; then
+    return 0
+  fi
+  local stamp_items=(
+    "script:$REPO_ROOT/scripts/install_petsc.sh"
+  )
+  if [[ -n "$CACHE_FILE" ]]; then
+    stamp_items+=("cache:$CACHE_FILE")
+  fi
+  local expected
+  expected="$(compute_stamp petsc "${stamp_items[@]}")"
+  if [[ "$FORCE" == true ]]; then
+    clear_stamp petsc
+  fi
+  if [[ -d "$STACK_PETSC" ]] && stamp_matches petsc "$expected"; then
+    log "PETSc up to date: $STACK_PETSC"
+    write_stamp_meta petsc "${stamp_items[@]}"
+    return 0
+  fi
+  log "--- Installing PETSc into $STACK_PETSC ---"
+  apply_cache_compiler_env
+  MPICC="$MPICC_EXECUTABLE" MPICXX="$MPICXX_EXECUTABLE" \
+    "$REPO_ROOT/scripts/install_petsc.sh" "$STACK_PETSC"
+  write_stamp petsc "$expected"
+  write_stamp_meta petsc "${stamp_items[@]}"
+}
+
 find_adios2_site_packages() {
   local libdir candidate version
   for libdir in "$STACK_ADIOS2/lib" "$STACK_ADIOS2/lib64"; do
@@ -1176,6 +1212,7 @@ ld_path_parts() {
   local parts=()
   [[ -d "$STACK_ADIOS2/lib" ]] && parts+=("$STACK_ADIOS2/lib")
   [[ -d "$STACK_ADIOS2/lib64" ]] && parts+=("$STACK_ADIOS2/lib64")
+  [[ -d "$STACK_PETSC/lib" ]] && parts+=("$STACK_PETSC/lib")
   if [[ -d "$STACK_ASCENT" ]]; then
     local d
     for d in \
@@ -1218,6 +1255,9 @@ suggest_cmake_line() {
   fi
   if [[ "$WITH_ASCENT" == true ]]; then
     line+=$' \\\n'"  -DPICNIX_ENABLE_ASCENT=ON -DPICNIX_ASCENT_ROOT=$STACK_ASCENT"
+  fi
+  if [[ "$WITH_PETSC" == true ]]; then
+    line+=$' \\\n'"  -DPICNIX_ENABLE_PETSC=ON"
   fi
   printf '%s' "$line"
 }
@@ -1303,6 +1343,13 @@ EOF
     else
       printf '# PICNIX_ASCENT_ROOT is unset; add --with-ascent to enable Ascent.\n'
     fi
+    if [[ "$WITH_PETSC" == true ]]; then
+      # PIC-NIX finds PETSc through pkg-config
+      printf 'export PKG_CONFIG_PATH="%s/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"\n' "$STACK_PETSC"
+      printf 'export PETSC_DIR="%s"\n' "$STACK_PETSC"
+    else
+      printf '# PETSc is not in the stack; add --with-petsc to build it.\n'
+    fi
   } >>"$ENV_SH"
 
   cat >>"$ENV_SH" <<EOF
@@ -1380,6 +1427,7 @@ Build stack ready: $STACK_DIR
   C++ deps:   $([[ "$WITH_DEPS" == true ]] && echo "$STACK_DEPS" || echo "(skipped)")
   ADIOS2:     $([[ "$WITH_ADIOS2" == true ]] && echo "$STACK_ADIOS2 (python=$([[ "$WITH_ADIOS2_PYTHON" == true ]] && echo on || echo off))" || echo "(not built; --with-adios2)")
   Ascent:     $ascent_summary
+  PETSc:      $([[ "$WITH_PETSC" == true ]] && echo "$STACK_PETSC" || echo "(not built; --with-petsc)")
   Compiler:   $MPICXX_EXECUTABLE
   Fingerprint:$COMPILER_FINGERPRINT
 
@@ -1441,7 +1489,7 @@ check_stack() {
   build_fingerprint
 
   local name path
-  for name in python deps adios2 ascent; do
+  for name in python deps adios2 petsc ascent; do
     path="$(stamp_path "$name")"
     if [[ -f "$path" ]]; then
       log "stamp $name: present"
@@ -1581,6 +1629,26 @@ check_stack() {
     fi
   fi
 
+  if [[ -f "$(stamp_path petsc)" ]]; then
+    local petsc_items=()
+    if [[ -f "$STAMP_DIR/petsc.meta" ]]; then
+      local item
+      while IFS= read -r item || [[ -n "$item" ]]; do
+        petsc_items+=("$item")
+      done <"$STAMP_DIR/petsc.meta"
+    else
+      petsc_items=("script:$REPO_ROOT/scripts/install_petsc.sh")
+    fi
+    if [[ "$(cat "$(stamp_path petsc)")" != "$(compute_stamp petsc "${petsc_items[@]}")" ]]; then
+      err "petsc stamp does not match current compiler/cache fingerprint (rerun with --force if intended)"
+      failed=1
+    fi
+    if [[ ! -f "$STACK_PETSC/lib/pkgconfig/PETSc.pc" ]]; then
+      err "PETSc pkg-config file missing under $STACK_PETSC"
+      failed=1
+    fi
+  fi
+
   if [[ -d "$STACK_ADIOS2" ]]; then
     if ! compgen -G "$STACK_ADIOS2/lib*/cmake/adios2" >/dev/null; then
       err "ADIOS2 CMake package missing under $STACK_ADIOS2"
@@ -1689,15 +1757,19 @@ main() {
     [[ -d "$STACK_DIR" ]] || die "stack directory not found: $STACK_DIR"
     # Recover the cache used at install time so the fingerprint (and stamp
     # recompute) match when the user omits --cache. Ascent-only stacks may not
-    # have deps.meta, so prefer the Ascent metadata when it is available.
+    # have deps.meta, so prefer the Ascent metadata when it is available and
+    # fall back to the deps and then the PETSc metadata.
     if [[ -z "$CACHE_FILE" ]]; then
       local meta_cache=""
       if [[ -f "$STAMP_DIR/ascent.meta" ]]; then
         meta_cache="$(awk -F= '/^cache_path=/ {print $2; exit}' "$STAMP_DIR/ascent.meta" 2>/dev/null || true)"
       fi
-      if [[ -z "$meta_cache" && -f "$STAMP_DIR/deps.meta" ]]; then
-        meta_cache="$(sed -n 's/^cache://p' "$STAMP_DIR/deps.meta" | head -n 1)"
-      fi
+      local meta
+      for meta in deps petsc; do
+        if [[ -z "$meta_cache" && -f "$STAMP_DIR/$meta.meta" ]]; then
+          meta_cache="$(sed -n 's/^cache://p' "$STAMP_DIR/$meta.meta" | head -n 1)"
+        fi
+      done
       if [[ -n "$meta_cache" && -f "$meta_cache" ]]; then
         CACHE_FILE="$meta_cache"
         log "Using cache from stack metadata: $CACHE_FILE"
@@ -1752,6 +1824,9 @@ main() {
     fi
   fi
   if [[ "$IS_CROSS" == true ]]; then
+    if [[ "$WITH_PETSC" == true ]]; then
+      die "--with-petsc is not supported for cross-compilation; use a PETSc provided for the target"
+    fi
     if [[ "$WITH_ADIOS2" == true && ( -z "$CACHE_FILE" || "$(cache_system_processor)" != "aarch64" ) ]]; then
       die "cross-built ADIOS2 requires an aarch64 CMake cache (FFS float format is target-specific)"
     fi
@@ -1768,6 +1843,7 @@ main() {
   prepare_python
   install_deps_component
   install_adios2_component
+  install_petsc_component
   install_ascent_component
   wire_python_paths
   write_env_sh
