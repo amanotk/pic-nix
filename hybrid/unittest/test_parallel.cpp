@@ -3,6 +3,8 @@
 
 #include "nix/nix.hpp"
 
+#include "elliptic/elliptic.hpp"
+
 #include <mpi.h>
 
 #include <iostream>
@@ -44,14 +46,19 @@ int main(int argc, char** argv)
     return 1;
   }
 
-  Catch::Session session;
-  const int      parse_result = session.applyCommandLine(argc, argv);
-  if (parse_result != 0) {
+  // PETSc, in a build with it (the command line is Catch's)
+  if (elliptic::Solver::initialize(nullptr, nullptr) != 0) {
+    std::cerr << "failed to initialize the elliptic solver backend." << std::endl;
     MPI_Finalize();
-    return parse_result;
+    return 1;
   }
 
-  const int result = session.run();
+  Catch::Session session;
+  int            result = session.applyCommandLine(argc, argv);
+  if (result == 0) {
+    result = session.run();
+  }
+  elliptic::Solver::finalize();
   MPI_Finalize();
   return result;
 }

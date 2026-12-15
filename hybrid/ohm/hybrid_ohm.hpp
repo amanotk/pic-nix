@@ -77,13 +77,21 @@ public:
 
   ///
   /// The systems of the chunks of a rank, with the operations a solver needs from their owner:
-  /// the halo exchange of the electric field and global sums. pack() and unpack() move one
-  /// component (select_component()) of the right-hand side and of the electric field between
-  /// the interior cells and a flat buffer in chunk order.
+  /// the halo exchange of the electric field and global sums. pack() and unpack() move values
+  /// between the interior cells and a flat buffer in chunk order: pack() reads the quantity of
+  /// select_quantity() (a component of the right-hand side by default), and unpack() writes the
+  /// component of select_component() of the electric field.
   ///
   class Accessor : public elliptic::ChunkAccessor
   {
   public:
+    /// what pack() reads
+    enum class Quantity {
+      Source,        ///< the component of the right-hand side S
+      Charge,        ///< the charge moment q (the variable part of the diagonal)
+      ElectricField, ///< the component of the electric field (an initial guess)
+    };
+
     /// the system of a chunk
     virtual engine::OhmSystemView get_system(int index) const = 0;
 
@@ -96,6 +104,9 @@ public:
     /// the component (0, 1, 2 for x, y, z) that pack() and unpack() move
     void select_component(int component);
 
+    /// the quantity that pack() reads
+    void select_quantity(Quantity quantity);
+
     void build_global_index(std::vector<int>& index, Dims3D dims) const override;
     int  pack(float64* buffer, int size) override;
     int  unpack(float64* buffer, int size) override;
@@ -103,7 +114,8 @@ public:
     int  get_num_grids_total() const override;
 
   protected:
-    int component = 0;
+    int      component = 0;
+    Quantity quantity  = Quantity::Source;
   };
 
   HybridOhm(const Dims3D& global_dims, const OhmCoefficients& coefficients,
@@ -111,7 +123,7 @@ public:
 
   ~HybridOhm() override = default;
 
-  /// no backend options yet
+  /// options of the backend (`[parameter.ohm_petsc]` for "petsc"); none for the others
   int set_option(const nlohmann::json& config) override;
 
   /// called after each iteration with its number and the state of the solve

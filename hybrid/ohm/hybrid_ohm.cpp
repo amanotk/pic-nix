@@ -47,6 +47,11 @@ void HybridOhm::Accessor::select_component(int component)
   this->component = component;
 }
 
+void HybridOhm::Accessor::select_quantity(Quantity quantity)
+{
+  this->quantity = quantity;
+}
+
 void HybridOhm::Accessor::build_global_index(std::vector<int>& index, Dims3D dims) const
 {
   assert(static_cast<int>(index.size()) >= get_num_grids_total());
@@ -65,7 +70,17 @@ int HybridOhm::Accessor::pack(float64* buffer, int size)
 
   int count = 0;
   for_each_cell(*this, [&](const engine::OhmSystemView& system, int iz, int iy, int ix, int jj) {
-    buffer[jj] = system.source(iz, iy, ix, current_component::current_x + component);
+    switch (quantity) {
+    case Quantity::Source:
+      buffer[jj] = system.source(iz, iy, ix, current_component::current_x + component);
+      break;
+    case Quantity::Charge:
+      buffer[jj] = system.source(iz, iy, ix, current_component::charge);
+      break;
+    case Quantity::ElectricField:
+      buffer[jj] = system.electric_field(iz, iy, ix, component);
+      break;
+    }
     ++count;
   });
   return count;

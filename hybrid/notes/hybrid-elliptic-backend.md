@@ -130,12 +130,35 @@ The preconditioners were first named `"ssor"` and `"redblack"`; as both are Gaus
 
 The default preconditioner is `"jacobi"`: as fast as red-black on the large runs, one halo exchange per iteration (red-black needs three), no constraint on the grid, and independent of the decomposition. GS stays the default solver, so the references stay bitwise. The CG runs of `beam` (block_gs), `circular` (gs) and `riemann1d` (jacobi) are compared with the GS references within a tolerance (`hybrid_compare_output --fixed-rtol`).  
 
+### Step 3 results  
+
+`HybridOhmPetsc` (`ohm/hybrid_ohm_petsc.*`, built only with PETSc) follows `PicPoissonPetsc`: an `Impl` derived from `elliptic::PetscInterface` on the periodic DMDA. The matrix holds the constant Laplacian; each solve sets the diagonal with `MatDiagonalSet` and solves the three components in turn through the scalar scatter (the accessor packs the charge, a source component or a field component, `Accessor::select_quantity`). The KSP absolute tolerance is `tol * |S| / sqrt(3)` with the unpreconditioned norm, so the joint relative residual stays below `tol`. The scatter is rebuilt only when the cells of some rank change (an `MPI_LOR` of a local comparison). PETSc does not read the command line (it would warn about `-c` and `-t`); options come from `[parameter.ohm_petsc]` or `PETSC_OPTIONS`. Non-periodic domains are rejected.  
+
+`circular`, 512 x 256 cells, 16 ranks, `ohm_tolerance = 1e-5`, 6 steps (mean iterations, Ohm time):  
+
+| `mie` | $`d_e / \Delta x`$ | cg + jacobi | petsc gamg | petsc hypre | petsc hypre, reused PC |
+| --- | --- | --- | --- | --- | --- |
+| 100 | 8 | 15 (0.11 s) | 3.8 (0.35 s) | 1.9 (0.45 s) | 1.9 (0.20 s) |
+| 25 | 16 | 25 (0.16 s) | 4.7 (0.39 s) | 2.2 (0.46 s) | 2.2 (0.22 s) |
+| 6.25 | 33 | 39 (0.22 s) | 4.9 (0.40 s) | | 2.9 (0.24 s) |
+| 1.56 | 65 | 48 (0.26 s) | 4.9 (0.39 s) | | 2.3 (0.22 s) |
+
+The CG iterations grow more slowly than $`d_e / \Delta x`$ here because $`d_e`$ approaches the box size ($`L / 2 \pi = 1`$): the condition number is bounded by the ratio of the largest to the smallest wavenumber squared, so for $`d_e \gtrsim L / 2 \pi`$ the CG iterations grow with the number of cells instead. Hypre with a reused preconditioner breaks even with CG near $`d_e / \Delta x \approx 30`$; PETSc should win for stiffer or larger problems.  
+
+Moving data between the chunks and the DMDA (10 scatters per solve) took at most 0.018 s of the 0.14 s `KSPSolve` time (hypre, one node; the scatter events include the ghost updates of PETSc's own matrix products). Across nodes it costs more, since the DMDA partition rarely matches the chunk ownership. To reduce it later: drop the 3 residual `MatMult`s, move the 3 components with one dof-3 DMDA, or align the DMDA partition with a static chunk layout.  
+
+Multigrid keeps the iterations flat but sets up again at every stage; at this size native CG is faster. Resetting the PC before each set-up made GAMG restarts bitwise but cost 2.6 times the Ohm time (GAMG reuses its interpolation across set-ups), so the restart of a GAMG run is compared within 1e-8 instead; a rebalance stays bitwise.  
+
 ## Open questions  
 
 1. Key names `ohm_solver`, `ohm_preconditioner`, `[parameter.ohm_petsc]`: accepted, may be revisited.  
 2. PETSc in `scripts/prepare_build_stack.sh` (`--with-petsc`), as a separate PR on `develop`: accepted, not done. Today the local PETSc is the spack one (3.21.1 with hypre, the same OpenMPI 5.0.3).  
 
 ## Later  
+
+- **Halo exchange slowdown on large grids.** `circular` at fixed $`d_e / \Delta x = 16`$ on 16 ranks: the CG iterations stay flat (21, 25, 27 on 256 x 128, 512 x 256, 1024 x 512), but the `halo` stage time jumps from 0.18 s to 2.1 s between 512 x 256 and 1024 x 512 (1.7 s with 128 instead of 512 chunks), so CG (0.16 s -> 2.3 s) falls behind PETSc hypre (0.82 s). The non-Ohm halo exchanges grow too (0.4-0.5 s in the PETSc run). Suspected: the 512 x 256 problem fits the 128 MB L3 of the EPYC 7402P and the larger one does not; not confirmed. Affects all of Hybrid, not only the Ohm solve.  
+- **Vacuum and density cavities.** Where the density vanishes, the diagonal term q vanishes and the system becomes a local Laplacian: CG iterations grow with the size of the vacuum region in cells (GS faster still), while multigrid stays flat. This is the main case for `ohm_solver = "petsc"`; add a test problem with a vacuum region to measure it (an all-vacuum periodic domain is singular).  
+- **Preconditioner reuse.** `ksp_reuse_preconditioner` halves the hypre time on `circular` but never rebuilds the preconditioner; rebuild it every N steps instead.  
 
 - Exchange only the three electric field components with one ghost layer in the CG iteration (today the halo exchange of the six field components with two layers is reused, about four times the data).  
 

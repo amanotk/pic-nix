@@ -8,7 +8,8 @@
 
 namespace hybrid
 {
-/// the Ohm's law solver named by config.name (`ohm_solver`): "gs" or "cg"
+/// the Ohm's law solver named by config.name (`ohm_solver`): "gs", "cg", or "petsc" (only in a
+/// build with PICNIX_ENABLE_PETSC)
 std::shared_ptr<HybridOhm> make_ohm_solver(const Dims3D&          global_dims,
                                            const OhmCoefficients& coefficients,
                                            const OhmSolverConfig& config);

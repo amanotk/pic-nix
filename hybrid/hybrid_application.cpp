@@ -73,6 +73,10 @@ HybridApplication::HybridApplication(int argc, char** argv, PtrInterface interfa
 void HybridApplication::initialize(int argc, char** argv)
 {
   base_type::initialize(argc, argv);
+  // PETSc, in a build with it; the command line is not PETSc's (its options come from
+  // `[parameter.ohm_petsc]` or the PETSC_OPTIONS environment variable)
+  assert_mpi(elliptic::Solver::initialize(nullptr, nullptr) == 0,
+             "failed to initialize the elliptic solver backend");
   for (int mode = 0; mode < NumBoundaryModes; ++mode) {
     for (int iz = 0; iz < 3; ++iz) {
       for (int iy = 0; iy < 3; ++iy) {
@@ -99,6 +103,9 @@ void HybridApplication::finalize()
     }
     communicators_initialized = false;
   }
+  // the solver holds PETSc objects
+  ohm_solver_.reset();
+  assert_mpi(elliptic::Solver::finalize() == 0, "failed to finalize the elliptic solver backend");
   base_type::finalize();
 }
 
@@ -295,6 +302,17 @@ void HybridApplication::read_push_configuration()
   if (parameter.contains("ohm_preconditioner") && ohm_config_.name != "cg") {
     throw std::invalid_argument("Hybrid ohm_preconditioner applies only to ohm_solver = \"cg\"");
   }
+  if (parameter.contains("ohm_petsc") && ohm_config_.name != "petsc") {
+    throw std::invalid_argument("Hybrid ohm_petsc applies only to ohm_solver = \"petsc\"");
+  }
+  if (ohm_config_.name == "petsc") {
+    // the PETSc grid is periodic
+    for (int dir = 0; dir < 3; ++dir) {
+      if (chunkmap->get_neighbor_coord(0, -1, dir) < 0) {
+        throw std::invalid_argument("Hybrid ohm_solver = \"petsc\" requires a periodic domain");
+      }
+    }
+  }
   if (ohm_config_.max_iterations <= 0) {
     throw std::invalid_argument("Hybrid ohm_max_iterations must be positive");
   }
@@ -309,6 +327,12 @@ void HybridApplication::read_push_configuration()
     throw std::invalid_argument("Hybrid cfl_max must be positive and finite");
   }
   create_ohm_solver();
+  if (parameter.contains("ohm_petsc")) {
+    if (!parameter["ohm_petsc"].is_object() ||
+        ohm_solver_->set_option(parameter["ohm_petsc"]) != 0) {
+      throw std::invalid_argument("Hybrid ohm_petsc must be a table of valid PETSc options");
+    }
+  }
 
   // the electron entropy is a constant of the run and must agree on all chunks
   // entropy = {min(value), -max(value)} over all chunks
