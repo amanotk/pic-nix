@@ -4,11 +4,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-namespace
-{
-constexpr double tolerance = 1.0e-13;
-}
-
 TEST_CASE("fluid_to_moment matches legacy combined fluid moment")
 {
   const float64 fluid[hybrid::num_fluid_components] = {1.2, 0.3,  -0.2, 0.4,  0.9485643171120767,
@@ -60,74 +55,4 @@ TEST_CASE("accelerated fluid + kinetic moment accumulation fills ohm_moment")
   REQUIRE(ohm(1, 1, 1, hybrid::moment_component::stress_xx) ==
           Catch::Approx((-2 * (1.0 * 0.5 * 0.5 + 0.3) + 0.5 * (0.7 * 0.2 * 0.2 + 0.4) + 1.5 * 0.03 -
                          0.25 * 0.04)));
-}
-
-TEST_CASE("solve_ssor2_electric adapts chunk arrays to solver workspace")
-{
-  constexpr int interior_nz = 2;
-  constexpr int interior_ny = 2;
-  constexpr int interior_nx = 2;
-  constexpr int total_nz    = interior_nz + 2;
-  constexpr int total_ny    = interior_ny + 2;
-  constexpr int total_nx    = interior_nx + 2;
-
-  nix::Array4D<float64> field  = xt::zeros<float64>({total_nz, total_ny, total_nx, 6});
-  nix::Array4D<float64> source = xt::zeros<float64>({total_nz, total_ny, total_nx, 4});
-  float64               coeff  = 1.5;
-  for (int iz = 0; iz < total_nz; ++iz) {
-    for (int iy = 0; iy < total_ny; ++iy) {
-      for (int ix = 0; ix < total_nx; ++ix) {
-        source(iz, iy, ix, 0) = coeff;
-        source(iz, iy, ix, 1) = 2.0 * coeff;
-        source(iz, iy, ix, 2) = -3.0 * coeff;
-        source(iz, iy, ix, 3) = 1.0 * coeff;
-      }
-    }
-  }
-  // fill boundary
-  for (int iz = 0; iz < total_nz; ++iz) {
-    for (int iy = 0; iy < total_ny; ++iy) {
-      field(iz, iy, 0, 0)            = 2.0;
-      field(iz, iy, 0, 1)            = -3.0;
-      field(iz, iy, 0, 2)            = 1.0;
-      field(iz, iy, total_nx - 1, 0) = 2.0;
-      field(iz, iy, total_nx - 1, 1) = -3.0;
-      field(iz, iy, total_nx - 1, 2) = 1.0;
-    }
-  }
-  for (int iz = 0; iz < total_nz; ++iz) {
-    for (int ix = 0; ix < total_nx; ++ix) {
-      field(iz, 0, ix, 0)            = 2.0;
-      field(iz, 0, ix, 1)            = -3.0;
-      field(iz, 0, ix, 2)            = 1.0;
-      field(iz, total_ny - 1, ix, 0) = 2.0;
-      field(iz, total_ny - 1, ix, 1) = -3.0;
-      field(iz, total_ny - 1, ix, 2) = 1.0;
-    }
-  }
-  for (int iy = 0; iy < total_ny; ++iy) {
-    for (int ix = 0; ix < total_nx; ++ix) {
-      field(0, iy, ix, 0)            = 2.0;
-      field(0, iy, ix, 1)            = -3.0;
-      field(0, iy, ix, 2)            = 1.0;
-      field(total_nz - 1, iy, ix, 0) = 2.0;
-      field(total_nz - 1, iy, ix, 1) = -3.0;
-      field(total_nz - 1, iy, ix, 2) = 1.0;
-    }
-  }
-
-  const auto stats =
-      hybrid::engine::solve_ssor2_electric(field, source, 1, interior_nx, 1, interior_ny, 1,
-                                           interior_nz, 20.0, 0.5, 2.0, 4.0, 100, 1.0e-5);
-
-  REQUIRE(stats.converged);
-  for (int iz = 1; iz <= interior_nz; ++iz) {
-    for (int iy = 1; iy <= interior_ny; ++iy) {
-      for (int ix = 1; ix <= interior_nx; ++ix) {
-        REQUIRE(field(iz, iy, ix, 0) == Catch::Approx(2.0).margin(1.0e-6));
-        REQUIRE(field(iz, iy, ix, 1) == Catch::Approx(-3.0).margin(1.0e-6));
-        REQUIRE(field(iz, iy, ix, 2) == Catch::Approx(1.0).margin(1.0e-6));
-      }
-    }
-  }
 }

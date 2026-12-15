@@ -1,13 +1,8 @@
 // -*- C++ -*-
-#include "engine/ohm_solver.hpp"
+#include "ohm/hybrid_ohm.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
-
-namespace
-{
-constexpr double tolerance = 1.0e-13;
-}
 
 TEST_CASE("Ohm source constructs cross-B and pressure divergence terms")
 {
@@ -38,82 +33,28 @@ TEST_CASE("Ohm source constructs cross-B and pressure divergence terms")
   }
 }
 
-TEST_CASE("SSOR2 coefficients match legacy light-speed scaled Laplacian")
+TEST_CASE("Ohm coefficients match legacy light-speed scaled Laplacian")
 {
-  const auto coeff = hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0);
+  const auto coeff = hybrid::compute_ohm_coefficients(20.0, 0.5, 2.0, 4.0);
   REQUIRE(coeff.laplacian_x == Catch::Approx(1600.0));
   REQUIRE(coeff.laplacian_y == Catch::Approx(100.0));
   REQUIRE(coeff.laplacian_z == Catch::Approx(25.0));
   REQUIRE(coeff.diagonal_minus_2_laplacian == Catch::Approx(3450.0));
 }
 
-TEST_CASE("SSOR2 coefficients drop the Laplacian along dimensions without extent")
+TEST_CASE("Ohm coefficients drop the Laplacian along dimensions without extent")
 {
   // two dimensions (x, y)
-  const auto xy =
-      hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0, true, true, false);
+  const auto xy = hybrid::compute_ohm_coefficients(20.0, 0.5, 2.0, 4.0, true, true, false);
   REQUIRE(xy.laplacian_x == Catch::Approx(1600.0));
   REQUIRE(xy.laplacian_y == Catch::Approx(100.0));
   REQUIRE(xy.laplacian_z == 0.0);
   REQUIRE(xy.diagonal_minus_2_laplacian == Catch::Approx(3400.0));
 
   // one dimension (x)
-  const auto x =
-      hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0, true, false, false);
+  const auto x = hybrid::compute_ohm_coefficients(20.0, 0.5, 2.0, 4.0, true, false, false);
   REQUIRE(x.laplacian_x == Catch::Approx(1600.0));
   REQUIRE(x.laplacian_y == 0.0);
   REQUIRE(x.laplacian_z == 0.0);
   REQUIRE(x.diagonal_minus_2_laplacian == Catch::Approx(3200.0));
-}
-
-TEST_CASE("SSOR2 update produces legacy relaxed solution")
-{
-  const auto    coeff = hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0);
-  const float64 src[hybrid::num_ohm_source_components] = {1.2, 0.09225, 0.009749999999999995,
-                                                          0.005999999999999998};
-  const std::array<float64, 3> left                    = {0.1, -0.2, 0.05};
-  const std::array<float64, 3> right                   = {0.3, -0.1, 0.15};
-  const std::array<float64, 3> back                    = {0.15, -0.15, 0.08};
-  const std::array<float64, 3> front                   = {0.25, -0.12, 0.12};
-  const std::array<float64, 3> down                    = {0.18, -0.18, 0.07};
-  const std::array<float64, 3> up                      = {0.22, -0.16, 0.13};
-
-  const std::array<float64, 3> expected = {0.19995718880389432, -0.14936551054705613,
-                                           0.09996696801112656};
-  for (int component = 0; component < 3; ++component) {
-    const auto value = hybrid::engine::ssor2_update(
-        src, left[component], right[component], back[component], front[component], down[component],
-        up[component], coeff, component + hybrid::current_component::current_x);
-    REQUIRE(value == Catch::Approx(expected[component]).epsilon(tolerance));
-  }
-}
-
-TEST_CASE("SSOR2 residual matches legacy error formula")
-{
-  const auto    coeff = hybrid::engine::compute_ssor2_coefficients(20.0, 0.5, 2.0, 4.0);
-  const float64 src[hybrid::num_ohm_source_components] = {1.2, 0.09225, 0.009749999999999995,
-                                                          0.005999999999999998};
-  const std::array<float64, 3> eb                      = {0.2, -0.15, 0.1};
-  const std::array<float64, 3> left                    = {0.1, -0.2, 0.05};
-  const std::array<float64, 3> right                   = {0.3, -0.1, 0.15};
-  const std::array<float64, 3> back                    = {0.15, -0.15, 0.08};
-  const std::array<float64, 3> front                   = {0.25, -0.12, 0.12};
-  const std::array<float64, 3> down                    = {0.18, -0.18, 0.07};
-  const std::array<float64, 3> up                      = {0.22, -0.16, 0.13};
-
-  const std::array<float64, 3> expected = {0.14774999999997362, -2.18974999999989,
-                                           0.11400000000003274};
-  for (int component = 0; component < 3; ++component) {
-    const auto residual = hybrid::engine::ssor2_residual(
-        src, eb[component], left[component], right[component], back[component], front[component],
-        down[component], up[component], coeff, component + hybrid::current_component::current_x);
-    REQUIRE(residual == Catch::Approx(expected[component]).epsilon(1.0e-12));
-  }
-}
-
-TEST_CASE("SSOR2 convergence check uses relative error tolerance")
-{
-  REQUIRE_FALSE(hybrid::engine::ssor2_converged(100.0, 1.0, 1.0e-5, 5, 100));
-  REQUIRE(hybrid::engine::ssor2_converged(1.0e-12, 1.0, 1.0e-5, 5, 100));
-  REQUIRE_FALSE(hybrid::engine::ssor2_converged(100.0, 1.0, 1.0e-5, 100, 100));
 }

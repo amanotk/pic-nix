@@ -9,8 +9,7 @@
 namespace hybrid
 {
 PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, float64 delt,
-                                    float64 electron_entropy, const engine::Ssor2Config& ssor2,
-                                    float64 cfl_limit)
+                                    float64 electron_entropy, float64 cfl_limit)
 {
   auto          data            = chunk.state();
   const float64 light_speed     = data.light_speed;
@@ -29,9 +28,6 @@ PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, floa
       delt,
       {light_speed, adiabatic_index, qme, qmi, electron_entropy},
       {delx, dely, delz},
-      engine::compute_ssor2_coefficients(light_speed, delx, dely, delz, chunk.has_xdim(),
-                                         chunk.has_ydim(), chunk.has_zdim()),
-      ssor2,
       cfl_limit,
   };
 }

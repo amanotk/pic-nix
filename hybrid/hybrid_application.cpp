@@ -10,6 +10,7 @@
 #include "diag/history.hpp"
 #include "diag/hybrid_diag.hpp"
 #include "diag/particle.hpp"
+#include "ohm/hybrid_ohm_factory.hpp"
 
 #include <algorithm>
 #include <array>
@@ -179,6 +180,11 @@ float64 HybridApplication::allreduce_max(float64 value)
   return value;
 }
 
+elliptic::Solver& HybridApplication::ohm_solver()
+{
+  return *ohm_solver_;
+}
+
 StageProfile& HybridApplication::profile()
 {
   return profile_;
@@ -263,6 +269,18 @@ void HybridApplication::attach_workspaces()
   }
 }
 
+void HybridApplication::create_ohm_solver()
+{
+  // every chunk has the same grid spacing and speed of light
+  auto&        chunk        = static_cast<HybridChunk&>(*chunkvec.front());
+  const Dims3D global_dims  = {ndims[0], ndims[1], ndims[2]};
+  const auto   coefficients = compute_ohm_coefficients(
+      chunk.state().light_speed, chunk.get_delx(), chunk.get_dely(), chunk.get_delz(),
+      chunk.has_xdim(), chunk.has_ydim(), chunk.has_zdim());
+  ohm_solver_ =
+      std::make_unique<elliptic::Solver>(make_ohm_solver(global_dims, coefficients, ohm_config_));
+}
+
 void HybridApplication::read_push_configuration()
 {
   auto parameter = cfgparser->get_parameter();
@@ -271,6 +289,7 @@ void HybridApplication::read_push_configuration()
   scheme_ = make_scheme(model_);
 
   // Ohm's law solver and CFL limit
+  ohm_config_.name           = parameter.value("ohm_solver", std::string("ssor2"));
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
   cfl_limit_                 = parameter.value("cfl_max", 1.0);
@@ -288,6 +307,7 @@ void HybridApplication::read_push_configuration()
   if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
     throw std::invalid_argument("Hybrid cfl_max must be positive and finite");
   }
+  create_ohm_solver();
 
   // the electron entropy is a constant of the run and must agree on all chunks
   // entropy = {min(value), -max(value)} over all chunks
@@ -462,7 +482,7 @@ PushParameters HybridApplication::make_push_parameters()
 {
   auto& first_chunk = static_cast<HybridChunk&>(*chunkvec.front());
   return hybrid::make_push_parameters(model_, first_chunk, cfgparser->get_delt(), electron_entropy_,
-                                      ohm_config_, cfl_limit_);
+                                      cfl_limit_);
 }
 
 void HybridApplication::push()

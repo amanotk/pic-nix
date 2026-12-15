@@ -4,12 +4,30 @@
 
 #include "engine/fluid_primitives.hpp"
 #include "engine/ohm_source.hpp"
-#include "engine/ssor2.hpp"
+#include "nix/array_types.hpp"
 
-#include <stdexcept>
+#include <array>
 
 namespace hybrid::engine
 {
+///
+/// Ohm's law system of one chunk for a solver: the electric field (components 0..2 of
+/// electric_field, with ghost cells) and the source term (charge moment, then the right-hand side
+/// of each component), with the interior bounds and the global index (z, y, x) of the first
+/// interior cell
+///
+struct OhmSystemView {
+  nix::Array4D<float64>& electric_field;
+  nix::Array4D<float64>& source;
+  int                    Lbx;
+  int                    Ubx;
+  int                    Lby;
+  int                    Uby;
+  int                    Lbz;
+  int                    Ubz;
+  std::array<int, 3>     offset;
+};
+
 /// Ohm moments moment[num_moment_components] of the two fluids of fluid[num_fluid_components]
 inline void fluid_to_moment(const float64 fluid[num_fluid_components], float64 ion_charge_to_mass,
                             float64 electron_charge_to_mass, float64 moment[num_moment_components])
@@ -140,27 +158,19 @@ public:
     }
   }
 
-  /// the system for the solver, with the unknown electric field in electric_field
-  OhmSystemView view(nix::Array4D<float64>& electric_field)
+  ///
+  /// the system for the solver, with the unknown electric field in electric_field and the global
+  /// index (z, y, x) of the first interior cell
+  ///
+  OhmSystemView view(nix::Array4D<float64>& electric_field, const std::array<int, 3>& offset)
   {
-    return {electric_field, source, Lbx, Ubx, Lby, Uby, Lbz, Ubz};
+    return {electric_field, source, Lbx, Ubx, Lby, Uby, Lbz, Ubz, offset};
   }
 
 private:
   int Lbz, Ubz, Lby, Uby, Lbx, Ubx;
 };
 
-inline OhmSolveStats solve_ssor2_electric(nix::Array4D<float64>& field_cell,
-                                          nix::Array4D<float64>& ohm_source, int Lbx, int Ubx,
-                                          int Lby, int Uby, int Lbz, int Ubz, float64 light_speed,
-                                          float64 spacing_x, float64 spacing_y, float64 spacing_z,
-                                          int max_iterations, float64 tolerance)
-{
-  Ssor2Workspace workspace = {field_cell, ohm_source, Lbx, Ubx, Lby, Uby, Lbz, Ubz};
-  const auto     coeff = compute_ssor2_coefficients(light_speed, spacing_x, spacing_y, spacing_z);
-  const Ssor2Config config{max_iterations, tolerance};
-  return solve_ssor2(workspace, coeff, config);
-}
 } // namespace hybrid::engine
 
 #endif
