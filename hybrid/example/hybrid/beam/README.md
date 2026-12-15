@@ -33,7 +33,7 @@ To run it, add `core = "fluid"` to the `[parameter]` table of a copy of `config.
 With half the particles, it takes about half the time.  
 The waves grow at the rates of the linear theory, as with the kinetic core, but start later ($`t \approx 63`$ instead of 50) from the lower noise of the core.  
 The quicklook script then takes the core energy from the ion fluid.  
-The history diagnostic does not include the fluid energy, so the total energy is not checked in this case.  
+The total energy is the sum of the `history.txt` columns, including the energy of the fluid core (`fluid_ion`).  
 
 ## Running  
 

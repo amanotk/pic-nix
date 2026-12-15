@@ -1,0 +1,62 @@
+# Hybrid: status and open items
+
+The Hybrid module is experimental. This note lists what has been done since the port and what is left, so that the plan is not lost between pieces of work. It replaces the earlier reorganization notes, whose items are done or carried over below.  
+
+## Layout
+
+| Part | Role |
+|---|---|
+| `hybrid_application.*` | common work only: configuration, model checks, chunk setup and rebalance, halo exchange, particle migration, diagnostics; `push()` builds the step parameters and calls the scheme |
+| `hybrid_chunk.*` | accepted state (fluid, fields, kinetic moments, particles), serialization, halo exchange of a `HaloRequest`, physical boundaries; it owns a `Workspace` but does not know its type |
+| `hybrid_model.hpp` | `Units` (`cc`, `lp`, `mie`, `gamma`), `Model` (`qntf` or `hybrid`, kinetic species, charged ion fluid, `scheme`), and the normalization of the configuration |
+| `hybrid_cfgparser.hpp` | configuration checks, and the parameters an example fixes (`delh` from the domain length, `Ns` from the species count) |
+| `scheme/scheme.hpp` | the `Scheme` interface (create the workspace of a chunk, initialize, step) and `make_scheme()`; `QntfRk3Scheme` (`rk3.*`) and `HybridPcc2Scheme` (`pcc2.*`) |
+| `scheme/workspace.*` | `StageWorkspace` (PCC2) and `Rk3Workspace`, the scratch arrays of a step and their halo requests |
+| `scheme/services.hpp` | `SchemeServices`, the narrow interface through which schemes and components reach the application |
+| `scheme/{phase_speed,field_fluid,ohm,kinetic}.*` | the components a scheme calls |
+| `engine/` | the numerical kernels: MC2 (`engine::Mc2Solver`), Ohm's law and SSOR2, phase speeds, fluid primitives, particle push and moments |
+| `diag/` | the `history`, `field`, `fluid` and `particle` diagnostics, in the `mpiio`, `posix` and `adios` I/O modes |
+
+## Done (December 2026)
+
+- Model/scheme refactor (#103–#114): one application and one chunk; a scheme per model with its own workspace; halo requests; components behind `SchemeServices`; the `scheme` key.  
+- Clean-ups (#115, #117): `nix::typedefs` imported as in `pic/`; the background field, `FieldState`, `VectorState` and `engine/pcc2.hpp` removed; one `GridSpacing`; `engine::Mc2Solver` as the MC2 handler class.  
+- I/O: `posix` verified (#116), particle diagnostic (#118), ADIOS2 output (#119).  
+- Python readers with named arrays and `picnix.moment` (#120, #121).  
+- Configuration: `Ny`, `Nz`, `Cy` and `Cz` default to 1 (#122); the examples set `Ns`, and the beam and anisotropy examples take plasma betas (#123).  
+- Generalized hybrid model, with a charged ion fluid next to the kinetic species; the beam example runs it with `core = "fluid"` (#124).  
+- The fluid energies in `history.txt`.  
+
+## Open items
+
+### Numerics
+
+- **HLL phase speed (numerical cooling).** The phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber, several Alfvén speeds in kinetic runs. The dissipation damps the particle noise too strongly and cools the ions: the total energy drops by about 3 % (firehose example, Npc 256) to 9 % (Npc 128), and by 0.4 % in the beam example (t = 100, Npc 512). The loss shrinks with more particles and barely changes with a finer grid. With a fluid bulk plasma (generalized hybrid) it matters more. The choice of phase speed for kinetic runs needs experiments; `history.txt` now gives the total energy directly.  
+
+### Elliptic solver
+
+- **PETSc backend for the Ohm solve** (`hybrid-elliptic-backend.md`). The `elliptic/` module needs a diagonal that varies in space and from stage to stage, three right-hand sides, no null-space removal, a spacing per direction, and later non-periodic boundaries. SSOR2 stays the default; PETSc stays opt-in.  
+
+### Performance
+
+- Compile-time 1D/2D versions of the MC2 fluxes, SSOR2 sweeps and filters, as in `pic/` (the particle kernels already have them).  
+- Particle sorting by cell and SIMD push/deposit, as in PIC; with it, `engine/moment.hpp` harmonized with `pic/`, and the Boris pusher and shape functions of `nix` instead of `engine/particle.hpp` and `engine/interpolation.hpp`. This changes the summation order, so the results are not bitwise identical.  
+- Parallel efficiency (77 % at 16 ranks for anisotropy): fewer and overlapped halo exchanges (today one per SSOR2 iteration), particle migration.  
+- Benchmarks: 2D anisotropy (128 x 128, Npc 64, 16 ranks, about 36 ms/step) and 2D vortex (100 x 100, about 2.9 ms/step); per-stage times are in `log.msgpack` (`push.stage`).  
+
+### Features and coverage
+
+- Field output decimation.  
+- The other `picnix` tools (such as `picnix-hdf5-convert`) with Hybrid output.  
+- Kinetic magnetic reconnection example (`mrx`), parked on the choice of the electron entropy.  
+- More generalized-hybrid examples, such as the energetic-particle problems of the legacy code (`cosmicray`, `drift`).  
+- The nightly ADIOS2 job runs on `main`, so the Hybrid ADIOS2 tests first run in CI after a release merge (or by hand on `develop`).  
+
+### Long term
+
+- A kinetic model with the full Maxwell equations (with the displacement current).  
+
+## Not planned
+
+- **Adaptive time step for QNTF.** QNTF keeps a fixed `delt`: an adaptive step would need outputs scheduled in physical time in `nix`, and checkpoints that store the step. The allowed step depends on the solution (in the vortex example a step chosen from the initial state is about four times too large once shocks form), so `cfl_max` stops a run whose Courant number exceeds it instead.  
+- **Separate QNTF and kinetic applications.** Superseded by one application with a scheme per model, which also leaves room for the generalized hybrid model.  

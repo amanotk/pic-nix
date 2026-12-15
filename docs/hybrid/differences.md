@@ -15,9 +15,10 @@ empty.
 - Only the `history`, `field`, `fluid`, and `particle` diagnostics exist (see
   [Diagnostics](models.md#diagnostics)). There is no `load`, `resource`,
   `pickup_tracker`, `tracker`, or `ascent` diagnostic.  
-- `history.txt` records the magnetic energy and the kinetic energy of each
-  kinetic species only, with no electric energy, fluid energy, or divergence
-  errors.  
+- `history.txt` records the magnetic energy, the energies of the electron and
+  ion fluids, and the kinetic energy of each kinetic species, with no electric
+  energy or divergence errors. Their sum is the total energy of the model,
+  which neglects the electric energy.  
 - The output is read with `picnix.hybrid.Run`, which returns named arrays (see
   [Reading the Output](../reading.md)). The other `picnix` tools,
   such as `picnix-hdf5-convert`, have not been tested with Hybrid output.  

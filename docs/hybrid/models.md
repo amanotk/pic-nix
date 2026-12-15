@@ -116,7 +116,7 @@ Hybrid provides four diagnostics, scheduled with the common keys described in
 
 | Name | Output | Content |
 | --- | --- | --- |
-| `history` | `history.txt` | Step, time, magnetic energy $`B^2 / 2`$, and the kinetic energy of each kinetic species. |
+| `history` | `history.txt` | Step, time, magnetic energy $`B^2 / 2`$, the energies of the electron and ion fluids (`fluid_ele`, `fluid_ion`: $`\rho v^2 / 2 + p / (\gamma - 1)`$, zero for the inactive ion fluid of standard hybrid), and the kinetic energy of each kinetic species. |
 | `field` | `<basedir>/<prefix>/` | Electric and magnetic fields at cell centers. |
 | `fluid` | `<basedir>/<prefix>/` | Electron and ion fluids and, with `Ns > 0`, the moments of each kinetic species. |
 | `particle` | `<basedir>/<prefix>/` | Random samples of the particles of each kinetic species: position, velocity, and ID. |
