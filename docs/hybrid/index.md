@@ -66,29 +66,27 @@ every I/O mode; ADIOS2 output also needs the optional `adios` extra of the
 Python module (see [ADIOS2 output](../framework/io.md#adios2-output)):  
 
 ```python
-import picnix.hybrid
+import picnix
 
 run = picnix.hybrid.Run("data/profile.msgpack")
 field = run.read_at("field", 200)
 fluid = run.read_at("fluid", 200)
-B = field["B"]          # (Nz, Ny, Nx, 3)
-rho_i = fluid["ion"][..., 0]
+B = field["B"]                      # (Nz, Ny, Nx, 3)
+rho_i = fluid["ion"]["den"]         # (Nz, Ny, Nx)
+massflux = fluid["massflux"]        # (Nz, Ny, Nx, Ns, 4), with kinetic species
+particle = run.read_at("particle", 200)
+x = particle[0]["x"]                # (Np, 3), kinetic species 0
 ```
 
-| Diagnostic | Key | Shape | Components |
+| Diagnostic | Key | Shape | Contents |
 | --- | --- | --- | --- |
 | `field` | `E`, `B` | `(Nz, Ny, Nx, 3)` | x, y, z |
-| `fluid` | `ele`, `ion` | `(Nz, Ny, Nx, 5)` | 0 mass density, 1-3 velocity, 4 pressure |
-| `fluid` | `kin` (only with `Ns > 0`) | `(Nz, Ny, Nx, Ns, 10)` | 0 mass density, 1-3 momentum density, 4-9 momentum flux (xx, yy, zz, xy, yz, zx) |
+| `fluid` | `ele`, `ion` | dicts of `den`, `vel`, `pre` | mass density, velocity `(..., 3)`, pressure |
+| `fluid` | `massflux` (only with `Ns > 0`) | `(Nz, Ny, Nx, Ns, 4)` | mass density and mass flux |
+| `fluid` | `momflux` (only with `Ns > 0`) | `(Nz, Ny, Nx, Ns, 6)` | momentum flux (xx, yy, zz, xy, yz, zx) |
+| `particle` | one dict per species | `x`, `u` `(Np, 3)`, `id` `(Np,)` | position, velocity, particle ID |
 
-Both diagnostics also return the cell-center coordinates `xc`, `yc`, and
-`zc`.  
-
-The `particle` diagnostic returns one array per kinetic species, `up00`,
-`up01`, and so on, of shape `(Np, 6)`: the position x, y, z and the velocity
-vx, vy, vz. `read_particle_id_at` returns the particle IDs in the same order:  
-
-```python
-particle = run.read_at("particle", 200)["up00"]        # (Np, 6)
-ids = run.read_particle_id_at("particle", 200)["up00"]  # (Np,)
-```
+Both grid diagnostics also return the cell-center coordinates `xc`, `yc`, and
+`zc`. [Reading the Output](../reading.md) defines the moments and describes
+`picnix.moment`, which derives the bulk velocity and the pressure tensor from
+them.  

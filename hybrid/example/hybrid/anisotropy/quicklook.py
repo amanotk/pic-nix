@@ -33,19 +33,23 @@ class Run(picnix.hybrid.Run):
         Nz = self.Nz
         tt = np.zeros((Nstep,), dtype=np.float64)
         bb = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
-        um = np.zeros((Nstep, Nz, Ny, Nx, Ns, 10), dtype=np.float64)
+        massflux = np.zeros((Nstep, Nz, Ny, Nx, Ns, 4), dtype=np.float64)
+        momflux = np.zeros((Nstep, Nz, Ny, Nx, Ns, 6), dtype=np.float64)
 
         # read
         for i, step in enumerate(self.get_step("field")):
             tt[i] = self.get_time_at("field", step)
             bb[i, ...] = self.read_at("field", step)["B"]
-            um[i, ...] = self.read_at("fluid", step)["kin"]
+            fluid = self.read_at("fluid", step)
+            massflux[i, ...] = fluid["massflux"]
+            momflux[i, ...] = fluid["momflux"]
 
         # store as dict
         self.data = dict(
             tt=tt,
             bb=bb,
-            um=um,
+            massflux=massflux,
+            momflux=momflux,
         )
 
     def linear_theory(self):
@@ -109,14 +113,15 @@ class Run(picnix.hybrid.Run):
     def beta_history(self):
         tt = self.data["tt"]
         bb = self.data["bb"]
-        um = self.data["um"]
+        massflux = self.data["massflux"]
+        momflux = self.data["momflux"]
 
         # parallel and perpendicular ion betas from the pressure tensor in the rest frame of
         # the ions, and the energy of the transverse magnetic field, averaged over the domain
-        ro = um[..., 0, 0]
-        pxx = um[..., 0, 4] - um[..., 0, 1] ** 2 / ro
-        pyy = um[..., 0, 5] - um[..., 0, 2] ** 2 / ro
-        pzz = um[..., 0, 6] - um[..., 0, 3] ** 2 / ro
+        pressure = picnix.moment.pressure(massflux[..., 0, :], momflux[..., 0, :])
+        pxx = pressure[..., 0]
+        pyy = pressure[..., 1]
+        pzz = pressure[..., 2]
         bpar = 2 * pxx.mean(axis=(1, 2, 3)) / B0**2
         bper = (pyy + pzz).mean(axis=(1, 2, 3)) / B0**2
         db2 = (bb[..., 1] ** 2 + bb[..., 2] ** 2).mean(axis=(1, 2, 3)) / B0**2

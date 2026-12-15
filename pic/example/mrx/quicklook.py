@@ -14,7 +14,7 @@ plt.rcParams.update({"font.size": 12})
 import picnix
 
 
-class Run(picnix.Run):
+class Run(picnix.pic.Run):
     def __init__(self, profile, boundary=True):
         super().__init__(profile)
         self.plot_chunk_boundary = boundary
@@ -27,11 +27,10 @@ class Run(picnix.Run):
 
         data = self.read_at("field", step)
         yc = data["yc"]
-        uf = data["uf"]
-        data["um"]
+        B = data["B"]
         iy = yc.size // 2
 
-        return 0.5 * np.sum(np.abs(uf[:, iy, :, 4]) * delh) / (b0 * self.Nz)
+        return 0.5 * np.sum(np.abs(B[:, iy, :, 1]) * delh) / (b0 * self.Nz)
 
     def plot_reconnected_flux(self, time, flux, filename):
         fig = plt.figure(1, figsize=(8, 6), dpi=120)
@@ -63,8 +62,8 @@ class Run(picnix.Run):
         data = self.read_at("field", step)
         xc = data["xc"] / L
         yc = data["yc"] / L
-        uf = data["uf"]
-        um = data["um"]
+        B = data["B"]
+        massflux = data["massflux"]
         tt = self.get_time_at("field", step) / T
         xlim = (0, self.Nx * self.delh / L)
         ylim = (0, self.Ny * self.delh / L)
@@ -99,11 +98,11 @@ class Run(picnix.Run):
         X, Y = np.broadcast_arrays(xc[None, :], yc[:, None])
 
         # plot
-        roe = um[..., 0, 0].mean(axis=(0,))
-        roi = um[..., 1, 0].mean(axis=(0,))
-        vex = um[..., 0, 1].mean(axis=(0,)) / (roe + 1e-32)
-        vix = um[..., 1, 1].mean(axis=(0,)) / (roi + 1e-32)
-        bz = uf[..., 5].mean(axis=(0,))
+        roe = massflux[..., 0, 0].mean(axis=(0,))
+        roi = massflux[..., 1, 0].mean(axis=(0,))
+        vex = massflux[..., 0, 1].mean(axis=(0,)) / (roe + 1e-32)
+        vix = massflux[..., 1, 1].mean(axis=(0,)) / (roi + 1e-32)
+        bz = B[..., 2].mean(axis=(0,))
 
         # normalization and smoothing
         win = np.hanning(3)[:, None] * np.hanning(3)[None, :]

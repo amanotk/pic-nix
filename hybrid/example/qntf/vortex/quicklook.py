@@ -45,13 +45,13 @@ class Run(picnix.hybrid.Run):
         """2D maps (y, x) at step: mass density, total temperature, Bz and Az"""
         field = self.read_at("field", step)
         fluid = self.read_at("fluid", step)
-        ele = fluid["ele"][0]
-        ion = fluid["ion"][0]
+        ele = {key: value[0] for key, value in fluid["ele"].items()}
+        ion = {key: value[0] for key, value in fluid["ion"].items()}
         B = field["B"][0]
         return {
             "t": self.get_time_at("fluid", step),
-            "rho": ion[..., 0] + ele[..., 0],
-            "T": (ion[..., 4] + ele[..., 4]) / (ion[..., 0] / ION_MASS),
+            "rho": ion["den"] + ele["den"],
+            "T": (ion["pre"] + ele["pre"]) / (ion["den"] / ION_MASS),
             "Bz": B[..., 2],
             "Az": get_vector_potential2d(B[..., 0], B[..., 1], self.delh, self.delh),
         }

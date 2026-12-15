@@ -6,7 +6,8 @@ Usage:
     compare_adios.py <adios_profile> <mpiio_profile> --steps 0 1 --prefixes field
 
 Both outputs are read with ``picnix.hybrid.Run``; at every step, each array of each
-prefix (and, for a particle prefix, the particle IDs) must be bitwise identical.
+prefix (for a particle prefix, the positions, velocities and IDs of every species) must
+be bitwise identical.
 Exit status: 0 if the outputs match, 1 if they differ, 2 on an error.
 """
 
@@ -17,12 +18,22 @@ import numpy as np
 import picnix.hybrid
 
 
+def flatten(data, name=""):
+    """the arrays of the nested dicts and lists returned by the reader, keyed by path"""
+    if isinstance(data, dict):
+        items = data.items()
+    elif isinstance(data, list):
+        items = enumerate(data)
+    else:
+        return {name: data}
+    result = {}
+    for key, value in items:
+        result.update(flatten(value, f"{name}/{key}" if name else str(key)))
+    return result
+
+
 def read(run, prefix, step):
-    data = dict(run.read_at(prefix, step))
-    if run.get_diag_handler(prefix).get_name() == "particle":
-        ids = run.read_particle_id_at(prefix, step)
-        data.update({f"{name}_id": np.asarray(value) for name, value in ids.items()})
-    return data
+    return flatten(run.read_at(prefix, step))
 
 
 def compare(adios, mpiio, prefix, step):

@@ -132,10 +132,17 @@ def test_fluid_without_kinetic_species(tmp_path):
 
     assert set(data) == {"ele", "ion", "xc", "yc", "zc"}
     ix = np.arange(NX)
-    np.testing.assert_array_equal(data["ele"][0, 0], ix[:, None] * 100.0 + np.arange(5))
-    np.testing.assert_array_equal(
-        data["ion"][0, 0], ix[:, None] * 100.0 + np.arange(5, 10)
-    )
+    for name, first in (("ele", 0), ("ion", 5)):
+        fluid = data[name]
+        assert set(fluid) == {"den", "vel", "pre"}
+        assert fluid["den"].shape == (1, 1, NX)
+        assert fluid["vel"].shape == (1, 1, NX, 3)
+        assert fluid["pre"].shape == (1, 1, NX)
+        np.testing.assert_array_equal(fluid["den"][0, 0], ix * 100.0 + first)
+        np.testing.assert_array_equal(
+            fluid["vel"][0, 0], ix[:, None] * 100.0 + first + np.arange(1, 4)
+        )
+        np.testing.assert_array_equal(fluid["pre"][0, 0], ix * 100.0 + first + 4)
     assert run.get_step("fluid").tolist() == [2]
     assert run.get_time("fluid").tolist() == [1.0]
 
@@ -144,15 +151,36 @@ def test_fluid_with_kinetic_species(tmp_path):
     run = picnix.hybrid.Run(str(make_run(tmp_path, NS)))
     data = run.read_at("fluid", 2)
 
-    assert set(data) == {"ele", "ion", "kin", "xc", "yc", "zc"}
-    assert data["kin"].shape == (1, 1, NX, NS, 10)
-    np.testing.assert_allclose(
-        data["kin"][0, 0, 3, 1], 300.0 + 10.0 + np.arange(10) * 0.1
-    )
+    assert set(data) == {"ele", "ion", "massflux", "momflux", "xc", "yc", "zc"}
+    assert data["massflux"].shape == (1, 1, NX, NS, 4)
+    assert data["momflux"].shape == (1, 1, NX, NS, 6)
+    expected = 300.0 + 10.0 + np.arange(10) * 0.1
+    np.testing.assert_allclose(data["massflux"][0, 0, 3, 1], expected[0:4])
+    np.testing.assert_allclose(data["momflux"][0, 0, 3, 1], expected[4:10])
+    for array in (data["massflux"], data["momflux"], data["ele"]["vel"]):
+        assert not array.flags.owndata
 
 
-def test_particle_is_returned_as_stored(tmp_path):
+def test_particle_is_returned_per_species(tmp_path):
     run = picnix.hybrid.Run(str(make_run(tmp_path, NS, particle=True)))
+    data = run.read_at("particle", 2)
+
+    assert len(data) == NS
+    for species, particle in enumerate(data):
+        assert set(particle) == {"x", "u", "id"}
+        expected = particles(species, 3 + species)
+        np.testing.assert_array_equal(particle["x"], expected[:, 0:3])
+        np.testing.assert_array_equal(particle["u"], expected[:, 3:6])
+        assert particle["id"].dtype == np.uint64
+        np.testing.assert_array_equal(
+            particle["id"], species * 100 + np.arange(3 + species)
+        )
+        assert not particle["x"].flags.owndata
+        assert not particle["u"].flags.owndata
+
+
+def test_raw_particle_reader_is_unchanged(tmp_path):
+    run = picnix.Run(str(make_run(tmp_path, NS, particle=True)))
     data = run.read_at("particle", 2)
     ids = run.read_particle_id_at("particle", 2)
 

@@ -16,6 +16,7 @@ nav:
   - Framework:
       - Application Configuration: framework/application.md
       - Diagnostics and I/O: framework/io.md
+      - Reading the Output: reading.md
       - Command-Line Tools: cli.md
   - Fully Kinetic (Particle-in-Cell):
       - Configuration: configuration.md

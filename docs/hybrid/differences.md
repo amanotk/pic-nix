@@ -19,7 +19,7 @@ empty.
   kinetic species only, with no electric energy, fluid energy, or divergence
   errors.  
 - The output is read with `picnix.hybrid.Run`, which returns named arrays (see
-  [Reading the output](index.md#reading-the-output)). The other `picnix` tools,
+  [Reading the Output](../reading.md)). The other `picnix` tools,
   such as `picnix-hdf5-convert`, have not been tested with Hybrid output.  
 
 ## Configuration

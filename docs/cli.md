@@ -41,8 +41,10 @@ Open a run through the reader of its module, passing `<basedir>/profile.msgpack`
 
 | Module | Reader |
 | --- | --- |
-| Fully kinetic PIC | `picnix.Run` |
-| Hybrid (experimental) | `picnix.hybrid.Run`; see [Reading the output](hybrid/index.md#reading-the-output) |
+| Fully kinetic PIC | `picnix.pic.Run` (named arrays) or `picnix.Run` (datasets as stored) |
+| Hybrid (experimental) | `picnix.hybrid.Run` |
+
+[Reading the Output](reading.md) describes the arrays they return.  
 
 ## Python commands
 

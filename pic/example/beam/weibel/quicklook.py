@@ -13,7 +13,7 @@ plt.rcParams.update({"font.size": 12})
 import picnix
 
 
-class Run(picnix.Run):
+class Run(picnix.pic.Run):
     def __init__(self, profile, boundary=True):
         super().__init__(profile)
         self.plot_chunk_boundary = boundary
@@ -23,8 +23,8 @@ class Run(picnix.Run):
         qm = [particle["qm"] for particle in self.config["parameter"]["particle"]]
         xc = data["xc"]
         yc = data["yc"]
-        uf = data["uf"]
-        um = data["um"]
+        B = data["B"]
+        massflux = data["massflux"]
         tt = self.get_time_at("field", step)
         xlim = (0, self.Nx * self.delh)
         ylim = (0, self.Ny * self.delh)
@@ -52,7 +52,7 @@ class Run(picnix.Run):
 
         ## density
         plt.sca(axs[0])
-        ro = um[..., 0].sum(axis=(0, 3)) / um.shape[0] / 2
+        ro = massflux[..., 0].sum(axis=(0, 3)) / massflux.shape[0] / 2
         plt.pcolormesh(X, Y, ro, shading="nearest")
         # colorbar
         plt.colorbar(cax=cxs[0], orientation="horizontal")
@@ -61,7 +61,7 @@ class Run(picnix.Run):
 
         ## magnetic field strength
         plt.sca(axs[1])
-        b0 = (uf[..., 3] ** 2 + uf[..., 4] ** 2 + uf[..., 5] ** 2).mean(axis=(0))
+        b0 = (B[..., 0] ** 2 + B[..., 1] ** 2 + B[..., 2] ** 2).mean(axis=(0))
         plt.pcolormesh(X, Y, b0, shading="nearest")
         plt.colorbar(cax=cxs[1], orientation="horizontal")
         cxs[1].xaxis.set_ticks_position("top")
@@ -73,7 +73,7 @@ class Run(picnix.Run):
         plt.sca(axs[2])
         jz = np.zeros((Ny, Nx))
         for i in range(len(qm)):
-            jz[...] += qm[i] * um[..., i, 3].mean(axis=(0))
+            jz[...] += qm[i] * massflux[..., i, 3].mean(axis=(0))
         plt.pcolormesh(X, Y, jz, shading="nearest")
         plt.colorbar(cax=cxs[2], orientation="horizontal")
         cxs[2].xaxis.set_ticks_position("top")
