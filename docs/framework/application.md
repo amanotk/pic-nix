@@ -35,11 +35,7 @@ normal use. A configuration has three required top-level sections:
 
 [parameter]
   Nx = 512
-  Ny = 1
-  Nz = 1
   Cx = 64
-  Cy = 1
-  Cz = 1
   delt = 0.01
   delh = 1.0
   # The remaining parameters depend on the module and the example.
@@ -55,14 +51,17 @@ from scratch.
 
 ## Grid and chunks
 
-The framework requires these `[parameter]` keys:  
+The framework reads these `[parameter]` keys:  
 
-| Key | Meaning |
-| --- | --- |
-| `Nx`, `Ny`, `Nz` | Global cell counts. |
-| `Cx`, `Cy`, `Cz` | Chunk counts along each direction. |
-| `delt` | Time step. |
-| `delh` | Uniform cell size. |
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Nx`, `Ny`, `Nz` | `Nx` required, `Ny` and `Nz` 1 | Global cell counts. |
+| `Cx`, `Cy`, `Cz` | `Cx` required, `Cy` and `Cz` 1 | Chunk counts along each direction. |
+| `delt` | required | Time step. |
+| `delh` | required | Uniform cell size. |
+
+A one- or two-dimensional run may leave out the cell and chunk counts of the
+unused directions; they are filled in as 1 and stored in the profile.  
 
 Each cell count must be divisible by its corresponding chunk count. Chunks are
 the unit of work distributed between MPI processes and moved by dynamic load

@@ -38,18 +38,15 @@ available problems.
 
 [parameter]
   Nx = 512
-  Ny = 1
-  Nz = 1
   Cx = 64
-  Cy = 1
-  Cz = 1
   delt = 0.01
   delh = 1.0
   # The remaining parameters depend on the selected example.
 ```
 
-The grid keys `Nx`, `Ny`, `Nz`, `Cx`, `Cy`, `Cz`, `delt`, and `delh` are
-required by the framework; see [Grid and chunks](framework/application.md#grid-and-chunks).  
+The grid keys `Nx`, `Cx`, `delt`, and `delh` are required by the framework;
+`Ny`, `Nz`, `Cy`, and `Cz` default to 1. See
+[Grid and chunks](framework/application.md#grid-and-chunks).  
 
 The remaining `[parameter]` keys define the initial condition and are specific
 to each example executable. Consult its `config.toml` and `main.cpp`, or its

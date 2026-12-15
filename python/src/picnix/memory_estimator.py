@@ -34,11 +34,11 @@ def estimate(config, **kwargs):
     data = load_config(config)
     parameter = {**data["parameter"], **kwargs}
     nx = parameter["Nx"]
-    ny = parameter["Ny"]
-    nz = parameter["Nz"]
+    ny = parameter.get("Ny", 1)
+    nz = parameter.get("Nz", 1)
     cx = parameter["Cx"]
-    cy = parameter["Cy"]
-    cz = parameter["Cz"]
+    cy = parameter.get("Cy", 1)
+    cz = parameter.get("Cz", 1)
     ns = parameter["Ns"]
     nb = parameter.get("nb", 2)
     nproc = parameter.get("nproc", 1)

@@ -179,6 +179,7 @@ public:
 
     // check the parameter section
     if (object["parameter"].is_null() == false) {
+      fill_default_parameters(object["parameter"]);
       status = status & check_mandatory_parameters(object["parameter"]);
       status = status & check_dimensions(object["parameter"]);
     } else {
@@ -317,12 +318,21 @@ public:
     return true;
   }
 
+  /// the number of cells and chunks along y and z default to 1 (a 1D or 2D run)
+  virtual void fill_default_parameters(json& parameter)
+  {
+    for (auto key : {"Ny", "Nz", "Cy", "Cz"}) {
+      if (parameter.is_object() && parameter.contains(key) == false) {
+        parameter[key] = 1;
+      }
+    }
+  }
+
   virtual bool check_mandatory_parameters(json& parameter)
   {
     bool status = true;
 
-    std::vector<std::string> mandatory_parameters = {"Nx", "Ny", "Nz",   "Cx",
-                                                     "Cy", "Cz", "delt", "delh"};
+    std::vector<std::string> mandatory_parameters = {"Nx", "Cx", "delt", "delh"};
 
     for (auto key : mandatory_parameters) {
       if (parameter[key].is_null()) {

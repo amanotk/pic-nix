@@ -28,11 +28,7 @@
 
 [parameter]
   Nx = 400
-  Ny = 1
-  Nz = 1
   Cx = 4
-  Cy = 1
-  Cz = 1
   Ns = 0
   scheme = 'rk3'
   cc = 1.0e+4

@@ -36,10 +36,8 @@ interval = 1000
 [parameter]
 Nx = 256
 Ny = 256
-Nz = 1
 Cx = 16
 Cy = 16
-Cz = 1
 Ns = 3
 cc = 1.0
 wp = 1.0
