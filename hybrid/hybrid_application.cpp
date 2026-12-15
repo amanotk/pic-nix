@@ -10,6 +10,7 @@
 #include "diag/history.hpp"
 #include "diag/hybrid_diag.hpp"
 #include "diag/particle.hpp"
+#include "ohm/hybrid_ohm_factory.hpp"
 
 #include <algorithm>
 #include <array>
@@ -72,6 +73,10 @@ HybridApplication::HybridApplication(int argc, char** argv, PtrInterface interfa
 void HybridApplication::initialize(int argc, char** argv)
 {
   base_type::initialize(argc, argv);
+  // PETSc, in a build with it; the command line is not PETSc's (its options come from
+  // `[parameter.ohm_petsc]` or the PETSC_OPTIONS environment variable)
+  assert_mpi(elliptic::Solver::initialize(nullptr, nullptr) == 0,
+             "failed to initialize the elliptic solver backend");
   for (int mode = 0; mode < NumBoundaryModes; ++mode) {
     for (int iz = 0; iz < 3; ++iz) {
       for (int iy = 0; iy < 3; ++iy) {
@@ -98,6 +103,9 @@ void HybridApplication::finalize()
     }
     communicators_initialized = false;
   }
+  // the solver holds PETSc objects
+  ohm_solver_.reset();
+  assert_mpi(elliptic::Solver::finalize() == 0, "failed to finalize the elliptic solver backend");
   base_type::finalize();
 }
 
@@ -158,12 +166,9 @@ bool HybridApplication::is_root() const
   return thisrank == 0;
 }
 
-std::pair<float64, float64> HybridApplication::allreduce_sum(float64 first, float64 second)
+void HybridApplication::allreduce_sum(float64* values, int count)
 {
-  const float64 local[2]  = {first, second};
-  float64       global[2] = {};
-  MPI_Allreduce(local, global, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-  return {global[0], global[1]};
+  MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 }
 
 int64 HybridApplication::allreduce_sum(int64 value)
@@ -177,6 +182,11 @@ float64 HybridApplication::allreduce_max(float64 value)
 {
   MPI_Allreduce(MPI_IN_PLACE, &value, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
   return value;
+}
+
+elliptic::Solver& HybridApplication::ohm_solver()
+{
+  return *ohm_solver_;
 }
 
 StageProfile& HybridApplication::profile()
@@ -263,6 +273,18 @@ void HybridApplication::attach_workspaces()
   }
 }
 
+void HybridApplication::create_ohm_solver()
+{
+  // every chunk has the same grid spacing and speed of light
+  auto&        chunk        = static_cast<HybridChunk&>(*chunkvec.front());
+  const Dims3D global_dims  = {ndims[0], ndims[1], ndims[2]};
+  const auto   coefficients = compute_ohm_coefficients(
+      chunk.state().light_speed, chunk.get_delx(), chunk.get_dely(), chunk.get_delz(),
+      chunk.has_xdim(), chunk.has_ydim(), chunk.has_zdim());
+  ohm_solver_ =
+      std::make_unique<elliptic::Solver>(make_ohm_solver(global_dims, coefficients, ohm_config_));
+}
+
 void HybridApplication::read_push_configuration()
 {
   auto parameter = cfgparser->get_parameter();
@@ -271,10 +293,26 @@ void HybridApplication::read_push_configuration()
   scheme_ = make_scheme(model_);
 
   // Ohm's law solver and CFL limit
+  ohm_config_.name           = parameter.value("ohm_solver", std::string("gs"));
+  ohm_config_.preconditioner = parameter.value("ohm_preconditioner", std::string("jacobi"));
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
   cfl_limit_                 = parameter.value("cfl_max", 1.0);
   ohm_log_                   = parameter.value("ohm_log", false);
+  if (parameter.contains("ohm_preconditioner") && ohm_config_.name != "cg") {
+    throw std::invalid_argument("Hybrid ohm_preconditioner applies only to ohm_solver = \"cg\"");
+  }
+  if (parameter.contains("ohm_petsc") && ohm_config_.name != "petsc") {
+    throw std::invalid_argument("Hybrid ohm_petsc applies only to ohm_solver = \"petsc\"");
+  }
+  if (ohm_config_.name == "petsc") {
+    // the PETSc grid is periodic
+    for (int dir = 0; dir < 3; ++dir) {
+      if (chunkmap->get_neighbor_coord(0, -1, dir) < 0) {
+        throw std::invalid_argument("Hybrid ohm_solver = \"petsc\" requires a periodic domain");
+      }
+    }
+  }
   if (ohm_config_.max_iterations <= 0) {
     throw std::invalid_argument("Hybrid ohm_max_iterations must be positive");
   }
@@ -287,6 +325,13 @@ void HybridApplication::read_push_configuration()
   }
   if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
     throw std::invalid_argument("Hybrid cfl_max must be positive and finite");
+  }
+  create_ohm_solver();
+  if (parameter.contains("ohm_petsc")) {
+    if (!parameter["ohm_petsc"].is_object() ||
+        ohm_solver_->set_option(parameter["ohm_petsc"]) != 0) {
+      throw std::invalid_argument("Hybrid ohm_petsc must be a table of valid PETSc options");
+    }
   }
 
   // the electron entropy is a constant of the run and must agree on all chunks
@@ -462,7 +507,7 @@ PushParameters HybridApplication::make_push_parameters()
 {
   auto& first_chunk = static_cast<HybridChunk&>(*chunkvec.front());
   return hybrid::make_push_parameters(model_, first_chunk, cfgparser->get_delt(), electron_entropy_,
-                                      ohm_config_, cfl_limit_);
+                                      cfl_limit_);
 }
 
 void HybridApplication::push()
@@ -475,21 +520,21 @@ void HybridApplication::push()
 
     const PushParameters param = make_push_parameters();
 
-    // SSOR2 history, only kept if requested
-    std::ostringstream ssor_log;
+    // GS history, only kept if requested
+    std::ostringstream ohm_log_text;
     if (!ohm_log_ || thisrank != 0) {
-      ssor_log.setstate(std::ios_base::badbit);
+      ohm_log_text.setstate(std::ios_base::badbit);
     }
 
-    StepContext context{*this, model_, param, curstep, ssor_log};
+    StepContext context{*this, model_, param, curstep, ohm_log_text};
     scheme_->step(context);
 
     if (ohm_log_ && thisrank == 0) {
       StageProfile::Scope log_scope(profile_, "ohm_log");
-      const auto          ssor_dir = std::filesystem::path(get_basedir()) / "ssor";
-      std::filesystem::create_directories(ssor_dir);
-      auto slog = diag::open_output(ssor_dir / ("step_" + std::to_string(curstep + 1) + ".log"));
-      slog << ssor_log.str();
+      const auto          ohm_dir = std::filesystem::path(get_basedir()) / "ohm";
+      std::filesystem::create_directories(ohm_dir);
+      auto slog = diag::open_output(ohm_dir / ("step_" + std::to_string(curstep + 1) + ".log"));
+      slog << ohm_log_text.str();
     }
   } catch (const std::exception& e) {
     std::cerr << "Hybrid push() failed: " << e.what() << std::endl;

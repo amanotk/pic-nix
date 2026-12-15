@@ -45,7 +45,7 @@ if(PICNIX_BUILD_HYBRID AND NOT PICNIX_BUILD_NIX)
   set(PICNIX_BUILD_NIX ON CACHE BOOL "Build nix module" FORCE)
 endif()
 
-if(PICNIX_BUILD_PIC AND NOT PICNIX_BUILD_ELLIPTIC)
+if((PICNIX_BUILD_PIC OR PICNIX_BUILD_HYBRID) AND NOT PICNIX_BUILD_ELLIPTIC)
   set(PICNIX_BUILD_ELLIPTIC ON CACHE BOOL "Build elliptic module" FORCE)
 endif()
 
@@ -57,14 +57,14 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/nix")
 find_package(Filesystem REQUIRED)
 
-# hybrid (optional)
-if(PICNIX_BUILD_HYBRID)
-  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/hybrid ${CMAKE_CURRENT_BINARY_DIR}/hybrid)
-endif()
-
 # elliptic (optional)
 if(PICNIX_BUILD_ELLIPTIC)
   add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/elliptic ${CMAKE_CURRENT_BINARY_DIR}/elliptic)
+endif()
+
+# hybrid (optional)
+if(PICNIX_BUILD_HYBRID)
+  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/hybrid ${CMAKE_CURRENT_BINARY_DIR}/hybrid)
 endif()
 
 # explicit PIC library

@@ -5,6 +5,7 @@
 #include "hybrid.hpp"
 #include "hybrid_model.hpp"
 #include "hybrid_profile.hpp"
+#include "ohm/hybrid_ohm.hpp"
 #include "scheme/scheme.hpp"
 #include "scheme/services.hpp"
 
@@ -14,6 +15,7 @@
 
 #include <array>
 #include <initializer_list>
+#include <memory>
 #include <ostream>
 
 namespace hybrid
@@ -49,15 +51,16 @@ public:
   int get_num_species() const;
 
 protected:
-  MpiCommVec              mpicommvec;
-  bool                    communicators_initialized = false;
-  Model                   model_;
-  std::unique_ptr<Scheme> scheme_; ///< time integration of the model
-  engine::Ssor2Config     ohm_config_       = {100, 1.0e-5};
-  float64                 cfl_limit_        = 1.0;
-  bool                    ohm_log_          = false; ///< write the SSOR2 history per step
-  float64                 electron_entropy_ = 0;
-  StageProfile            profile_; ///< wall-clock time of the push stages
+  MpiCommVec                        mpicommvec;
+  bool                              communicators_initialized = false;
+  Model                             model_;
+  std::unique_ptr<Scheme>           scheme_; ///< time integration of the model
+  OhmSolverConfig                   ohm_config_;
+  std::unique_ptr<elliptic::Solver> ohm_solver_; ///< Ohm's law solver (a HybridOhm)
+  float64                           cfl_limit_ = 1.0;
+  bool                              ohm_log_   = false; ///< write the Ohm solver history per step
+  float64                           electron_entropy_ = 0;
+  StageProfile                      profile_; ///< wall-clock time of the push stages
 
   void initialize(int argc, char** argv) override;
 
@@ -83,6 +86,9 @@ protected:
   /// read the time integration parameters and check them against the chunks
   void read_push_configuration();
 
+  /// the Ohm's law solver of the configuration, for the grid of the chunks
+  void create_ohm_solver();
+
   /// attach a zero-filled workspace to every chunk without one: after setup or a restart, and
   /// to the chunks received in a rebalance
   void attach_workspaces();
@@ -103,11 +109,13 @@ protected:
 
   void migrate_particles() override;
 
-  std::pair<float64, float64> allreduce_sum(float64 first, float64 second) override;
+  void allreduce_sum(float64* values, int count) override;
 
   int64 allreduce_sum(int64 value) override;
 
   float64 allreduce_max(float64 value) override;
+
+  elliptic::Solver& ohm_solver() override;
 
   StageProfile& profile() override;
 

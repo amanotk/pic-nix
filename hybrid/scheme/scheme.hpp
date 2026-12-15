@@ -21,7 +21,7 @@ struct StepContext {
   const Model&          model;
   const PushParameters& param;
   int                   step;    ///< the step being taken (curstep)
-  std::ostream&         ohm_log; ///< SSOR2 history; a disabled stream when not kept
+  std::ostream&         ohm_log; ///< GS history; a disabled stream when not kept
 };
 
 ///
@@ -49,8 +49,7 @@ public:
 
 /// parameters of a time step of the model on the grid of chunk (every chunk has the same spacing)
 PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, float64 delt,
-                                    float64 electron_entropy, const engine::Ssor2Config& ssor2,
-                                    float64 cfl_limit);
+                                    float64 electron_entropy, float64 cfl_limit);
 
 /// the scheme of a model (Model::scheme, or the default of the model: RK3 for qntf, PCC2 for
 /// hybrid)

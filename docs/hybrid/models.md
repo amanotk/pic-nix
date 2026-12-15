@@ -18,7 +18,8 @@ The electrons are a fluid with the finite mass `1 / mie` relative to the ion
 mass. Their pressure follows the adiabatic law with the constant entropy
 $`p_e / \rho_e^{\gamma}`$ of the initial state. The electric field is the
 solution of a generalized Ohm's law that includes the electron inertia; it is
-an elliptic equation, solved at every step with the SSOR2 iteration. The
+an elliptic equation, solved at every step with the solver that `ohm_solver`
+selects (the Gauss-Seidel iteration by default). The
 magnetic field advances by Faraday's law,  
 
 ```math
@@ -95,9 +96,32 @@ The Hybrid module reads these `[parameter]` keys:
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
 | `lp` | `1.0` | Ion inertial length at unit ion mass density; positive. |
 | `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
-| `ohm_max_iterations` | `100` | Iteration limit of the SSOR2 Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
-| `ohm_tolerance` | `1.0e-5` | Relative residual at which the SSOR2 solver stops. |
-| `ohm_log` | `false` | Write the SSOR2 residual history of every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
+| `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), `"cg"`, the preconditioned conjugate gradient method, or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
+| `ohm_petsc` | none | Table of PETSc options of the `"petsc"` solver (an error with another solver), without the leading `-`, e.g. `pc_type = "hypre"`. The defaults are `ksp_type = "cg"`, `ksp_norm_type = "unpreconditioned"` and `pc_type = "gamg"`; `ohm_tolerance` and `ohm_max_iterations` set the tolerances. The `PETSC_OPTIONS` environment variable is read as well; the command line is not. |
+| `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"gs"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell), `"block_gs"` (a forward and a backward Gauss-Seidel sweep within each chunk) or `"none"`. |
+| `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
+| `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
+| `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
+
+The number of GS iterations grows with the electron inertial length in
+units of the grid spacing, $`d_e / \Delta x`$. Below about one, as in the
+examples, GS converges in a few iterations and is the cheapest choice. When
+the grid resolves the electron scale, GS needs hundreds of iterations or
+more, and `ohm_solver = "cg"` is much faster: at $`d_e / \Delta x \approx 16`$
+and `ohm_tolerance = 1.0e-5` it takes about 25 iterations with the Jacobi
+preconditioner where GS takes about 1200, and the Ohm's law solve becomes 30
+times faster. The two solvers stop at different residuals, so their results
+agree only to about `ohm_tolerance`. The GS result also depends slightly on
+the chunk decomposition, while the CG result with `"jacobi"` or `"gs"`
+depends on it only through the round-off of the global sums.  
+
+The iterations of CG still grow in proportion to $`d_e / \Delta x`$.
+`ohm_solver = "petsc"` with a multigrid preconditioner keeps them nearly
+constant (4 to 5 with GAMG, 2 to 3 with `pc_type = "hypre"` where PETSc has
+hypre), but each step sets up the multigrid again, since the diagonal of
+Ohm's law changes with the density. On grids of $`10^5`$ cells this makes it
+slower than CG; it pays off for larger or stiffer problems. With GAMG, a
+restart reproduces the uninterrupted run only to about `ohm_tolerance`.  
 
 The time step is fixed. The Courant number is computed from the fastest signal
 speed of the scheme, including the whistler at the grid scale, and is checked

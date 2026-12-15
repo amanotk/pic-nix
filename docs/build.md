@@ -261,10 +261,10 @@ dependencies and PIC-NIX.
 | --- | --- | --- |
 | `BUILD_TESTING` | `OFF` | Build the C++ test suite. |
 | `PICNIX_BUILD_EXAMPLE` | `ON` | Build the PIC examples, into `<build>/example/pic/<name>`. |
-| `PICNIX_BUILD_HYBRID` | `OFF` | Build the experimental [Hybrid module](hybrid/index.md). |
+| `PICNIX_BUILD_HYBRID` | `OFF` | Build the experimental [Hybrid module](hybrid/index.md), with the elliptic solver module it uses. |
 | `PICNIX_BUILD_HYBRID_EXAMPLE` | `ON` | Build the Hybrid examples when the Hybrid module is enabled, into `<build>/example/hybrid/<name>` and `<build>/example/qntf/<name>`. |
 | `PICNIX_USE_SYSTEM_LIBS` | `ON` | Prefer installed dependencies before FetchContent. |
-| `PICNIX_ENABLE_PETSC` | `OFF` | Enable PETSc-based elliptic solvers. |
+| `PICNIX_ENABLE_PETSC` | `OFF` | Enable PETSc-based elliptic solvers: the Poisson solver of PIC and the `"petsc"` Ohm's law solver of Hybrid. |
 | `PICNIX_ENABLE_ASCENT` | `OFF` | Enable Ascent in-situ diagnostics. |
 | `PICNIX_ENABLE_ADIOS2` | `OFF` | Enable ADIOS2 diagnostic output. |
 | `MPI_THREAD_MULTIPLE` | `ON` | Compile for MPI thread-multiple support. |

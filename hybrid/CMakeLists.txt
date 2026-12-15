@@ -18,11 +18,17 @@ endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(NIX_BUILD_TESTING OFF CACHE BOOL "Build nix tests" FORCE)
   add_subdirectory(${PICNIX_DIR}/nix ${CMAKE_CURRENT_BINARY_DIR}/nix)
+  add_subdirectory(${PICNIX_DIR}/elliptic ${CMAKE_CURRENT_BINARY_DIR}/elliptic)
 endif()
 
 add_library(hybrid STATIC
   hybrid_application.cpp
   hybrid_chunk.cpp
+  ohm/hybrid_ohm.cpp
+  ohm/hybrid_ohm_cg.cpp
+  ohm/hybrid_ohm_factory.cpp
+  ohm/hybrid_ohm_gs.cpp
+  $<$<BOOL:${PICNIX_ENABLE_PETSC}>:ohm/hybrid_ohm_petsc.cpp>
   scheme/field_fluid.cpp
   scheme/kinetic.cpp
   scheme/ohm.cpp
@@ -38,7 +44,7 @@ target_include_directories(hybrid
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${PICNIX_DIR}
 )
-target_link_libraries(hybrid PUBLIC nix)
+target_link_libraries(hybrid PUBLIC elliptic nix)
 
 # examples grouped by model, built into <build>/example/hybrid and <build>/example/qntf
 if(PICNIX_BUILD_HYBRID_EXAMPLE)

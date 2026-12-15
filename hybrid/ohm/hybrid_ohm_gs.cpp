@@ -1,24 +1,15 @@
 // -*- C++ -*-
-#ifndef _HYBRID_ENGINE_SSOR2_HPP_
-#define _HYBRID_ENGINE_SSOR2_HPP_
+#include "hybrid_ohm_gs.hpp"
 
-#include "engine/ohm_solver.hpp"
-#include "nix/array_types.hpp"
-
-#include <algorithm>
 #include <cmath>
-#include <numeric>
 #include <stdexcept>
-#include <vector>
+#include <utility>
 
-namespace hybrid::engine
+namespace hybrid
 {
-struct Ssor2Config {
-  int     max_iterations = 100;
-  float64 tolerance      = 1.0e-5;
-};
-
-struct Ssor2Workspace {
+namespace
+{
+struct GsWorkspace {
   nix::Array4D<float64>& field;
   nix::Array4D<float64>& source;
   int                    Lbx;
@@ -29,7 +20,7 @@ struct Ssor2Workspace {
   int                    Ubz;
 };
 
-inline void ssor2_forward_sweep(Ssor2Workspace& workspace, const OhmSolverCoefficients& coeff)
+void gs_forward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff)
 {
   auto& eb  = workspace.field;
   auto& src = workspace.source;
@@ -57,7 +48,7 @@ inline void ssor2_forward_sweep(Ssor2Workspace& workspace, const OhmSolverCoeffi
   }
 }
 
-inline void ssor2_backward_sweep(Ssor2Workspace& workspace, const OhmSolverCoefficients& coeff)
+void gs_backward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff)
 {
   auto& eb  = workspace.field;
   auto& src = workspace.source;
@@ -85,8 +76,8 @@ inline void ssor2_backward_sweep(Ssor2Workspace& workspace, const OhmSolverCoeff
   }
 }
 
-inline std::pair<float64, float64> ssor2_local_residual(const Ssor2Workspace&        workspace,
-                                                        const OhmSolverCoefficients& coeff)
+std::pair<float64, float64> gs_local_residual(const GsWorkspace&     workspace,
+                                              const OhmCoefficients& coeff)
 {
   auto&       eb        = workspace.field;
   const auto& src       = workspace.source;
@@ -123,98 +114,85 @@ inline std::pair<float64, float64> ssor2_local_residual(const Ssor2Workspace&   
   return {error_sum, norm_sum};
 }
 
-class LegacySsor2 final : public OhmSolver
+GsWorkspace make_workspace(const engine::OhmSystemView& system)
 {
-public:
-  LegacySsor2(OhmSolverCoefficients coefficients, Ssor2Config config)
-      : coefficients_(coefficients), config_(config)
-  {
-  }
-
-  OhmSolveStats solve(OhmSolveContext& context) override
-  {
-    OhmSolveStats stats = {};
-    for (int iteration = 1; iteration <= config_.max_iterations; ++iteration) {
-      context.for_each_system([&](OhmSystemView& system) {
-        Ssor2Workspace workspace = {system.electric_field,
-                                    system.source,
-                                    system.Lbx,
-                                    system.Ubx,
-                                    system.Lby,
-                                    system.Uby,
-                                    system.Lbz,
-                                    system.Ubz};
-        ssor2_forward_sweep(workspace, coefficients_);
-      });
-      context.exchange_electric();
-      context.for_each_system([&](OhmSystemView& system) {
-        Ssor2Workspace workspace = {system.electric_field,
-                                    system.source,
-                                    system.Lbx,
-                                    system.Ubx,
-                                    system.Lby,
-                                    system.Uby,
-                                    system.Lbz,
-                                    system.Ubz};
-        ssor2_backward_sweep(workspace, coefficients_);
-      });
-      context.exchange_electric();
-
-      float64 local_error_sum = 0;
-      float64 local_norm_sum  = 0;
-      context.for_each_system([&](OhmSystemView& system) {
-        Ssor2Workspace workspace         = {system.electric_field,
-                                            system.source,
-                                            system.Lbx,
-                                            system.Ubx,
-                                            system.Lby,
-                                            system.Uby,
-                                            system.Lbz,
-                                            system.Ubz};
-        const auto [error_sum, norm_sum] = ssor2_local_residual(workspace, coefficients_);
-        local_error_sum += error_sum;
-        local_norm_sum += norm_sum;
-      });
-      const auto [error_sum, norm_sum] = context.global_reduce(local_error_sum, local_norm_sum);
-      stats.iterations                 = iteration;
-      stats.residual_norm              = std::sqrt(error_sum);
-      stats.source_norm                = std::sqrt(norm_sum);
-      stats.relative_residual          = stats.residual_norm / (stats.source_norm + 1.0e-32);
-      if (!std::isfinite(stats.relative_residual)) {
-        throw std::runtime_error("Hybrid SSOR2 produced a non-finite residual");
-      }
-      if (stats.relative_residual < config_.tolerance) {
-        stats.converged = true;
-      }
-      context.record_iteration(iteration, stats);
-      if (stats.converged) {
-        return stats;
-      }
-    }
-    return stats;
-  }
-
-private:
-  OhmSolverCoefficients coefficients_;
-  Ssor2Config           config_;
-};
-
-inline OhmSolveStats solve_ssor2(Ssor2Workspace& workspace, const OhmSolverCoefficients& coeff,
-                                 const Ssor2Config& config)
-{
-  OhmSolveContext context = {
-      [&](const OhmSystemOperation& operation) {
-        OhmSystemView system = {workspace.field, workspace.source, workspace.Lbx, workspace.Ubx,
-                                workspace.Lby,   workspace.Uby,    workspace.Lbz, workspace.Ubz};
-        operation(system);
-      },
-      []() {},
-      [](float64 error_sum, float64 norm_sum) { return std::pair{error_sum, norm_sum}; },
-      [](int, const OhmSolveStats&) {},
-  };
-  LegacySsor2 solver(coeff, config);
-  return solver.solve(context);
+  return {system.electric_field,
+          system.source,
+          system.Lbx,
+          system.Ubx,
+          system.Lby,
+          system.Uby,
+          system.Lbz,
+          system.Ubz};
 }
-} // namespace hybrid::engine
+} // namespace
 
-#endif
+int HybridOhmGs::update_mapping(elliptic::ChunkAccessor& accessor)
+{
+  static_cast<void>(accessor);
+  return 0;
+}
+
+int HybridOhmGs::copy_chunk_to_src(elliptic::ChunkAccessor& accessor)
+{
+  // the iteration works in place
+  return accessor.get_num_grids_total();
+}
+
+int HybridOhmGs::copy_sol_to_chunk(elliptic::ChunkAccessor& accessor)
+{
+  return accessor.get_num_grids_total();
+}
+
+int HybridOhmGs::solve(elliptic::ChunkAccessor& accessor)
+{
+  auto* ohm_accessor = as_ohm_accessor(accessor);
+  if (ohm_accessor == nullptr) {
+    return 1;
+  }
+  auto&      systems    = *ohm_accessor;
+  const int  num_chunks = systems.get_num_chunks();
+  const auto sweep      = [&](auto&& kernel) {
+    for (int i = 0; i < num_chunks; ++i) {
+      GsWorkspace workspace = make_workspace(systems.get_system(i));
+      kernel(workspace);
+    }
+  };
+
+  stats = {};
+  for (int iteration = 1; iteration <= config.max_iterations; ++iteration) {
+    sweep([&](GsWorkspace& workspace) { gs_forward_sweep(workspace, coefficients); });
+    systems.exchange_electric();
+    sweep([&](GsWorkspace& workspace) { gs_backward_sweep(workspace, coefficients); });
+    systems.exchange_electric();
+
+    float64 local_error_sum = 0;
+    float64 local_norm_sum  = 0;
+    sweep([&](GsWorkspace& workspace) {
+      const auto [error_sum, norm_sum] = gs_local_residual(workspace, coefficients);
+      local_error_sum += error_sum;
+      local_norm_sum += norm_sum;
+    });
+    float64 sums[2] = {local_error_sum, local_norm_sum};
+    systems.allreduce_sum(sums, 2);
+    const auto [error_sum, norm_sum] = sums;
+    stats.iterations                 = iteration;
+    stats.residual_norm              = std::sqrt(error_sum);
+    stats.source_norm                = std::sqrt(norm_sum);
+    stats.relative_residual          = stats.residual_norm / (stats.source_norm + 1.0e-32);
+    if (!std::isfinite(stats.relative_residual)) {
+      throw std::runtime_error("Hybrid GS produced a non-finite residual");
+    }
+    if (stats.relative_residual < config.tolerance) {
+      stats.converged = true;
+    }
+    if (monitor) {
+      monitor(iteration, stats);
+    }
+    if (stats.converged) {
+      return 0;
+    }
+  }
+  return 0;
+}
+} // namespace hybrid

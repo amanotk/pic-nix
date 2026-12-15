@@ -8,9 +8,9 @@
 
 #include "engine/fluid_primitives.hpp"
 #include "engine/mc2.hpp"
-#include "engine/ohm_solver.hpp"
 #include "engine/phasespeed.hpp"
-#include "engine/ssor2.hpp"
+
+#include "elliptic/elliptic.hpp"
 
 #include "nix/chunk.hpp"
 
@@ -23,12 +23,10 @@ namespace hybrid
 {
 /// parameters of a time step, shared by all chunks
 struct PushParameters {
-  float64                       delt;
-  engine::FluidParameters       fluid;
-  engine::GridSpacing           spacing;
-  engine::OhmSolverCoefficients ssor2_coefficients;
-  engine::Ssor2Config           ssor2_config;
-  float64                       cfl_limit; ///< largest Courant number of the phase speeds
+  float64                 delt;
+  engine::FluidParameters fluid;
+  engine::GridSpacing     spacing;
+  float64                 cfl_limit; ///< largest Courant number of the phase speeds
 };
 
 ///
@@ -120,14 +118,17 @@ public:
   /// move the particles that left their chunk to the neighbors
   virtual void migrate_particles() = 0;
 
-  /// global sums of two values
-  virtual std::pair<float64, float64> allreduce_sum(float64 first, float64 second) = 0;
+  /// global sums of count values, in place
+  virtual void allreduce_sum(float64* values, int count) = 0;
 
   /// global sum
   virtual int64 allreduce_sum(int64 value) = 0;
 
   /// global maximum
   virtual float64 allreduce_max(float64 value) = 0;
+
+  /// solver of Ohm's law (a HybridOhm behind elliptic::Solver)
+  virtual elliptic::Solver& ohm_solver() = 0;
 
   /// wall-clock time of the stages
   virtual StageProfile& profile() = 0;
