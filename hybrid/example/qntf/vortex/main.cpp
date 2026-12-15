@@ -132,6 +132,12 @@ public:
     return std::make_unique<VortexChunk>(dims, has_dim, id);
   }
 
+  /// no kinetic species
+  int get_species_count(const nix::json&) override
+  {
+    return 0;
+  }
+
   /// the vortex spans the unit square
   float64 get_domain_length(const nix::json&) override
   {

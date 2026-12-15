@@ -42,6 +42,11 @@ float64 HybridApplicationInterface::get_domain_length(const nix::json&)
   return 0;
 }
 
+int HybridApplicationInterface::get_species_count(const nix::json&)
+{
+  return -1;
+}
+
 int HybridApplication::get_num_species() const
 {
   return model_.num_kinetic_species;
@@ -50,9 +55,13 @@ int HybridApplication::get_num_species() const
 std::unique_ptr<nix::CfgParser> HybridApplication::create_cfgparser()
 {
   auto interface = std::static_pointer_cast<HybridApplicationInterface>(get_interface());
-  return std::make_unique<HybridCfgParser>([interface](const nix::json& parameter) {
-    return interface != nullptr ? interface->get_domain_length(parameter) : 0.0;
-  });
+  return std::make_unique<HybridCfgParser>(
+      [interface](const nix::json& parameter) {
+        return interface != nullptr ? interface->get_domain_length(parameter) : 0.0;
+      },
+      [interface](const nix::json& parameter) {
+        return interface != nullptr ? interface->get_species_count(parameter) : -1;
+      });
 }
 
 HybridApplication::HybridApplication(int argc, char** argv, PtrInterface interface)

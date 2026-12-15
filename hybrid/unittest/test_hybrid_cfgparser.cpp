@@ -138,6 +138,45 @@ TEST_CASE("HybridCfgParser chooses the hybrid model for kinetic species")
   REQUIRE(model.fluid_ion_charge_to_mass() == 0);
 }
 
+TEST_CASE("HybridCfgParser takes Ns from an example with a fixed number of species")
+{
+  const auto species = [](int count) { return [count](const nix::json&) { return count; }; };
+
+  SECTION("Ns left out")
+  {
+    hybrid::HybridCfgParser parser(nullptr, species(2));
+    auto                    object = model_configuration(nix::json::object());
+    REQUIRE(parser.validate(object));
+    REQUIRE(object["parameter"]["Ns"].get<int>() == 2);
+    REQUIRE(object["parameter"]["model"].get<std::string>() == "hybrid");
+  }
+
+  SECTION("Ns given with the same value")
+  {
+    hybrid::HybridCfgParser parser(nullptr, species(1));
+    auto                    object = model_configuration({{"Ns", 1}});
+    REQUIRE(parser.validate(object));
+    REQUIRE(object["parameter"]["Ns"].get<int>() == 1);
+  }
+
+  SECTION("Ns given with another value")
+  {
+    hybrid::HybridCfgParser parser(nullptr, species(0));
+    auto                    object = model_configuration({{"Ns", 2}});
+    REQUIRE_FALSE(parser.validate(object));
+    object = model_configuration({{"Ns", "0"}});
+    REQUIRE_FALSE(parser.validate(object));
+  }
+
+  SECTION("a negative count reads Ns from the configuration")
+  {
+    hybrid::HybridCfgParser parser(nullptr, species(-1));
+    auto                    object = model_configuration({{"Ns", 3}});
+    REQUIRE(parser.validate(object));
+    REQUIRE(object["parameter"]["Ns"].get<int>() == 3);
+  }
+}
+
 TEST_CASE("HybridCfgParser accepts a model that matches the kinetic species")
 {
   REQUIRE(validates({{"model", "qntf"}}));

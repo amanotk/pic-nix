@@ -4,9 +4,10 @@
 ///
 /// Electromagnetic ion beam instability (Amano 2018, Run-2A). Two kinetic ion species fill a
 /// periodic domain with a uniform magnetic field along x: a core of density 1 - nb and a beam of
-/// density nb, streaming along the field at the relative speed vbd. Each is a bi-Maxwellian, and
-/// the drifts (-nb * vbd for the core, (1 - nb) * vbd for the beam) give zero net current in the
-/// rest frame of the electrons, an adiabatic fluid with the plasma beta betae.
+/// density nb, streaming along the field at the relative speed vbd. Each is a Maxwellian with the
+/// plasma beta betac (core) or betab (beam), and the drifts (-nb * vbd for the core,
+/// (1 - nb) * vbd for the beam) give zero net current in the rest frame of the electrons, an
+/// adiabatic fluid with the plasma beta betae.
 ///
 #include "hybrid/hybrid_application.hpp"
 #include "hybrid/hybrid_chunk.hpp"
@@ -38,11 +39,9 @@ public:
     float64 mie   = config["mie"].get<float64>();
     float64 betae = config["betae"].get<float64>();
     float64 nb    = config["nb"].get<float64>();
-    float64 vcpa  = config["vcpa"].get<float64>();
-    float64 vcpe  = config["vcpe"].get<float64>();
+    float64 betac = config["betac"].get<float64>();
     float64 vbd   = config["vbd"].get<float64>();
-    float64 vbpa  = config["vbpa"].get<float64>();
-    float64 vbpe  = config["vbpe"].get<float64>();
+    float64 betab = config["betab"].get<float64>();
 
     if (num_species != 2) {
       throw std::invalid_argument("Hybrid beam setup requires exactly two kinetic species");
@@ -58,10 +57,11 @@ public:
       throw std::invalid_argument(
           "Hybrid beam density fraction must be finite and between zero and one");
     }
-    if (!std::isfinite(vcpa) || vcpa < 0 || !std::isfinite(vcpe) || vcpe < 0 ||
-        !std::isfinite(vbpa) || vbpa < 0 || !std::isfinite(vbpe) || vbpe < 0 ||
-        !std::isfinite(vbd)) {
-      throw std::invalid_argument("Hybrid beam thermal speeds must be finite and nonnegative");
+    if (!std::isfinite(betac) || betac < 0 || !std::isfinite(betab) || betab < 0) {
+      throw std::invalid_argument("Hybrid beam ion betas must be finite and nonnegative");
+    }
+    if (!std::isfinite(vbd)) {
+      throw std::invalid_argument("Hybrid beam relative speed must be finite");
     }
 
     const float64 roe = 1.0 / mie;
@@ -70,6 +70,10 @@ public:
     const float64 b0  = 1.0;
     const float64 pre = 0.5 * betae * b0 * b0;
     const float64 bx  = 1.0 * b0;
+
+    // thermal speeds sqrt(T / m) from beta = 2 n T / B0^2
+    const float64 vtc = std::sqrt(0.5 * betac / roi) * b0;
+    const float64 vtb = std::sqrt(0.5 * betab / rob) * b0;
 
     // kinetic ions have the charge-to-mass ratio of the units, c / lp
     const float64 qmk = hybrid::make_units(config).ion_charge_to_mass();
@@ -80,8 +84,7 @@ public:
     const std::array<float64, 2> species_mass = {roi / Npc, rob / Npc};
     // zero net current: (1 - nb) * (-nb * vbd) + nb * (1 - nb) * vbd = 0
     const std::array<float64, 2> species_drift = {-nb * vbd, (1 - nb) * vbd};
-    const std::array<float64, 2> species_vt_pa = {vcpa, vbpa};
-    const std::array<float64, 2> species_vt_pe = {vcpe, vbpe};
+    const std::array<float64, 2> species_vt    = {vtc, vtb};
 
     const int local_np = Npc * dims[2] * dims[1] * dims[0];
 
@@ -101,8 +104,7 @@ public:
       p.Np    = local_np;
 
       const float64 drift   = species_drift[species];
-      const float64 vt_pa   = species_vt_pa[species];
-      const float64 vt_pe   = species_vt_pe[species];
+      const float64 vt      = species_vt[species];
       const int64   id_base = static_cast<int64>(myid) * local_np;
 
       for (int ip = 0; ip < local_np; ++ip) {
@@ -112,9 +114,9 @@ public:
         p.xu(ip, 1) = ylim[0] + uniform(mtp) * ylim[2];
         p.xu(ip, 2) = zlim[0] + uniform(mtp) * zlim[2];
 
-        p.xu(ip, 3) = normal(mtv) * vt_pa + drift;
-        p.xu(ip, 4) = normal(mtv) * vt_pe;
-        p.xu(ip, 5) = normal(mtv) * vt_pe;
+        p.xu(ip, 3) = normal(mtv) * vt + drift;
+        p.xu(ip, 4) = normal(mtv) * vt;
+        p.xu(ip, 5) = normal(mtv) * vt;
 
         int64 id = id_base + ip;
         std::memcpy(&p.xu(ip, 6), &id, sizeof(int64));
@@ -162,6 +164,12 @@ public:
   nix::Application::PtrChunk create_chunk(Dims3D dims, Bool3D has_dim, int id) override
   {
     return std::make_unique<BeamChunk>(dims, has_dim, id);
+  }
+
+  /// the core and the beam
+  int get_species_count(const nix::json&) override
+  {
+    return 2;
   }
 };
 } // namespace

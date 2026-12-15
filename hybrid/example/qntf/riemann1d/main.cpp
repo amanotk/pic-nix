@@ -127,6 +127,12 @@ public:
     return std::make_unique<RiemannChunk>(dims, has_dim, id);
   }
 
+  /// no kinetic species
+  int get_species_count(const nix::json&) override
+  {
+    return 0;
+  }
+
   /// the shock tube spans the unit length along x
   float64 get_domain_length(const nix::json&) override
   {

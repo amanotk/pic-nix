@@ -29,8 +29,6 @@
 [parameter]
   Nx = 400
   Cx = 4
-  Ns = 0
-  scheme = 'rk3'
   cc = 1.0e+4
   gamma = 2.0
   delt = 1.5625e-4

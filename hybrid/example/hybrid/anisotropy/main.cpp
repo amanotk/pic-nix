@@ -2,10 +2,10 @@
 ///
 /// @brief Ion firehose instability driven by the ion temperature anisotropy
 ///
-/// Kinetic ions with a bi-Maxwellian distribution (thermal speeds vpa along and vpe across the
-/// magnetic field) fill a periodic domain with a uniform magnetic field along x, and the
-/// electrons are an adiabatic fluid with the plasma beta betae. With vpa > vpe the firehose
-/// instability grows from the particle noise; with vpe > vpa the ion cyclotron and mirror
+/// Kinetic ions with a bi-Maxwellian distribution (plasma betas betai_para along and betai_perp
+/// across the magnetic field) fill a periodic domain with a uniform magnetic field along x, and
+/// the electrons are an adiabatic fluid with the plasma beta betae. With betai_para > betai_perp
+/// the firehose instability grows from the particle noise; otherwise the ion cyclotron and mirror
 /// instabilities do. The default configuration is the one-dimensional parallel firehose, but
 /// the setup works on any grid.
 ///
@@ -36,8 +36,8 @@ public:
     const int     Npc         = config["Npc"].get<int>();
     const float64 mie         = config["mie"].get<float64>();
     const float64 betae       = config["betae"].get<float64>();
-    const float64 vpa         = config["vpa"].get<float64>();
-    const float64 vpe         = config["vpe"].get<float64>();
+    const float64 betai_para  = config["betai_para"].get<float64>();
+    const float64 betai_perp  = config["betai_perp"].get<float64>();
 
     if (num_species != 1) {
       throw std::invalid_argument("Hybrid anisotropy setup requires exactly one kinetic species");
@@ -49,15 +49,19 @@ public:
       throw std::invalid_argument(
           "Hybrid anisotropy mie must be positive and betae nonnegative, both finite");
     }
-    if (!std::isfinite(vpa) || vpa < 0 || !std::isfinite(vpe) || vpe < 0) {
-      throw std::invalid_argument(
-          "Hybrid anisotropy thermal speeds must be finite and nonnegative");
+    if (!std::isfinite(betai_para) || betai_para < 0 || !std::isfinite(betai_perp) ||
+        betai_perp < 0) {
+      throw std::invalid_argument("Hybrid anisotropy ion betas must be finite and nonnegative");
     }
 
     // unit ion density, and electrons with mass 1 / mie and plasma beta betae
     const float64 b0  = 1.0;
     const float64 roi = 1.0;
     const float64 roe = 1.0 / mie;
+
+    // ion thermal speeds sqrt(T / m) from beta = 2 n T / B0^2
+    const float64 vpa = std::sqrt(0.5 * betai_para / roi) * b0;
+    const float64 vpe = std::sqrt(0.5 * betai_perp / roi) * b0;
     const float64 pre = 0.5 * betae * b0 * b0;
     // kinetic ions have the charge-to-mass ratio of the units, c / lp
     const float64 qmk = hybrid::make_units(config).ion_charge_to_mass();
@@ -136,6 +140,12 @@ public:
   nix::Application::PtrChunk create_chunk(Dims3D dims, Bool3D has_dim, int id) override
   {
     return std::make_unique<AnisotropyChunk>(dims, has_dim, id);
+  }
+
+  /// one kinetic ion species
+  int get_species_count(const nix::json&) override
+  {
+    return 1;
   }
 };
 } // namespace

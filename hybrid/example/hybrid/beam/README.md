@@ -15,9 +15,9 @@ V_c = -n_b \, V_{rel}, \qquad V_b = (1 - n_b) \, V_{rel}
 
 along the field, where $`V_{rel}`$ = `vbd` is the relative streaming speed.  
 The ion current then vanishes, and the simulation frame is the rest frame of the electrons.  
-Each population is a drifting bi-Maxwellian, sampled with a reproducible random sequence per chunk.  
+Each population is a drifting Maxwellian with the plasma beta `betac` (core) or `betab` (beam), $`\beta = 2 n T / B_0^2`$, sampled with a reproducible random sequence per chunk.  
 
-`config.toml` has $`n_b = 0.02`$ and $`V_{rel} = 10`$ ($`V_b = 9.8`$, $`V_c = -0.2`$), and the thermal speed $`1 / \sqrt{2}`$ for both populations, so that $`\beta_c = 0.98`$ and $`\beta_b = 0.02`$; the electron beta is $`\beta_e = 1`$.  
+`config.toml` has $`n_b = 0.02`$ and $`V_{rel} = 10`$ ($`V_b = 9.8`$, $`V_c = -0.2`$), and $`\beta_c = 0.98`$ and $`\beta_b = 0.02`$, the same thermal speed $`1 / \sqrt{2}`$ for both populations; the electron beta is $`\beta_e = 1`$.  
 The linear theory gives the maximum growth rate $`\gamma \approx 0.20`$ at $`k \approx 0.12`$, with the real frequency $`\omega \approx 0.22`$; the waves propagate along the beam.  
 The domain length 256 fits modes 4 to 6 ($k$ = 0.098, 0.123, 0.147) around the maximum.  
 The waves grow from the particle noise and saturate at $`t \approx 50`$ with $`\delta B / B_0 \sim 1`$; the beam ions then oscillate in phase with the waves and are pitch-angle scattered.  
@@ -65,7 +65,7 @@ The `[parameter]` table takes the following keys; those without a default are re
 |---|---|---|
 | `Nx`, `Ny`, `Nz` | `Nx` required, others 1 | Number of cells along $x$, $y$ and $z$. |
 | `Cx`, `Cy`, `Cz` | `Cx` required, others 1 | Number of chunks along $x$, $y$ and $z$; `Nx`, `Ny` and `Nz` must be multiples of them. |
-| `Ns` | required | Number of kinetic species; must be `2` (the core and the beam). |
+| `Ns` | `2` | Number of kinetic species (the core and the beam), set by the example; leave it out, or set it to `2`. |
 | `scheme` | `pcc2` | Time integration scheme; must be `pcc2`. |
 | `cc` | required | Speed of light. |
 | `gamma` | required | Adiabatic index of the electrons. |
@@ -80,8 +80,8 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `betae` | required | Electron plasma beta, $`\beta_e = 2 p_e / B_0^2`$. |
 | `nb` | required | Beam density $`n_b`$ relative to the electron density; $`0 < n_b < 1`$. |
 | `vbd` | required | Relative streaming speed $`V_{rel}`$ of the beam and the core. |
-| `vcpa`, `vcpe` | required | Thermal speeds $`\sqrt{T / m}`$ of the core, parallel and perpendicular to the magnetic field. |
-| `vbpa`, `vbpe` | required | Thermal speeds of the beam. |
+| `betac` | required | Plasma beta of the core, $`\beta_c = 2 n_c T_c / B_0^2`$ with $`n_c = 1 - n_b`$. |
+| `betab` | required | Plasma beta of the beam, $`\beta_b = 2 n_b T_b / B_0^2`$. |
 
 The `[application.option]` key `random_seed` (default `42`) seeds the particle sampling.  
 

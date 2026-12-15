@@ -8,17 +8,17 @@ The ions are kinetic, and the electrons are an adiabatic fluid.
 The one-dimensional periodic domain along $x$ has the uniform magnetic field $`B_0 = 1`$ along $x$.  
 Lengths are in units of the ion inertial length $`c / \omega_{pi}`$, times in units of the inverse ion cyclotron frequency $`\Omega_{ci}^{-1}`$, and velocities in units of the Alfvén speed $`v_A`$.  
 
-The ions are a bi-Maxwellian at rest, with the thermal speeds `vpa` along and `vpe` across the magnetic field, so that  
+The ions are a bi-Maxwellian at rest with unit density, given by their plasma betas `betai_para` along and `betai_perp` across the magnetic field:  
 
 ```math
-\beta_{\parallel} = 2 \, v_{pa}^2, \qquad
-\beta_{\perp} = 2 \, v_{pe}^2, \qquad
-\frac{T_{\perp}}{T_{\parallel}} = \frac{v_{pe}^2}{v_{pa}^2} .
+\beta_{\parallel} = \frac{2 n T_{\parallel}}{B_0^2}, \qquad
+\beta_{\perp} = \frac{2 n T_{\perp}}{B_0^2}, \qquad
+\frac{T_{\perp}}{T_{\parallel}} = \frac{\beta_{\perp}}{\beta_{\parallel}} .
 ```
 
 The particles are sampled with a reproducible random sequence per chunk.  
 
-`config.toml` has $`\beta_{\parallel} = 5`$ and $`\beta_{\perp} = 0.5`$ (`vpa` $= \sqrt{2.5}$, `vpe` $= 0.5$), so that $`T_{\perp} / T_{\parallel} = 0.1`$, and the isotropic electrons have $`\beta_e = 0.5`$.  
+`config.toml` has $`\beta_{\parallel} = 5`$ and $`\beta_{\perp} = 0.5`$, so that $`T_{\perp} / T_{\parallel} = 0.1`$, and the isotropic electrons have $`\beta_e = 0.5`$.  
 The linear theory gives the maximum growth rate $`\gamma \approx 0.27`$ at $`k \approx 0.41`$, with the real frequency $`\omega \approx 0.44`$; the band is broad, with $`\gamma > 0.2`$ for $`0.2 \lesssim k \lesssim 0.8`$.  
 The domain length 64 puts mode 4 ($k$ = 0.393) at the maximum.  
 Without a drift, the waves propagating along $+x$ and $-x$ grow at the same rate.  
@@ -72,7 +72,7 @@ The `[parameter]` table takes the following keys; those without a default are re
 |---|---|---|
 | `Nx`, `Ny`, `Nz` | `Nx` required, others 1 | Number of cells along $x$, $y$ and $z$. |
 | `Cx`, `Cy`, `Cz` | `Cx` required, others 1 | Number of chunks along $x$, $y$ and $z$; `Nx`, `Ny` and `Nz` must be multiples of them. |
-| `Ns` | required | Number of kinetic species; must be `1`. |
+| `Ns` | `1` | Number of kinetic species, set by the example; leave it out, or set it to `1`. |
 | `scheme` | `pcc2` | Time integration scheme; must be `pcc2`. |
 | `cc` | required | Speed of light. |
 | `gamma` | required | Adiabatic index of the electrons. |
@@ -85,8 +85,8 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `Npc` | required | Number of particles per cell. |
 | `mie` | required | Ion-to-electron mass ratio. |
 | `betae` | required | Electron plasma beta, $`\beta_e = 2 p_e / B_0^2`$. |
-| `vpa` | required | Ion thermal speed $`\sqrt{T_{\parallel} / m_i}`$ along the magnetic field. |
-| `vpe` | required | Ion thermal speed $`\sqrt{T_{\perp} / m_i}`$ across the magnetic field. |
+| `betai_para` | required | Ion plasma beta along the magnetic field, $`\beta_{\parallel} = 2 n T_{\parallel} / B_0^2`$. |
+| `betai_perp` | required | Ion plasma beta across the magnetic field, $`\beta_{\perp} = 2 n T_{\perp} / B_0^2`$. |
 
 The `[application.option]` key `random_seed` (default `42`) seeds the particle sampling.  
 Each chunk draws its particles from `random_seed` and its chunk ID, so the result depends on the chunk layout but not on the number of ranks.  

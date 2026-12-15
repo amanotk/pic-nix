@@ -174,6 +174,12 @@ public:
     return std::make_unique<CircularChunk>(dims, has_dim, id);
   }
 
+  /// no kinetic species
+  int get_species_count(const nix::json&) override
+  {
+    return 0;
+  }
+
   /// The wave has one wavelength across the domain in each direction, so the domain follows from
   /// the wavenumber k0 = |k|: the longest direction (with Nmax cells) has the length
   /// 2 pi / k0 * sqrt(sum (Nmax / Ni)^2) over the directions with more than one cell. Without k0,
