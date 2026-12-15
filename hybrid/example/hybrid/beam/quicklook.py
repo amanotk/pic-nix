@@ -25,31 +25,41 @@ class Run(picnix.hybrid.Run):
     def __init__(self, profile):
         super().__init__(profile)
 
+        # the core is kinetic (species 0, the beam is species 1) or, with
+        # core = "fluid", the ion fluid (the beam is the only species)
+        self.fluid_core = self.config["parameter"].get("core", "kinetic") == "fluid"
+
         # read and store all data
         Nstep = len(self.get_step("field"))
-        Ns = self.Ns
         Nx = self.Nx
         Ny = self.Ny
         Nz = self.Nz
         tt = np.zeros((Nstep,), dtype=np.float64)
         bb = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
-        massflux = np.zeros((Nstep, Nz, Ny, Nx, Ns, 4), dtype=np.float64)
-        momflux = np.zeros((Nstep, Nz, Ny, Nx, Ns, 6), dtype=np.float64)
+        # diagonal momentum flux (xx, yy, zz) of the core and the beam
+        core = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
+        beam = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
 
         # read
         for i, step in enumerate(self.get_step("field")):
             tt[i] = self.get_time_at("field", step)
             bb[i, ...] = self.read_at("field", step)["B"]
             fluid = self.read_at("fluid", step)
-            massflux[i, ...] = fluid["massflux"]
-            momflux[i, ...] = fluid["momflux"]
+            momflux = fluid["momflux"]
+            beam[i, ...] = momflux[..., -1, 0:3]
+            if self.fluid_core:
+                ion = fluid["ion"]
+                vel = ion["vel"]
+                core[i, ...] = ion["den"][..., None] * vel**2 + ion["pre"][..., None]
+            else:
+                core[i, ...] = momflux[..., 0, 0:3]
 
         # store as dict
         self.data = dict(
             tt=tt,
             bb=bb,
-            massflux=massflux,
-            momflux=momflux,
+            core=core,
+            beam=beam,
         )
 
     def linear_theory(self):
@@ -111,12 +121,18 @@ class Run(picnix.hybrid.Run):
     def energy_history(self):
         tt = self.data["tt"]
         bb = self.data["bb"]
-        momflux = self.data["momflux"]
+        core = self.data["core"]
+        beam = self.data["beam"]
 
         # parallel and perpendicular kinetic energies of the core and the beam, and the
         # energy of the transverse magnetic field, normalized to the initial beam energy
-        Wpar = 0.5 * np.sum(momflux[..., 0], axis=(1, 2, 3))
-        Wper = 0.5 * np.sum(momflux[..., 1] + momflux[..., 2], axis=(1, 2, 3))
+        Wpar = np.stack(
+            [0.5 * np.sum(w[..., 0], axis=(1, 2, 3)) for w in (core, beam)], axis=-1
+        )
+        Wper = np.stack(
+            [0.5 * np.sum(w[..., 1] + w[..., 2], axis=(1, 2, 3)) for w in (core, beam)],
+            axis=-1,
+        )
         Wb = 0.5 * np.sum(bb[..., 1] ** 2 + bb[..., 2] ** 2, axis=(1, 2, 3))
         W0 = Wpar[0, 1] + Wper[0, 1]
 

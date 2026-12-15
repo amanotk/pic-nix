@@ -8,6 +8,7 @@ Each subdirectory is step 20 of a run: the `field` and `fluid` diagnostics, each
 | `anisotropy/` | `hybrid/unittest/config/hybrid/anisotropy.toml` |
 | `beam/` | `hybrid/unittest/config/hybrid/beam.toml` |
 | `beam_np4/` | `hybrid/unittest/config/hybrid/beam_np4.toml` |
+| `beam_fluid/` | `hybrid/unittest/config/hybrid/beam_fluid.toml` |
 | `circular/` | `hybrid/unittest/config/qntf/circular.toml` |
 | `riemann1d/` | `hybrid/unittest/config/qntf/riemann1d.toml` |
 | `vortex/` | `hybrid/unittest/config/qntf/vortex.toml` |
@@ -44,7 +45,7 @@ for diag in field fluid; do
 done
 ```
 
-Repeat with `config/hybrid/beam_np4.toml` for `beam_np4/`.  
+Repeat with `config/hybrid/beam_np4.toml` for `beam_np4/`, and with `config/hybrid/beam_fluid.toml` and `-t 0.2001` for `beam_fluid/`.  
 Diagnostics run before each push, so `-t 0.205` writes steps 0 to 20.
 
 For `circular/`, run `<build>/example/qntf/circular/main.out -c <src>/hybrid/unittest/config/qntf/circular.toml -t 0.68` and copy the same files.  

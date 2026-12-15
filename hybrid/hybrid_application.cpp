@@ -377,13 +377,8 @@ void HybridApplication::infer_ion_fluid()
     }
     MPI_Allreduce(MPI_IN_PLACE, &density, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
 
-    // a charged ion fluid with kinetic species (generalized hybrid) needs a validated scheme
+    // a charged ion fluid with kinetic species (generalized hybrid)
     model_.ion_fluid = density != 0;
-    if (model_.ion_fluid) {
-      throw std::invalid_argument(
-          "Hybrid model \"hybrid\" with a nonzero ion fluid density (generalized hybrid) is not "
-          "supported yet: the example must set the initial ion fluid density to zero");
-    }
   }
 
   json log = {

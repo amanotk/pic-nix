@@ -718,8 +718,13 @@ endif()
 # across the decompositions, with the restart, and with the reference in reference/<example>.
 # The configuration fixes the chunk layout, so the result does not depend on the rank count.
 #
+# an optional fifth argument names the executable when it differs from the example (a variant
+# configuration of another example)
 function(add_hybrid_fluid_example_tests group example tmax tsave)
   set(target hybrid_${example})
+  if(ARGC GREATER 4)
+    set(target hybrid_${ARGV4})
+  endif()
   set(config ${HYBRID_CONFIG_DIR}/${group}/${example}.toml)
   set(prefix test_hybrid_${example})
   set(bindir ${CMAKE_CURRENT_BINARY_DIR})
@@ -793,4 +798,9 @@ endif()
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid anisotropy 0.1001 0.0501)
+endif()
+
+if(TARGET hybrid_beam)
+  # the beam with a fluid core (generalized hybrid); time step 1.0e-2
+  add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 beam)
 endif()
