@@ -457,15 +457,20 @@ if(TARGET hybrid_beam)
   add_hybrid_rebalance_test(test_hybrid_beam_rebalance_np2 2)
 
   # --- Rebalance migration and restart equivalence test ---
+  # an optional third argument is the suffix of a variant of the configurations (e.g. "_petsc")
   function(add_hybrid_rebalance_restart_test name nproc)
+    set(suffix "")
+    if(ARGC GREATER 2)
+      set(suffix ${ARGV2})
+    endif()
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
     set(checkpoint_dir ${tmpdir}/checkpoint)
     set(fixed_dir ${tmpdir}/fixed)
     set(save_dir ${tmpdir}/save)
     set(resume_dir ${tmpdir}/resume)
     set(direct_dir ${tmpdir}/direct)
-    set(fixed_config ${HYBRID_CONFIG_DIR}/hybrid/beam_rebalance_skew_fixed.toml)
-    set(rebalance_config ${HYBRID_CONFIG_DIR}/hybrid/beam_rebalance_skew.toml)
+    set(fixed_config ${HYBRID_CONFIG_DIR}/hybrid/beam_rebalance_skew_fixed${suffix}.toml)
+    set(rebalance_config ${HYBRID_CONFIG_DIR}/hybrid/beam_rebalance_skew${suffix}.toml)
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -DSUBDIRS=fixed,save,resume,direct -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}_fixed
@@ -528,6 +533,13 @@ if(TARGET hybrid_beam)
   endfunction()
 
   add_hybrid_rebalance_restart_test(test_hybrid_beam_rebalance_restart_np2 2)
+  set(rebalance_restart_tests test_hybrid_beam_rebalance_restart_np2)
+  if(PICNIX_ENABLE_PETSC)
+    # the PETSc Ohm's law solver rebuilds its scatter after a migration; its global vectors do
+    # not depend on the chunks, so the result does not change either
+    add_hybrid_rebalance_restart_test(test_hybrid_beam_rebalance_restart_petsc_np2 2 _petsc)
+    list(APPEND rebalance_restart_tests test_hybrid_beam_rebalance_restart_petsc_np2)
+  endif()
 
   # --- np4 variants (Cx=2,Cy=2,Cz=1) ---
   function(add_hybrid_np4_test name nproc tmax)
@@ -625,35 +637,50 @@ if(TARGET hybrid_beam)
       3 "${restart}_direct;${restart}_resume")
   endforeach()
 
-  # rebalance: migration and restart after rebalance must not change the result
-  set(rebalance test_hybrid_beam_rebalance_restart_np2)
-  # (checkpoint at step 2; the runs write steps up to 4)
-  foreach(step IN ITEMS 2 3 4)
-    add_hybrid_compare_test(${rebalance}_compare_fixed_step${step}
+  # rebalance: migration and restart after rebalance must not change the result (with PETSc,
+  # GAMG reuses its interpolation from the earlier set-ups, so that the resumed run agrees only to
+  # the solver tolerance)
+  foreach(rebalance IN LISTS rebalance_restart_tests)
+    set(resume_rtol)
+    if(rebalance MATCHES "petsc")
+      set(resume_rtol --fixed-rtol 1.0e-8)
+    endif()
+    # (checkpoint at step 2; the runs write steps up to 4)
+    foreach(step IN ITEMS 2 3 4)
+      add_hybrid_compare_test(${rebalance}_compare_fixed_step${step}
+        ${bindir}/${rebalance}/fixed/data
+        ${bindir}/${rebalance}/direct/data
+        ${step} "${rebalance}_fixed;${rebalance}_direct")
+      add_test(
+        NAME ${rebalance}_compare_resume_step${step}
+        COMMAND
+          $<TARGET_FILE:hybrid_compare_output> ${bindir}/${rebalance}/direct/data
+          ${bindir}/${rebalance}/resume/data ${step} ${resume_rtol}
+      )
+      set_tests_properties(${rebalance}_compare_resume_step${step}
+        PROPERTIES DEPENDS "${rebalance}_direct;${rebalance}_resume" TIMEOUT 60)
+      add_hybrid_particle_compare_test(${rebalance}_compare_fixed_particle_step${step}
+        ${bindir}/${rebalance}/fixed/data
+        ${bindir}/${rebalance}/direct/data
+        ${step} "${rebalance}_fixed;${rebalance}_direct" particle)
+      add_test(
+        NAME ${rebalance}_compare_resume_particle_step${step}
+        COMMAND
+          $<TARGET_FILE:hybrid_compare_output> ${bindir}/${rebalance}/direct/data
+          ${bindir}/${rebalance}/resume/data ${step} --diag particle ${resume_rtol}
+      )
+      set_tests_properties(${rebalance}_compare_resume_particle_step${step}
+        PROPERTIES DEPENDS "${rebalance}_direct;${rebalance}_resume" TIMEOUT 60)
+    endforeach()
+    add_hybrid_history_test(${rebalance}_compare_fixed_history
       ${bindir}/${rebalance}/fixed/data
       ${bindir}/${rebalance}/direct/data
-      ${step} "${rebalance}_fixed;${rebalance}_direct")
-    add_hybrid_compare_test(${rebalance}_compare_resume_step${step}
+      5 "${rebalance}_fixed;${rebalance}_direct")
+    add_hybrid_history_test(${rebalance}_compare_resume_history
       ${bindir}/${rebalance}/direct/data
       ${bindir}/${rebalance}/resume/data
-      ${step} "${rebalance}_direct;${rebalance}_resume")
-    add_hybrid_particle_compare_test(${rebalance}_compare_fixed_particle_step${step}
-      ${bindir}/${rebalance}/fixed/data
-      ${bindir}/${rebalance}/direct/data
-      ${step} "${rebalance}_fixed;${rebalance}_direct" particle)
-    add_hybrid_particle_compare_test(${rebalance}_compare_resume_particle_step${step}
-      ${bindir}/${rebalance}/direct/data
-      ${bindir}/${rebalance}/resume/data
-      ${step} "${rebalance}_direct;${rebalance}_resume" particle)
+      3 "${rebalance}_direct;${rebalance}_resume")
   endforeach()
-  add_hybrid_history_test(${rebalance}_compare_fixed_history
-    ${bindir}/${rebalance}/fixed/data
-    ${bindir}/${rebalance}/direct/data
-    5 "${rebalance}_fixed;${rebalance}_direct")
-  add_hybrid_history_test(${rebalance}_compare_resume_history
-    ${bindir}/${rebalance}/direct/data
-    ${bindir}/${rebalance}/resume/data
-    3 "${rebalance}_direct;${rebalance}_resume")
 
   # regression against the stored reference output (20 steps)
   function(add_hybrid_regression_test name nproc config reference)
@@ -810,21 +837,21 @@ if(TARGET hybrid_beam)
 endif()
 
 #
-# --- CG Ohm's law solver ---
+# --- Other Ohm's law solvers ---
 #
-# A variant configuration <example>_cg.toml selects the CG solver with one of the
-# preconditioners; it runs on 2 ranks to step 20 and must agree with the GS reference of
-# <example> within <rtol>. The two solvers stop at different residuals, so the outputs cannot be
-# bitwise identical; --fixed-rtol keeps the tolerance under HYBRID_COMPARE_EXACT=1.
-function(add_hybrid_cg_variant_test group example target tmax rtol)
-  set(name test_hybrid_${example}_cg_np2)
+# A variant configuration <example>_<variant>.toml selects another Ohm's law solver; it runs on
+# 2 ranks to step 20 and must agree with the GS reference of <example> within <rtol>. The
+# solvers stop at different residuals, so the outputs cannot be bitwise identical; --fixed-rtol
+# keeps the tolerance under HYBRID_COMPARE_EXACT=1.
+function(add_hybrid_solver_variant_test group example variant target tmax rtol)
+  set(name test_hybrid_${example}_${variant}_np2)
   set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
   add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
   add_test(
     NAME ${name}_run
     COMMAND
       ${MPIEXEC} -n 2 $<TARGET_FILE:${target}>
-      -c ${HYBRID_CONFIG_DIR}/${group}/${example}_cg.toml -t ${tmax}
+      -c ${HYBRID_CONFIG_DIR}/${group}/${example}_${variant}.toml -t ${tmax}
   )
   set_tests_properties(${name}_run
     PROPERTIES
@@ -843,17 +870,51 @@ function(add_hybrid_cg_variant_test group example target tmax rtol)
   set_tests_properties(${name}_compare PROPERTIES DEPENDS ${name}_run TIMEOUT 60)
 endfunction()
 
+# CG with each kind of preconditioner
 if(TARGET hybrid_beam)
   # block Gauss-Seidel preconditioner; the default Ohm tolerance 1e-5 sets the agreement
-  add_hybrid_cg_variant_test(hybrid beam hybrid_beam 0.205 1.0e-5)
+  add_hybrid_solver_variant_test(hybrid beam cg hybrid_beam 0.205 1.0e-5)
 endif()
 
 if(TARGET hybrid_circular)
   # Gauss-Seidel preconditioner in the red-black ordering
-  add_hybrid_cg_variant_test(qntf circular hybrid_circular 0.68 1.0e-9)
+  add_hybrid_solver_variant_test(qntf circular cg hybrid_circular 0.68 1.0e-9)
 endif()
 
 if(TARGET hybrid_riemann1d)
   # Jacobi preconditioner, with the non-periodic boundary
-  add_hybrid_cg_variant_test(qntf riemann1d hybrid_riemann1d 0.0196 1.0e-9)
+  add_hybrid_solver_variant_test(qntf riemann1d cg hybrid_riemann1d 0.0196 1.0e-9)
+endif()
+
+# PETSc (CG with GAMG by default)
+if(PICNIX_ENABLE_PETSC)
+  if(TARGET hybrid_beam)
+    add_hybrid_solver_variant_test(hybrid beam petsc hybrid_beam 0.205 1.0e-5)
+  endif()
+
+  if(TARGET hybrid_circular)
+    add_hybrid_solver_variant_test(qntf circular petsc hybrid_circular 0.68 1.0e-9)
+  endif()
+
+  if(TARGET hybrid_riemann1d)
+    # the PETSc solver rejects the non-periodic domain
+    set(name test_hybrid_riemann1d_petsc_rejected)
+    set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+    add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+    add_test(
+      NAME ${name}
+      COMMAND
+        ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_riemann1d>
+        -c ${HYBRID_CONFIG_DIR}/qntf/riemann1d_petsc.toml -t 0.001
+    )
+    set_tests_properties(${name}
+      PROPERTIES
+        DEPENDS ${name}_prepare
+        LABELS MPI
+        PROCESSORS 1
+        TIMEOUT 60
+        WILL_FAIL TRUE
+        WORKING_DIRECTORY ${tmpdir}
+    )
+  endif()
 endif()

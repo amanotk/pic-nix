@@ -96,7 +96,8 @@ The Hybrid module reads these `[parameter]` keys:
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
 | `lp` | `1.0` | Ion inertial length at unit ion mass density; positive. |
 | `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
-| `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), or `"cg"`, the preconditioned conjugate gradient method. CG converges much faster when the grid resolves the electron inertial length. |
+| `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), `"cg"`, the preconditioned conjugate gradient method, or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
+| `ohm_petsc` | none | Table of PETSc options of the `"petsc"` solver (an error with another solver), without the leading `-`, e.g. `pc_type = "hypre"`. The defaults are `ksp_type = "cg"`, `ksp_norm_type = "unpreconditioned"` and `pc_type = "gamg"`; `ohm_tolerance` and `ohm_max_iterations` set the tolerances. The `PETSC_OPTIONS` environment variable is read as well; the command line is not. |
 | `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"gs"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell), `"block_gs"` (a forward and a backward Gauss-Seidel sweep within each chunk) or `"none"`. |
 | `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
@@ -113,6 +114,14 @@ times faster. The two solvers stop at different residuals, so their results
 agree only to about `ohm_tolerance`. The GS result also depends slightly on
 the chunk decomposition, while the CG result with `"jacobi"` or `"gs"`
 depends on it only through the round-off of the global sums.  
+
+The iterations of CG still grow in proportion to $`d_e / \Delta x`$.
+`ohm_solver = "petsc"` with a multigrid preconditioner keeps them nearly
+constant (4 to 5 with GAMG, 2 to 3 with `pc_type = "hypre"` where PETSc has
+hypre), but each step sets up the multigrid again, since the diagonal of
+Ohm's law changes with the density. On grids of $`10^5`$ cells this makes it
+slower than CG; it pays off for larger or stiffer problems. With GAMG, a
+restart reproduces the uninterrupted run only to about `ohm_tolerance`.  
 
 The time step is fixed. The Courant number is computed from the fastest signal
 speed of the scheme, including the whistler at the grid scale, and is checked

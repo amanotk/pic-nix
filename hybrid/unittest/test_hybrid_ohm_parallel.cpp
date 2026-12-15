@@ -128,6 +128,12 @@ TEST_CASE("global Ohm solvers solve an asymmetric manufactured MPI system")
       solve_manufactured({"cg", 500, 1.0e-10, preconditioner});
     }
   }
+#if PICNIX_ENABLE_PETSC
+  SECTION("petsc")
+  {
+    solve_manufactured({"petsc", 500, 1.0e-10});
+  }
+#endif
 }
 
 TEST_CASE("Ohm moment copy halos preserve constant stress derivatives")
