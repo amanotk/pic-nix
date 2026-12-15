@@ -9,6 +9,9 @@
 /// (1 - nb) * vbd for the beam) give zero net current in the rest frame of the electrons, an
 /// adiabatic fluid with the plasma beta betae.
 ///
+/// With core = "fluid" the core is the charged ion fluid instead (the generalized hybrid model,
+/// with the same density, drift and pressure), and only the beam is kinetic.
+///
 #include "hybrid/hybrid_application.hpp"
 #include "hybrid/hybrid_chunk.hpp"
 
@@ -20,9 +23,20 @@
 #include <cstring>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace
 {
+/// "kinetic" (the default) or "fluid": the core ions as particles or as the ion fluid; anything
+/// else gives an empty string, which the setup rejects
+std::string core_kind(const nix::json& parameter)
+{
+  if (!parameter.contains("core")) {
+    return "kinetic";
+  }
+  return parameter["core"].is_string() ? parameter["core"].get<std::string>() : std::string();
+}
+
 class BeamChunk : public hybrid::HybridChunk
 {
 public:
@@ -43,8 +57,13 @@ public:
     float64 vbd   = config["vbd"].get<float64>();
     float64 betab = config["betab"].get<float64>();
 
-    if (num_species != 2) {
-      throw std::invalid_argument("Hybrid beam setup requires exactly two kinetic species");
+    const std::string core = core_kind(config);
+    if (core != "kinetic" && core != "fluid") {
+      throw std::invalid_argument("Hybrid beam core must be \"kinetic\" or \"fluid\"");
+    }
+    const bool fluid_core = core == "fluid";
+    if (num_species != (fluid_core ? 1 : 2)) {
+      throw std::invalid_argument("Hybrid beam setup has the wrong number of kinetic species");
     }
     if (Npc <= 0) {
       throw std::invalid_argument("Hybrid beam Npc must be positive");
@@ -81,10 +100,17 @@ public:
     // adiabatic electrons with the initial pressure and density
     electron_entropy = pre / std::pow(roe, adiabatic_index);
 
-    const std::array<float64, 2> species_mass = {roi / Npc, rob / Npc};
-    // zero net current: (1 - nb) * (-nb * vbd) + nb * (1 - nb) * vbd = 0
+    // the core and the beam; zero net current: (1 - nb) * (-nb * vbd) + nb * (1 - nb) * vbd = 0
+    const std::array<float64, 2> species_mass  = {roi / Npc, rob / Npc};
     const std::array<float64, 2> species_drift = {-nb * vbd, (1 - nb) * vbd};
     const std::array<float64, 2> species_vt    = {vtc, vtb};
+    // the kinetic species: the core and the beam, or the beam only with a fluid core
+    const int first = fluid_core ? 1 : 0;
+
+    // a fluid core has the density, drift and pressure (n T = betac / 2) of the kinetic one
+    const float64 core_density  = fluid_core ? roi : 0;
+    const float64 core_velocity = fluid_core ? species_drift[0] : 0;
+    const float64 core_pressure = fluid_core ? 0.5 * betac * b0 * b0 : 0;
 
     const int local_np = Npc * dims[2] * dims[1] * dims[0];
 
@@ -99,12 +125,12 @@ public:
     for (int species = 0; species < num_species; ++species) {
       particles.push_back(std::make_shared<nix::XtensorParticle>(local_np * 2, *this));
       auto& p = *particles.back();
-      p.q     = qmk * species_mass[species];
-      p.m     = species_mass[species];
+      p.q     = qmk * species_mass[first + species];
+      p.m     = species_mass[first + species];
       p.Np    = local_np;
 
-      const float64 drift   = species_drift[species];
-      const float64 vt      = species_vt[species];
+      const float64 drift   = species_drift[first + species];
+      const float64 vt      = species_vt[first + species];
       const int64   id_base = static_cast<int64>(myid) * local_np;
 
       for (int ip = 0; ip < local_np; ++ip) {
@@ -133,11 +159,11 @@ public:
           fluid(iz, iy, ix, hybrid::fluid_component::electron_velocity_y) = 0;
           fluid(iz, iy, ix, hybrid::fluid_component::electron_velocity_z) = 0;
           fluid(iz, iy, ix, hybrid::fluid_component::electron_pressure)   = pre;
-          fluid(iz, iy, ix, hybrid::fluid_component::ion_density)         = 0;
-          fluid(iz, iy, ix, hybrid::fluid_component::ion_velocity_x)      = 0;
+          fluid(iz, iy, ix, hybrid::fluid_component::ion_density)         = core_density;
+          fluid(iz, iy, ix, hybrid::fluid_component::ion_velocity_x)      = core_velocity;
           fluid(iz, iy, ix, hybrid::fluid_component::ion_velocity_y)      = 0;
           fluid(iz, iy, ix, hybrid::fluid_component::ion_velocity_z)      = 0;
-          fluid(iz, iy, ix, hybrid::fluid_component::ion_pressure)        = 0;
+          fluid(iz, iy, ix, hybrid::fluid_component::ion_pressure)        = core_pressure;
 
           field_cell(iz, iy, ix, hybrid::field_component::electric_x) = 0;
           field_cell(iz, iy, ix, hybrid::field_component::electric_y) = 0;
@@ -166,10 +192,10 @@ public:
     return std::make_unique<BeamChunk>(dims, has_dim, id);
   }
 
-  /// the core and the beam
-  int get_species_count(const nix::json&) override
+  /// the core and the beam, or the beam only with a fluid core
+  int get_species_count(const nix::json& parameter) override
   {
-    return 2;
+    return core_kind(parameter) == "fluid" ? 1 : 2;
   }
 };
 } // namespace

@@ -19,7 +19,7 @@ compare the mode growth with linear theory.
 
 | Example | Problem |
 | --- | --- |
-| [`beam`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/beam/README.md) | Electromagnetic ion beam instability: a dilute ion beam streaming through the core ions along the magnetic field. |
+| [`beam`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/beam/README.md) | Electromagnetic ion beam instability: a dilute ion beam streaming through the core ions along the magnetic field; the core can be kinetic or a charged fluid (generalized hybrid). |
 | [`anisotropy`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/anisotropy/README.md) | Parallel ion firehose instability driven by a large parallel ion temperature. |
 
 ## Quasi-neutral two-fluid model

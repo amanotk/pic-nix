@@ -4,6 +4,7 @@ A dilute, cold ion beam streams along the ambient magnetic field through the cor
 This is one of the standard test problems for hybrid codes; the setup follows Run-2A of Amano (2018).  
 
 Both ion populations are kinetic, and the electrons are an adiabatic fluid.  
+With `core = "fluid"` the core is a charged ion fluid instead, and only the beam is kinetic (see [Fluid core](#fluid-core)).  
 The one-dimensional periodic domain along $x$ has the uniform magnetic field $`B_0 = 1`$ along $x$.  
 Lengths are in units of the ion inertial length $`c / \omega_{pi}`$, times in units of the inverse ion cyclotron frequency $`\Omega_{ci}^{-1}`$, and velocities in units of the Alfvén speed $`v_A`$.  
 
@@ -22,6 +23,18 @@ The linear theory gives the maximum growth rate $`\gamma \approx 0.20`$ at $`k \
 The domain length 256 fits modes 4 to 6 ($k$ = 0.098, 0.123, 0.147) around the maximum.  
 The waves grow from the particle noise and saturate at $`t \approx 50`$ with $`\delta B / B_0 \sim 1`$; the beam ions then oscillate in phase with the waves and are pitch-angle scattered.  
 
+## Fluid core  
+
+With `core = "fluid"` the core ions are the ion fluid of the model, with the charge-to-mass ratio of the kinetic ions, and only the beam is kinetic: the generalized hybrid model of Amano (2018), in which a minor kinetic population, such as energetic particles, interacts with a fluid bulk plasma.  
+The fluid core has the density $`1 - n_b`$, the drift $`V_c`$ and the isotropic pressure $`\beta_c / 2`$ of the kinetic core, so both runs start from the same plasma; the core is far from the cyclotron resonance, so the linear theory is nearly the same.  
+The run log records the charged ion fluid (`"ion_fluid": "charged"`) and one kinetic species.  
+
+To run it, add `core = "fluid"` to the `[parameter]` table of a copy of `config.toml`.  
+With half the particles, it takes about half the time.  
+The waves grow at the rates of the linear theory, as with the kinetic core, but start later ($`t \approx 63`$ instead of 50) from the lower noise of the core.  
+The quicklook script then takes the core energy from the ion fluid.  
+The history diagnostic does not include the fluid energy, so the total energy is not checked in this case.  
+
 ## Running  
 
 Configure the build with `-DPICNIX_BUILD_HYBRID=ON` (the Hybrid module is off by default).  
@@ -36,7 +49,7 @@ The run takes 10000 steps with $`2 \times 512 \times 1024`$ particles, about 5 m
 The field and fluid diagnostics write `data/field/<step>.json` and `data/fluid/<step>.json` every 50 steps ($`\Delta t_{\rm out} = 0.5`$), and the history diagnostic writes the energies every 10 steps.  
 The last output is at step 10000, $t = 100$; the run then takes one more step, which is not written.  
 
-`beam.toml` and `beam_np4.toml` in `hybrid/unittest/config/` are small three-dimensional versions used by the CTest suite, and `beam_rebalance*.toml` there are used by its load-balancing tests.  
+`beam.toml`, `beam_np4.toml` and `beam_fluid.toml` (a fluid core) in `hybrid/unittest/config/` are small three-dimensional versions used by the CTest suite, and `beam_rebalance*.toml` there are used by its load-balancing tests.  
 
 ## Quicklook  
 
@@ -65,7 +78,8 @@ The `[parameter]` table takes the following keys; those without a default are re
 |---|---|---|
 | `Nx`, `Ny`, `Nz` | `Nx` required, others 1 | Number of cells along $x$, $y$ and $z$. |
 | `Cx`, `Cy`, `Cz` | `Cx` required, others 1 | Number of chunks along $x$, $y$ and $z$; `Nx`, `Ny` and `Nz` must be multiples of them. |
-| `Ns` | `2` | Number of kinetic species (the core and the beam), set by the example; leave it out, or set it to `2`. |
+| `Ns` | `2`, or `1` with a fluid core | Number of kinetic species, set by the example from `core`; leave it out, or set it to the same value. |
+| `core` | `"kinetic"` | `"kinetic"` for kinetic core ions, `"fluid"` for a fluid core (generalized hybrid model). |
 | `scheme` | `pcc2` | Time integration scheme; must be `pcc2`. |
 | `cc` | required | Speed of light. |
 | `gamma` | required | Adiabatic index of the electrons. |
@@ -105,7 +119,7 @@ Other parameters need a new table from a linear dispersion solver.
 
 ## Validation  
 
-The CTest suite runs `hybrid/unittest/config/hybrid/beam.toml` and `beam_np4.toml` in its regression, restart, decomposition and load-balancing tests.  
+The CTest suite runs `hybrid/unittest/config/hybrid/beam.toml` and `beam_np4.toml` in its regression, restart, decomposition and load-balancing tests, and `beam_fluid.toml` (a fluid core) in its regression, restart and decomposition tests.  
 See `scripts/integration/hybrid/README.md` for further validation.  
 
 ## Reference  
