@@ -35,12 +35,15 @@ The `model` key selects the model. When it is omitted, it follows from `Ns`:
 **Hybrid** (`model = "hybrid"`, `Ns > 0`). The ions are kinetic particles of
 `Ns` species, and their moments (density, momentum, and stress) enter Ohm's
 law and the fluid equations. The predictor-corrector scheme `pcc2` advances
-the particles and the fields together. The ion fluid of the `fluid` diagnostic
-is inactive: an example sets its initial density to zero, and its
-charge-to-mass ratio is then zero. A nonzero initial ion fluid density (the
-generalized hybrid model, with a charged ion fluid) is rejected, because it is
-not implemented yet. The run log records the model, its time integration
-scheme and the charge-to-mass ratios at the start.  
+the particles and the fields together. Usually all ions are kinetic: an
+example sets the initial ion fluid density to zero, and the ion fluid is then
+inactive, with a zero charge-to-mass ratio. An example that gives the ion fluid
+a nonzero initial density runs the generalized hybrid model instead: the bulk
+ions are a charged fluid, with the charge-to-mass ratio of the kinetic ions,
+and the kinetic species are a minor population such as energetic particles
+(the `beam` example with `core = "fluid"`). The run log records the model, its
+time integration scheme, whether the ion fluid is charged and the
+charge-to-mass ratios at the start.  
 
 **Quasi-neutral two-fluid** (`model = "qntf"`, `Ns = 0`). Both ions and
 electrons are fluids,
