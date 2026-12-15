@@ -18,7 +18,8 @@ The electrons are a fluid with the finite mass `1 / mie` relative to the ion
 mass. Their pressure follows the adiabatic law with the constant entropy
 $`p_e / \rho_e^{\gamma}`$ of the initial state. The electric field is the
 solution of a generalized Ohm's law that includes the electron inertia; it is
-an elliptic equation, solved at every step with the SSOR2 iteration. The
+an elliptic equation, solved at every step with the solver that `ohm_solver`
+selects (the SSOR2 iteration by default). The
 magnetic field advances by Faraday's law,  
 
 ```math
@@ -95,9 +96,10 @@ The Hybrid module reads these `[parameter]` keys:
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
 | `lp` | `1.0` | Ion inertial length at unit ion mass density; positive. |
 | `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
-| `ohm_max_iterations` | `100` | Iteration limit of the SSOR2 Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
-| `ohm_tolerance` | `1.0e-5` | Relative residual at which the SSOR2 solver stops. |
-| `ohm_log` | `false` | Write the SSOR2 residual history of every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
+| `ohm_solver` | `"ssor2"` | Solver of Ohm's law. `"ssor2"`, the only one so far, is the SSOR2 iteration of the legacy code: a forward and a backward Gauss-Seidel sweep per iteration. |
+| `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
+| `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
+| `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
 
 The time step is fixed. The Courant number is computed from the fastest signal
 speed of the scheme, including the whistler at the grid scale, and is checked

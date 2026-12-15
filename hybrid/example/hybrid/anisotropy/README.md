@@ -79,9 +79,10 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `delt` | required | Time step. |
 | `delh` | required | Grid spacing. |
 | `cfl_max` | `1.0` | Largest allowed Courant number of the fluid and field update; the run stops at the first step that exceeds it. |
-| `ohm_max_iterations` | `100` | Iteration limit of the SSOR2 Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
-| `ohm_tolerance` | `1.0e-5` | Relative residual at which the SSOR2 solver stops. |
-| `ohm_log` | `false` | Write the SSOR2 residual history of every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
+| `ohm_solver` | `"ssor2"` | Solver of Ohm's law. `"ssor2"`, the only one so far, is the SSOR2 iteration of the legacy code: a forward and a backward Gauss-Seidel sweep per iteration. |
+| `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
+| `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
+| `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
 | `Npc` | required | Number of particles per cell. |
 | `mie` | required | Ion-to-electron mass ratio. |
 | `betae` | required | Electron plasma beta, $`\beta_e = 2 p_e / B_0^2`$. |
