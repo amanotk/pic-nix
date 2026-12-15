@@ -57,9 +57,9 @@ The `[parameter]` table takes the following keys; those without a default are re
 | Key | Default | Description |
 |---|---|---|
 | `Nx` | required | Number of cells along $x$. |
-| `Ny`, `Nz` | required | Must be `1`. |
+| `Ny`, `Nz` | 1 | Must be `1`. |
 | `Cx` | required | Number of chunks along $x$; `Nx` must be a multiple of it. |
-| `Cy`, `Cz` | required | Must be `1`. |
+| `Cy`, `Cz` | 1 | Must be `1`. |
 | `Ns` | required | Number of kinetic species; must be `0`. |
 | `scheme` | `rk3` | Time integration scheme; must be `rk3`. |
 | `cc` | required | Speed of light. |

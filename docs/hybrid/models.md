@@ -71,8 +71,9 @@ All examples set the speed of light to `cc = 1.0e+4`.
 
 ## Parameters
 
-The [framework keys](../framework/application.md#grid-and-chunks) `Nx`, `Ny`,
-`Nz`, `Cx`, `Cy`, `Cz`, and `delt` are required. `delh` is required too, except
+The [framework keys](../framework/application.md#grid-and-chunks) `Nx`, `Cx`,
+and `delt` are required, and `Ny`, `Nz`, `Cy`, and `Cz` default to 1. `delh` is
+required too, except
 in examples that fix the domain length (`circular`, `riemann1d`, `vortex`):
 these derive `delh` from the domain length and the largest cell count and
 reject a configured `delh`.  

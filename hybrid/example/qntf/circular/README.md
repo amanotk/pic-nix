@@ -102,8 +102,8 @@ The `[parameter]` table takes the following keys; those without a default are re
 
 | Key | Default | Description |
 |---|---|---|
-| `Nx`, `Ny`, `Nz` | required | Number of cells along $x$, $y$ and $z$; their ratios set the direction of $`\boldsymbol{k}`$. |
-| `Cx`, `Cy`, `Cz` | required | Number of chunks along $x$, $y$ and $z$; `Nx`, `Ny` and `Nz` must be multiples of them. |
+| `Nx`, `Ny`, `Nz` | `Nx` required, others 1 | Number of cells along $x$, $y$ and $z$; their ratios set the direction of $`\boldsymbol{k}`$. |
+| `Cx`, `Cy`, `Cz` | `Cx` required, others 1 | Number of chunks along $x$, $y$ and $z$; `Nx`, `Ny` and `Nz` must be multiples of them. |
 | `Ns` | required | Number of kinetic species; must be `0`. |
 | `scheme` | `rk3` | Time integration scheme; must be `rk3`. |
 | `cc` | required | Speed of light. |

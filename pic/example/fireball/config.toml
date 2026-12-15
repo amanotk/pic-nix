@@ -30,10 +30,8 @@
 [parameter]
   Nx = 256
   Ny = 256
-  Nz = 1
   Cx = 32
   Cy = 32
-  Cz = 1
   Ns = 2
   Tbg = 0.1
   Tfb = 1.0

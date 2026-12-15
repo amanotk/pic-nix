@@ -32,11 +32,7 @@
 
 [parameter]
   Nx = 1024
-  Ny = 1
-  Nz = 1
   Cx = 16
-  Cy = 1
-  Cz = 1
   Ns = 2
   cc = 1.0e+4
   gamma = 1.666666666666667

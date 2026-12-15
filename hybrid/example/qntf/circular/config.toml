@@ -30,10 +30,8 @@
 [parameter]
   Nx = 64
   Ny = 32
-  Nz = 1
   Cx = 4
   Cy = 2
-  Cz = 1
   Ns = 0
   scheme = 'rk3'
   cc = 1.0e+4

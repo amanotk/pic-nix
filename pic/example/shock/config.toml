@@ -32,11 +32,7 @@
 
 [parameter]
   Nx = 1024
-  Ny = 1
-  Nz = 1
   Cx = 64
-  Cy = 1
-  Cz = 1
   Ns = 2
   wp = 1.0
   delt = 0.05

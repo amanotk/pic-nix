@@ -63,8 +63,8 @@ The `[parameter]` table takes the following keys; those without a default are re
 
 | Key | Default | Description |
 |---|---|---|
-| `Nx`, `Ny`, `Nz` | required | Number of cells along $x$, $y$ and $z$. |
-| `Cx`, `Cy`, `Cz` | required | Number of chunks along $x$, $y$ and $z$; `Nx`, `Ny` and `Nz` must be multiples of them. |
+| `Nx`, `Ny`, `Nz` | `Nx` required, others 1 | Number of cells along $x$, $y$ and $z$. |
+| `Cx`, `Cy`, `Cz` | `Cx` required, others 1 | Number of chunks along $x$, $y$ and $z$; `Nx`, `Ny` and `Nz` must be multiples of them. |
 | `Ns` | required | Number of kinetic species; must be `2` (the core and the beam). |
 | `scheme` | `pcc2` | Time integration scheme; must be `pcc2`. |
 | `cc` | required | Speed of light. |

@@ -93,13 +93,37 @@ TEST_CASE("check_mandatory_parameters")
     });
 
     REQUIRE(check_parameter_with_removed_item("Nx") == false);
-    REQUIRE(check_parameter_with_removed_item("Ny") == false);
-    REQUIRE(check_parameter_with_removed_item("Nz") == false);
     REQUIRE(check_parameter_with_removed_item("Cx") == false);
-    REQUIRE(check_parameter_with_removed_item("Cy") == false);
-    REQUIRE(check_parameter_with_removed_item("Cz") == false);
     REQUIRE(check_parameter_with_removed_item("delt") == false);
     REQUIRE(check_parameter_with_removed_item("delh") == false);
+  }
+}
+
+TEST_CASE("fill_default_parameters")
+{
+  CfgParser parser;
+
+  json parameter = {{"Nx", 16}, {"Cx", 4}, {"delt", 1.0}, {"delh", 1.0}};
+
+  SECTION("cells and chunks along y and z default to 1")
+  {
+    parser.fill_default_parameters(parameter);
+    for (auto key : {"Ny", "Nz", "Cy", "Cz"}) {
+      REQUIRE(parameter[key].get<int>() == 1);
+    }
+    REQUIRE(parser.check_mandatory_parameters(parameter) == true);
+    REQUIRE(parser.check_dimensions(parameter) == true);
+  }
+
+  SECTION("given values are kept")
+  {
+    parameter["Ny"] = 8;
+    parameter["Cz"] = 2;
+    parser.fill_default_parameters(parameter);
+    REQUIRE(parameter["Ny"].get<int>() == 8);
+    REQUIRE(parameter["Cz"].get<int>() == 2);
+    REQUIRE(parameter["Nz"].get<int>() == 1);
+    REQUIRE(parameter["Cy"].get<int>() == 1);
   }
 }
 
