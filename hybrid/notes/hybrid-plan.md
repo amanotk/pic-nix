@@ -14,7 +14,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 | `scheme/workspace.*` | `StageWorkspace` (PCC2) and `Rk3Workspace`, the scratch arrays of a step and their halo requests |
 | `scheme/services.hpp` | `SchemeServices`, the narrow interface through which schemes and components reach the application |
 | `scheme/{phase_speed,field_fluid,ohm,kinetic}.*` | the components a scheme calls |
-| `ohm/` | the Ohm's law solver behind `elliptic::Solver`, as PIC's Poisson solver: `HybridOhm` (an `elliptic::SolverInterface`) and its `Accessor`, the backends (`HybridOhmSsor2`), and `make_ohm_solver()` (`ohm_solver`) |
+| `ohm/` | the Ohm's law solver behind `elliptic::Solver`, as PIC's Poisson solver: `HybridOhm` (an `elliptic::SolverInterface`) and its `Accessor`, the backends (`HybridOhmGs`, `HybridOhmCg`), and `make_ohm_solver()` (`ohm_solver`) |
 | `engine/` | the numerical kernels: MC2 (`engine::Mc2Solver`), the Ohm moments and source term, phase speeds, fluid primitives, particle push and moments |
 | `diag/` | the `history`, `field`, `fluid` and `particle` diagnostics, in the `mpiio`, `posix` and `adios` I/O modes |
 
@@ -36,13 +36,13 @@ The Hybrid module is experimental. This note lists what has been done since the 
 
 ### Elliptic solver
 
-- **PETSc backend for the Ohm solve** (`hybrid-elliptic-backend.md`). The `elliptic/` module needs a diagonal that varies in space and from stage to stage, three right-hand sides, no null-space removal, a spacing per direction, and later non-periodic boundaries. SSOR2 stays the default; PETSc stays opt-in.  
+- **PETSc backend for the Ohm solve** (`hybrid-elliptic-backend.md`). The `elliptic/` module needs a diagonal that varies in space and from stage to stage, three right-hand sides, no null-space removal, a spacing per direction, and later non-periodic boundaries. GS stays the default; PETSc stays opt-in.  
 
 ### Performance
 
-- Compile-time 1D/2D versions of the MC2 fluxes, SSOR2 sweeps and filters, as in `pic/` (the particle kernels already have them).  
+- Compile-time 1D/2D versions of the MC2 fluxes, GS sweeps and filters, as in `pic/` (the particle kernels already have them).  
 - Particle sorting by cell and SIMD push/deposit, as in PIC; with it, `engine/moment.hpp` harmonized with `pic/`, and the Boris pusher and shape functions of `nix` instead of `engine/particle.hpp` and `engine/interpolation.hpp`. This changes the summation order, so the results are not bitwise identical.  
-- Parallel efficiency (77 % at 16 ranks for anisotropy): fewer and overlapped halo exchanges (today one per SSOR2 iteration), particle migration.  
+- Parallel efficiency (77 % at 16 ranks for anisotropy): fewer and overlapped halo exchanges (today one per GS iteration), particle migration.  
 - Benchmarks: 2D anisotropy (128 x 128, Npc 64, 16 ranks, about 36 ms/step) and 2D vortex (100 x 100, about 2.9 ms/step); per-stage times are in `log.msgpack` (`push.stage`).  
 
 ### Features and coverage

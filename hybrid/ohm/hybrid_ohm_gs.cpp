@@ -1,5 +1,5 @@
 // -*- C++ -*-
-#include "hybrid_ohm_ssor2.hpp"
+#include "hybrid_ohm_gs.hpp"
 
 #include <cmath>
 #include <stdexcept>
@@ -9,7 +9,7 @@ namespace hybrid
 {
 namespace
 {
-struct Ssor2Workspace {
+struct GsWorkspace {
   nix::Array4D<float64>& field;
   nix::Array4D<float64>& source;
   int                    Lbx;
@@ -20,7 +20,7 @@ struct Ssor2Workspace {
   int                    Ubz;
 };
 
-void ssor2_forward_sweep(Ssor2Workspace& workspace, const OhmCoefficients& coeff)
+void gs_forward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff)
 {
   auto& eb  = workspace.field;
   auto& src = workspace.source;
@@ -48,7 +48,7 @@ void ssor2_forward_sweep(Ssor2Workspace& workspace, const OhmCoefficients& coeff
   }
 }
 
-void ssor2_backward_sweep(Ssor2Workspace& workspace, const OhmCoefficients& coeff)
+void gs_backward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff)
 {
   auto& eb  = workspace.field;
   auto& src = workspace.source;
@@ -76,8 +76,8 @@ void ssor2_backward_sweep(Ssor2Workspace& workspace, const OhmCoefficients& coef
   }
 }
 
-std::pair<float64, float64> ssor2_local_residual(const Ssor2Workspace&  workspace,
-                                                 const OhmCoefficients& coeff)
+std::pair<float64, float64> gs_local_residual(const GsWorkspace&     workspace,
+                                              const OhmCoefficients& coeff)
 {
   auto&       eb        = workspace.field;
   const auto& src       = workspace.source;
@@ -114,7 +114,7 @@ std::pair<float64, float64> ssor2_local_residual(const Ssor2Workspace&  workspac
   return {error_sum, norm_sum};
 }
 
-Ssor2Workspace make_workspace(const engine::OhmSystemView& system)
+GsWorkspace make_workspace(const engine::OhmSystemView& system)
 {
   return {system.electric_field,
           system.source,
@@ -127,24 +127,24 @@ Ssor2Workspace make_workspace(const engine::OhmSystemView& system)
 }
 } // namespace
 
-int HybridOhmSsor2::update_mapping(elliptic::ChunkAccessor& accessor)
+int HybridOhmGs::update_mapping(elliptic::ChunkAccessor& accessor)
 {
   static_cast<void>(accessor);
   return 0;
 }
 
-int HybridOhmSsor2::copy_chunk_to_src(elliptic::ChunkAccessor& accessor)
+int HybridOhmGs::copy_chunk_to_src(elliptic::ChunkAccessor& accessor)
 {
   // the iteration works in place
   return accessor.get_num_grids_total();
 }
 
-int HybridOhmSsor2::copy_sol_to_chunk(elliptic::ChunkAccessor& accessor)
+int HybridOhmGs::copy_sol_to_chunk(elliptic::ChunkAccessor& accessor)
 {
   return accessor.get_num_grids_total();
 }
 
-int HybridOhmSsor2::solve(elliptic::ChunkAccessor& accessor)
+int HybridOhmGs::solve(elliptic::ChunkAccessor& accessor)
 {
   auto* ohm_accessor = as_ohm_accessor(accessor);
   if (ohm_accessor == nullptr) {
@@ -154,32 +154,34 @@ int HybridOhmSsor2::solve(elliptic::ChunkAccessor& accessor)
   const int  num_chunks = systems.get_num_chunks();
   const auto sweep      = [&](auto&& kernel) {
     for (int i = 0; i < num_chunks; ++i) {
-      Ssor2Workspace workspace = make_workspace(systems.get_system(i));
+      GsWorkspace workspace = make_workspace(systems.get_system(i));
       kernel(workspace);
     }
   };
 
   stats = {};
   for (int iteration = 1; iteration <= config.max_iterations; ++iteration) {
-    sweep([&](Ssor2Workspace& workspace) { ssor2_forward_sweep(workspace, coefficients); });
+    sweep([&](GsWorkspace& workspace) { gs_forward_sweep(workspace, coefficients); });
     systems.exchange_electric();
-    sweep([&](Ssor2Workspace& workspace) { ssor2_backward_sweep(workspace, coefficients); });
+    sweep([&](GsWorkspace& workspace) { gs_backward_sweep(workspace, coefficients); });
     systems.exchange_electric();
 
     float64 local_error_sum = 0;
     float64 local_norm_sum  = 0;
-    sweep([&](Ssor2Workspace& workspace) {
-      const auto [error_sum, norm_sum] = ssor2_local_residual(workspace, coefficients);
+    sweep([&](GsWorkspace& workspace) {
+      const auto [error_sum, norm_sum] = gs_local_residual(workspace, coefficients);
       local_error_sum += error_sum;
       local_norm_sum += norm_sum;
     });
-    const auto [error_sum, norm_sum] = systems.allreduce_sum(local_error_sum, local_norm_sum);
+    float64 sums[2] = {local_error_sum, local_norm_sum};
+    systems.allreduce_sum(sums, 2);
+    const auto [error_sum, norm_sum] = sums;
     stats.iterations                 = iteration;
     stats.residual_norm              = std::sqrt(error_sum);
     stats.source_norm                = std::sqrt(norm_sum);
     stats.relative_residual          = stats.residual_norm / (stats.source_norm + 1.0e-32);
     if (!std::isfinite(stats.relative_residual)) {
-      throw std::runtime_error("Hybrid SSOR2 produced a non-finite residual");
+      throw std::runtime_error("Hybrid GS produced a non-finite residual");
     }
     if (stats.relative_residual < config.tolerance) {
       stats.converged = true;

@@ -21,7 +21,7 @@ struct StepContext {
   const Model&          model;
   const PushParameters& param;
   int                   step;    ///< the step being taken (curstep)
-  std::ostream&         ohm_log; ///< SSOR2 history; a disabled stream when not kept
+  std::ostream&         ohm_log; ///< GS history; a disabled stream when not kept
 };
 
 ///

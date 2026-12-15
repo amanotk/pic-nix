@@ -50,9 +50,13 @@ add_executable(test_hybrid_ohm test_hybrid_ohm.cpp)
 target_link_libraries(test_hybrid_ohm PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_ohm COMMAND test_hybrid_ohm)
 
-add_executable(test_hybrid_ssor2 test_hybrid_ssor2.cpp)
-target_link_libraries(test_hybrid_ssor2 PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
-add_test(NAME test_hybrid_ssor2 COMMAND test_hybrid_ssor2)
+add_executable(test_hybrid_ohm_gs test_hybrid_ohm_gs.cpp)
+target_link_libraries(test_hybrid_ohm_gs PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_ohm_gs COMMAND test_hybrid_ohm_gs)
+
+add_executable(test_hybrid_ohm_cg test_hybrid_ohm_cg.cpp)
+target_link_libraries(test_hybrid_ohm_cg PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_ohm_cg COMMAND test_hybrid_ohm_cg)
 
 add_executable(test_hybrid_pcc2 test_hybrid_pcc2.cpp)
 target_link_libraries(test_hybrid_pcc2 PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
@@ -136,7 +140,7 @@ function(add_hybrid_mpi_test name target nproc)
 endfunction()
 
 foreach(target IN ITEMS test_hybrid_boundary test_hybrid_particle_transfer test_hybrid_moment_parallel
-                        test_hybrid_ssor2_parallel)
+                        test_hybrid_ohm_parallel)
   add_executable(${target} ${target}.cpp)
   target_link_libraries(${target} PRIVATE Catch2::Catch2 hybrid_obj_parallel hybrid)
   add_hybrid_mpi_test(${target}_np2 ${target} 2)
@@ -803,4 +807,53 @@ endif()
 if(TARGET hybrid_beam)
   # the beam with a fluid core (generalized hybrid); time step 1.0e-2
   add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 beam)
+endif()
+
+#
+# --- CG Ohm's law solver ---
+#
+# A variant configuration <example>_cg.toml selects the CG solver with one of the
+# preconditioners; it runs on 2 ranks to step 20 and must agree with the GS reference of
+# <example> within <rtol>. The two solvers stop at different residuals, so the outputs cannot be
+# bitwise identical; --fixed-rtol keeps the tolerance under HYBRID_COMPARE_EXACT=1.
+function(add_hybrid_cg_variant_test group example target tmax rtol)
+  set(name test_hybrid_${example}_cg_np2)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 2 $<TARGET_FILE:${target}>
+      -c ${HYBRID_CONFIG_DIR}/${group}/${example}_cg.toml -t ${tmax}
+  )
+  set_tests_properties(${name}_run
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 2
+      TIMEOUT 120
+      WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(
+    NAME ${name}_compare
+    COMMAND
+      $<TARGET_FILE:hybrid_compare_output> ${HYBRID_REFERENCE_DIR}/${example} ${tmpdir}/data 20
+      --fixed-rtol ${rtol}
+  )
+  set_tests_properties(${name}_compare PROPERTIES DEPENDS ${name}_run TIMEOUT 60)
+endfunction()
+
+if(TARGET hybrid_beam)
+  # block Gauss-Seidel preconditioner; the default Ohm tolerance 1e-5 sets the agreement
+  add_hybrid_cg_variant_test(hybrid beam hybrid_beam 0.205 1.0e-5)
+endif()
+
+if(TARGET hybrid_circular)
+  # Gauss-Seidel preconditioner in the red-black ordering
+  add_hybrid_cg_variant_test(qntf circular hybrid_circular 0.68 1.0e-9)
+endif()
+
+if(TARGET hybrid_riemann1d)
+  # Jacobi preconditioner, with the non-periodic boundary
+  add_hybrid_cg_variant_test(qntf riemann1d hybrid_riemann1d 0.0196 1.0e-9)
 endif()

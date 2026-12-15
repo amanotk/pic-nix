@@ -27,9 +27,10 @@ struct OhmSolveStats {
 
 /// solver of Ohm's law and its stopping criteria
 struct OhmSolverConfig {
-  std::string name           = "ssor2"; ///< backend (see make_ohm_solver)
+  std::string name           = "gs"; ///< backend (see make_ohm_solver)
   int         max_iterations = 100;
-  float64     tolerance      = 1.0e-5; ///< relative residual at which the solver stops
+  float64     tolerance      = 1.0e-5;   ///< relative residual at which the solver stops
+  std::string preconditioner = "jacobi"; ///< of the "cg" backend (see HybridOhmCg)
 };
 
 ///
@@ -37,7 +38,7 @@ struct OhmSolverConfig {
 /// the constant part 2 * sum of the diagonal (the charge moment of the cell is the other part).
 /// Along a dimension without extent the ghost cells copy the interior, so the Laplacian vanishes
 /// there; its coefficient is zero, which only removes a term that slows the convergence of
-/// SSOR2 (the ghost cells hold the previous iterate during a sweep).
+/// GS (the ghost cells hold the previous iterate during a sweep).
 ///
 struct OhmCoefficients {
   float64 laplacian_x;
@@ -89,8 +90,8 @@ public:
     /// refresh the ghost cells of the electric field of every chunk
     virtual void exchange_electric() = 0;
 
-    /// global sums of two values
-    virtual std::pair<float64, float64> allreduce_sum(float64 first, float64 second) = 0;
+    /// global sums of count values, in place
+    virtual void allreduce_sum(float64* values, int count) = 0;
 
     /// the component (0, 1, 2 for x, y, z) that pack() and unpack() move
     void select_component(int component);

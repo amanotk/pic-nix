@@ -1,6 +1,6 @@
 // -*- C++ -*-
 #include "ohm/hybrid_ohm_factory.hpp"
-#include "ohm/hybrid_ohm_ssor2.hpp"
+#include "ohm/hybrid_ohm_gs.hpp"
 #include "test_hybrid_ohm_accessor.hpp"
 
 #include "elliptic/elliptic.hpp"
@@ -65,15 +65,15 @@ nix::Array4D<float64> make_constant_source(int nz, int ny, int nx, float64 coeff
   return src;
 }
 
-/// SSOR2 behind elliptic::Solver, for a grid of dims cells
-std::shared_ptr<hybrid::HybridOhm> make_ssor2(Dims3D dims, int max_iterations, float64 tolerance)
+/// GS behind elliptic::Solver, for a grid of dims cells
+std::shared_ptr<hybrid::HybridOhm> make_gs(Dims3D dims, int max_iterations, float64 tolerance)
 {
   const auto coeff = hybrid::compute_ohm_coefficients(20.0, 0.5, 2.0, 4.0);
-  return hybrid::make_ohm_solver(dims, coeff, {"ssor2", max_iterations, tolerance});
+  return hybrid::make_ohm_solver(dims, coeff, {"gs", max_iterations, tolerance});
 }
 } // namespace
 
-TEST_CASE("SSOR2 solver converges on manufactured constant solution")
+TEST_CASE("GS solver converges on manufactured constant solution")
 {
   constexpr int interior_nz = 4;
   constexpr int interior_ny = 4;
@@ -90,7 +90,7 @@ TEST_CASE("SSOR2 solver converges on manufactured constant solution")
   hybrid_test::OhmTestAccessor accessor;
   accessor.systems.push_back(
       {field, source, 1, interior_nx, 1, interior_ny, 1, interior_nz, {0, 0, 0}});
-  auto             ohm = make_ssor2({interior_nz, interior_ny, interior_nx}, 100, 1.0e-5);
+  auto             ohm = make_gs({interior_nz, interior_ny, interior_nx}, 100, 1.0e-5);
   elliptic::Solver solver(ohm);
 
   REQUIRE(solver.solve(accessor) == 0);
@@ -106,7 +106,7 @@ TEST_CASE("SSOR2 solver converges on manufactured constant solution")
   }
 }
 
-TEST_CASE("SSOR2 solver converges to zero on constant source with zero boundary")
+TEST_CASE("GS solver converges to zero on constant source with zero boundary")
 {
   constexpr int interior_nz = 4;
   constexpr int interior_ny = 4;
@@ -120,14 +120,14 @@ TEST_CASE("SSOR2 solver converges to zero on constant source with zero boundary"
   hybrid_test::OhmTestAccessor accessor;
   accessor.systems.push_back(
       {field, source, 1, interior_nx, 1, interior_ny, 1, interior_nz, {0, 0, 0}});
-  auto             ohm = make_ssor2({interior_nz, interior_ny, interior_nx}, 200, 1.0e-5);
+  auto             ohm = make_gs({interior_nz, interior_ny, interior_nx}, 200, 1.0e-5);
   elliptic::Solver solver(ohm);
 
   REQUIRE(solver.solve(accessor) == 0);
   REQUIRE(ohm->get_stats().converged);
 }
 
-TEST_CASE("Legacy SSOR2 applies one globally synchronized iteration sequence")
+TEST_CASE("GS applies one globally synchronized iteration sequence")
 {
   nix::Array4D<float64>        field                = xt::zeros<float64>({3, 3, 3, 6});
   nix::Array4D<float64>        source               = xt::ones<float64>({3, 3, 3, 4});
@@ -138,12 +138,12 @@ TEST_CASE("Legacy SSOR2 applies one globally synchronized iteration sequence")
   hybrid_test::OhmTestAccessor accessor;
   accessor.systems.push_back({field, source, 1, 1, 1, 1, 1, 1, {0, 0, 0}});
   accessor.exchange = [&]() { ++exchanges; };
-  accessor.reduce   = [&](float64, float64) {
+  accessor.reduce   = [&](float64* values, int) {
     ++reductions;
-    return reductions == 1 ? std::pair<float64, float64>{1.0, 1.0}
-                             : std::pair<float64, float64>{1.0e-12, 1.0};
+    values[0] = reductions == 1 ? 1.0 : 1.0e-12;
+    values[1] = 1.0;
   };
-  auto ohm = make_ssor2({1, 1, 1}, 10, 1.0e-5);
+  auto ohm = make_gs({1, 1, 1}, 10, 1.0e-5);
   ohm->set_monitor([&](int iteration, const hybrid::OhmSolveStats& stats) {
     recorded_iterations  = iteration;
     recorded_convergence = stats.converged;
@@ -164,14 +164,14 @@ TEST_CASE("Legacy SSOR2 applies one globally synchronized iteration sequence")
   REQUIRE(recorded_convergence);
 }
 
-TEST_CASE("Legacy SSOR2 reports iteration exhaustion as failure")
+TEST_CASE("GS reports iteration exhaustion as failure")
 {
   nix::Array4D<float64>        field  = xt::zeros<float64>({3, 3, 3, 6});
   nix::Array4D<float64>        source = xt::ones<float64>({3, 3, 3, 4});
   hybrid_test::OhmTestAccessor accessor;
   accessor.systems.push_back({field, source, 1, 1, 1, 1, 1, 1, {0, 0, 0}});
-  accessor.reduce      = [](float64, float64) { return std::pair<float64, float64>{1.0, 1.0}; };
-  auto             ohm = make_ssor2({1, 1, 1}, 2, 1.0e-5);
+  accessor.reduce      = [](float64* values, int) { values[0] = values[1] = 1.0; };
+  auto             ohm = make_gs({1, 1, 1}, 2, 1.0e-5);
   elliptic::Solver solver(ohm);
 
   // the last iterate is kept: the solve succeeds, but has not converged
@@ -183,8 +183,8 @@ TEST_CASE("Legacy SSOR2 reports iteration exhaustion as failure")
 TEST_CASE("Ohm solver factory rejects an unknown backend")
 {
   const auto coeff = hybrid::compute_ohm_coefficients(20.0, 0.5, 2.0, 4.0);
-  REQUIRE(std::dynamic_pointer_cast<hybrid::HybridOhmSsor2>(
-              hybrid::make_ohm_solver({1, 1, 4}, coeff, {"ssor2", 10, 1.0e-5})) != nullptr);
+  REQUIRE(std::dynamic_pointer_cast<hybrid::HybridOhmGs>(
+              hybrid::make_ohm_solver({1, 1, 4}, coeff, {"gs", 10, 1.0e-5})) != nullptr);
   REQUIRE_THROWS_AS(hybrid::make_ohm_solver({1, 1, 4}, coeff, {"sor", 10, 1.0e-5}),
                     std::invalid_argument);
 }
