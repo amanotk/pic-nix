@@ -31,6 +31,9 @@ empty.
   `friedman` do not apply.  
 - Examples with a fixed domain (`circular`, `riemann1d`, `vortex`) derive the
   framework key `delh` from the domain length and reject a configured value.  
+- Each example sets its number of kinetic species `Ns` (PIC configurations
+  give it), so the configuration may leave it out; a different value is
+  rejected.  
 
 ## Numerics
 

@@ -59,7 +59,7 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `Nz` | 1 | Must be `1`. |
 | `Cx`, `Cy` | required | Number of chunks along $x$ and $y$; `Nx` and `Ny` must be multiples of them. |
 | `Cz` | 1 | Must be `1`. |
-| `Ns` | required | Number of kinetic species; must be `0`. |
+| `Ns` | `0` | Number of kinetic species, set by the example; leave it out, or set it to `0`. |
 | `scheme` | `rk3` | Time integration scheme; must be `rk3`. |
 | `cc` | required | Speed of light. |
 | `gamma` | required | Adiabatic index; it also sets the initial density $\gamma^2$ and pressure $\gamma$. |

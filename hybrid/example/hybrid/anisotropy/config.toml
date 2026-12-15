@@ -32,7 +32,6 @@
 [parameter]
   Nx = 256
   Cx = 16
-  Ns = 1
   cc = 1.0e+4
   gamma = 1.666666666666667
   delt = 0.01
@@ -40,5 +39,5 @@
   mie = 100.0
   Npc = 256
   betae = 0.5
-  vpa = 1.5811388300841898
-  vpe = 0.5
+  betai_para = 5.0
+  betai_perp = 0.5

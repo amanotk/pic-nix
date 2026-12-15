@@ -84,7 +84,7 @@ The Hybrid module reads these `[parameter]` keys:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `Ns` | `0` | Number of kinetic ion species. |
+| `Ns` | `0` | Number of kinetic ion species. An example that fixes it fills it in, and then rejects another value. |
 | `model` | `"hybrid"` if `Ns > 0`, else `"qntf"` | Model: `"qntf"` requires `Ns = 0`, `"hybrid"` requires `Ns > 0`. |
 | `scheme` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; must be one of the model (today each model has one). The former name `integrator` is still accepted, but not together with `scheme`. |
 | `cc` | Required | Speed of light; positive. |

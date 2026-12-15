@@ -31,8 +31,6 @@
   Ny = 100
   Cx = 4
   Cy = 4
-  Ns = 0
-  scheme = 'rk3'
   cc = 1.0e+4
   gamma = 1.666666666666667
   delt = 3.125e-4

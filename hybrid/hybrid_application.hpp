@@ -29,6 +29,11 @@ public:
   /// a positive value makes the grid spacing delh = length / max(Nx, Ny, Nz), which the
   /// configuration must then not set. Zero (the default) reads delh from the configuration.
   virtual float64 get_domain_length(const nix::json& parameter);
+
+  /// number of kinetic species the example sets up, from the configuration parameters; it becomes
+  /// `Ns`, which the configuration may then leave out or must set to the same value. A negative
+  /// value (the default) reads `Ns` from the configuration.
+  virtual int get_species_count(const nix::json& parameter);
 };
 
 class HybridApplication : public nix::Application, public SchemeServices

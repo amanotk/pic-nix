@@ -23,6 +23,10 @@ namespace hybrid
 /// `delh = length / max(Nx, Ny, Nz)`, and the configuration must not set `delh` itself. Without a
 /// fixed domain (a length of zero), `delh` is read from the configuration as before.
 ///
+/// An example that fixes its number of kinetic species gives it through `species_count` (see
+/// HybridApplicationInterface::get_species_count). It becomes `Ns`, which the configuration may
+/// then leave out or must set to the same value.
+///
 /// The model parameters are checked and completed by normalize_parameters() (hybrid_model.hpp):
 /// `Ns` defaults to 0 and `model` follows from it.
 ///
@@ -30,15 +34,20 @@ class HybridCfgParser : public nix::CfgParser
 {
 public:
   using DomainLength = std::function<float64(const nix::json& parameter)>;
+  using SpeciesCount = std::function<int(const nix::json& parameter)>;
 
-  explicit HybridCfgParser(DomainLength domain_length = nullptr)
-      : domain_length(std::move(domain_length))
+  explicit HybridCfgParser(DomainLength domain_length = nullptr,
+                           SpeciesCount species_count = nullptr)
+      : domain_length(std::move(domain_length)), species_count(std::move(species_count))
   {
   }
 
   bool validate(nix::json& object) override
   {
     if (object["parameter"].is_object() && derive_grid_spacing(object["parameter"]) == false) {
+      return false;
+    }
+    if (object["parameter"].is_object() && set_species_count(object["parameter"]) == false) {
       return false;
     }
     if (object["parameter"].is_object() &&
@@ -53,6 +62,23 @@ public:
 
 protected:
   DomainLength domain_length;
+  SpeciesCount species_count;
+
+  bool set_species_count(nix::json& parameter)
+  {
+    const int count = species_count ? species_count(parameter) : -1;
+    if (count < 0) {
+      return true;
+    }
+    if (parameter.contains("Ns") &&
+        (!parameter["Ns"].is_number_integer() || parameter["Ns"].get<int>() != count)) {
+      std::cerr << "Configuration sets `Ns` = " << parameter["Ns"].dump() << ", but this example "
+                << "has " << count << " kinetic species: leave `Ns` out\n";
+      return false;
+    }
+    parameter["Ns"] = count;
+    return true;
+  }
 
   bool derive_grid_spacing(nix::json& parameter)
   {
