@@ -91,8 +91,8 @@ inline constexpr int stress_xx  = 4;
 inline constexpr int stress_yy  = 5;
 inline constexpr int stress_zz  = 6;
 inline constexpr int stress_xy  = 7;
-inline constexpr int stress_xz  = 8;
-inline constexpr int stress_yz  = 9;
+inline constexpr int stress_yz  = 8;
+inline constexpr int stress_zx  = 9;
 } // namespace moment_component
 
 namespace current_component

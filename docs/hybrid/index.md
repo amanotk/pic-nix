@@ -79,7 +79,7 @@ rho_i = fluid["ion"][..., 0]
 | --- | --- | --- | --- |
 | `field` | `E`, `B` | `(Nz, Ny, Nx, 3)` | x, y, z |
 | `fluid` | `ele`, `ion` | `(Nz, Ny, Nx, 5)` | 0 mass density, 1-3 velocity, 4 pressure |
-| `fluid` | `kin` (only with `Ns > 0`) | `(Nz, Ny, Nx, Ns, 10)` | 0 mass density, 1-3 momentum density, 4-9 momentum flux (xx, yy, zz, xy, xz, yz) |
+| `fluid` | `kin` (only with `Ns > 0`) | `(Nz, Ny, Nx, Ns, 10)` | 0 mass density, 1-3 momentum density, 4-9 momentum flux (xx, yy, zz, xy, yz, zx) |
 
 Both diagnostics also return the cell-center coordinates `xc`, `yc`, and
 `zc`.  

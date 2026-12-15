@@ -52,8 +52,8 @@ TEST_CASE("single particle deposits the ten legacy raw moments")
   const int                                               iy            = data.Lby + 2;
   const int                                               ix            = data.Lbx + 2;
   const double                                            center_weight = 2.0 * 0.75 * 0.75 * 0.75;
-  const std::array<double, hybrid::num_moment_components> value = {1,    1.1,   -2.3,  3.7,  1.21,
-                                                                   5.29, 13.69, -2.53, 4.07, -8.51};
+  const std::array<double, hybrid::num_moment_components> value = {1,    1.1,   -2.3,  3.7,   1.21,
+                                                                   5.29, 13.69, -2.53, -8.51, 4.07};
   for (int component = 0; component < hybrid::num_moment_components; ++component) {
     REQUIRE(data.moment_kinetic(iz, iy, ix, 0, component) ==
             Catch::Approx(center_weight * value[component]).margin(1.0e-14));

@@ -48,13 +48,13 @@ inline void construct_ohm_source(const float64 moment[num_moment_components],
   result[current_component::current_x] +=
       rdx * (plus_x_plus[moment_component::stress_xx] - plus_x_minus[moment_component::stress_xx]) +
       rdy * (plus_y_plus[moment_component::stress_xy] - plus_y_minus[moment_component::stress_xy]) +
-      rdz * (plus_z_plus[moment_component::stress_xz] - plus_z_minus[moment_component::stress_xz]);
+      rdz * (plus_z_plus[moment_component::stress_zx] - plus_z_minus[moment_component::stress_zx]);
   result[current_component::current_y] +=
       rdx * (plus_x_plus[moment_component::stress_xy] - plus_x_minus[moment_component::stress_xy]) +
       rdy * (plus_y_plus[moment_component::stress_yy] - plus_y_minus[moment_component::stress_yy]) +
       rdz * (plus_z_plus[moment_component::stress_yz] - plus_z_minus[moment_component::stress_yz]);
   result[current_component::current_z] +=
-      rdx * (plus_x_plus[moment_component::stress_xz] - plus_x_minus[moment_component::stress_xz]) +
+      rdx * (plus_x_plus[moment_component::stress_zx] - plus_x_minus[moment_component::stress_zx]) +
       rdy * (plus_y_plus[moment_component::stress_yz] - plus_y_minus[moment_component::stress_yz]) +
       rdz * (plus_z_plus[moment_component::stress_zz] - plus_z_minus[moment_component::stress_zz]);
 }
