@@ -33,7 +33,10 @@ public:
     if (require_diagnostic(data.curstep, config) == false)
       return;
 
-    std::vector<float64> history(Ns + 1);
+    // B^2/2, the electron and ion fluid energies, and the kinetic energy of each species
+    constexpr int        num_grid = 3;
+    const int            size     = num_grid + Ns;
+    std::vector<float64> history(size);
 
     std::fill(history.begin(), history.end(), 0.0);
 
@@ -41,8 +44,25 @@ public:
       auto  chunk     = static_cast<HybridChunk*>(data.chunkvec[i].get());
       auto  chunkdata = chunk->state();
       auto& field     = chunkdata.field_cell;
+      auto& fluid     = chunkdata.fluid;
+      auto  thermal   = 1.0 / (chunkdata.adiabatic_index - 1.0);
 
-      // magnetic energy: B^2/2
+      // the kinetic and thermal energy of a fluid from its density, velocity and pressure; an
+      // inactive fluid (zero density: the ion fluid of standard hybrid) has none, since its
+      // pressure slot only holds the residual of the energy update
+      auto fluid_energy = [&](int iz, int iy, int ix, int density) {
+        float64 rho = fluid(iz, iy, ix, density);
+        if (rho == 0) {
+          return 0.0;
+        }
+        float64 vx = fluid(iz, iy, ix, density + 1);
+        float64 vy = fluid(iz, iy, ix, density + 2);
+        float64 vz = fluid(iz, iy, ix, density + 3);
+        float64 p  = fluid(iz, iy, ix, density + 4);
+        return 0.5 * rho * (vx * vx + vy * vy + vz * vz) + thermal * p;
+      };
+
+      // magnetic energy B^2/2, and the electron and ion fluid energies
       for (int iz = chunkdata.Lbz; iz <= chunkdata.Ubz; ++iz) {
         for (int iy = chunkdata.Lby; iy <= chunkdata.Uby; ++iy) {
           for (int ix = chunkdata.Lbx; ix <= chunkdata.Ubx; ++ix) {
@@ -50,6 +70,8 @@ public:
             float64 by = field(iz, iy, ix, field_component::magnetic_y);
             float64 bz = field(iz, iy, ix, field_component::magnetic_z);
             history[0] += 0.5 * (bx * bx + by * by + bz * bz);
+            history[1] += fluid_energy(iz, iy, ix, fluid_component::electron_density);
+            history[2] += fluid_energy(iz, iy, ix, fluid_component::ion_density);
           }
         }
       }
@@ -61,7 +83,7 @@ public:
           float64 vx = particle->xu(ip, 3);
           float64 vy = particle->xu(ip, 4);
           float64 vz = particle->xu(ip, 5);
-          history[is + 1] += 0.5 * particle->m * (vx * vx + vy * vy + vz * vz);
+          history[num_grid + is] += 0.5 * particle->m * (vx * vx + vy * vy + vz * vz);
         }
       }
     }
@@ -75,7 +97,7 @@ public:
         rcvptr = history.data();
       }
 
-      MPI_Reduce(sndptr, rcvptr, Ns + 1, MPI_FLOAT64_T, MPI_SUM, 0, MPI_COMM_WORLD);
+      MPI_Reduce(sndptr, rcvptr, size, MPI_FLOAT64_T, MPI_SUM, 0, MPI_COMM_WORLD);
     }
 
     if (data.thisrank == 0) {
@@ -91,7 +113,7 @@ public:
       // header for a new file
       if (std::filesystem::exists(filename) == false || std::filesystem::is_empty(filename)) {
         msg += fmt::format("# {:>8} {:>13}", "step", "time");
-        msg += fmt::format(" {:>13}", "B^2/2");
+        msg += fmt::format(" {:>13} {:>13} {:>13}", "B^2/2", "fluid_ele", "fluid_ion");
         for (int is = 0; is < Ns; ++is) {
           msg += fmt::format(" {:>13}", fmt::format("kinetic_{:02d}", is));
         }
@@ -105,7 +127,7 @@ public:
       }
 
       msg += fmt::format("  {:>8} {:13.6e}", nix::format_step(data.curstep), data.curtime);
-      for (int is = 0; is < Ns + 1; ++is) {
+      for (int is = 0; is < size; ++is) {
         msg += fmt::format(" {:13.6e}", history[is]);
       }
       msg += "\n";
