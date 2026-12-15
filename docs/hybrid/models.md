@@ -96,10 +96,23 @@ The Hybrid module reads these `[parameter]` keys:
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
 | `lp` | `1.0` | Ion inertial length at unit ion mass density; positive. |
 | `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
-| `ohm_solver` | `"ssor2"` | Solver of Ohm's law. `"ssor2"`, the only one so far, is the SSOR2 iteration of the legacy code: a forward and a backward Gauss-Seidel sweep per iteration. |
+| `ohm_solver` | `"ssor2"` | Solver of Ohm's law: `"ssor2"`, the SSOR2 iteration of the legacy code (a forward and a backward Gauss-Seidel sweep per iteration), or `"cg"`, the preconditioned conjugate gradient method. CG converges much faster when the grid resolves the electron inertial length. |
+| `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"ssor"` (a forward and a backward Gauss-Seidel sweep within each chunk), `"redblack"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell) or `"none"`. |
 | `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
 | `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
+
+The number of SSOR2 iterations grows with the electron inertial length in
+units of the grid spacing, $`d_e / \Delta x`$. Below about one, as in the
+examples, SSOR2 converges in a few iterations and is the cheapest choice. When
+the grid resolves the electron scale, SSOR2 needs hundreds of iterations or
+more, and `ohm_solver = "cg"` is much faster: at $`d_e / \Delta x \approx 16`$
+and `ohm_tolerance = 1.0e-5` it takes about 25 iterations with the Jacobi
+preconditioner where SSOR2 takes about 1200, and the Ohm's law solve becomes 30
+times faster. The two solvers stop at different residuals, so their results
+agree only to about `ohm_tolerance`. The SSOR2 result also depends slightly on
+the chunk decomposition, while the CG result with `"jacobi"` or `"redblack"`
+depends on it only through the round-off of the global sums.  
 
 The time step is fixed. The Courant number is computed from the fastest signal
 speed of the scheme, including the whistler at the grid scale, and is checked

@@ -25,6 +25,7 @@ add_library(hybrid STATIC
   hybrid_application.cpp
   hybrid_chunk.cpp
   ohm/hybrid_ohm.cpp
+  ohm/hybrid_ohm_cg.cpp
   ohm/hybrid_ohm_factory.cpp
   ohm/hybrid_ohm_ssor2.cpp
   scheme/field_fluid.cpp

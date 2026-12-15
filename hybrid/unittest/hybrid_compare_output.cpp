@@ -4,7 +4,7 @@
 ///
 /// Usage:
 ///
-///   hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R] [--diag NAME]...
+///   hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R | --fixed-rtol R] [--diag NAME]...
 ///
 /// Each directory is the base directory of a run (e.g. `data`), holding the diagnostics to
 /// compare: `<diag>/<step>.json` and its raw data file. By default these are `field` and
@@ -15,8 +15,9 @@
 ///   |a - b| <= rtol * max(|a|)
 ///
 /// where the maximum runs over the dataset. The default `rtol = 0` requires bitwise-identical
-/// values. Setting the environment variable `HYBRID_COMPARE_EXACT=1` forces `rtol = 0`. Any
-/// non-finite value fails the comparison.
+/// values. Setting the environment variable `HYBRID_COMPARE_EXACT=1` forces `rtol = 0`, except
+/// for `--fixed-rtol R`, which sets rtol for outputs that cannot agree bitwise (e.g. runs with
+/// different Ohm's law solvers). Any non-finite value fails the comparison.
 ///
 /// Exit status: 0 if the outputs match, 1 if they differ, 2 on a usage or I/O error.
 ///
@@ -225,7 +226,8 @@ int compare_diag(const std::string& dir_a, const std::string& dir_b, int step, d
 
 void print_usage()
 {
-  std::cerr << "usage: hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R] [--diag NAME]..."
+  std::cerr << "usage: hybrid_compare_output <dir_a> <dir_b> <step> [--rtol R | --fixed-rtol R] "
+               "[--diag NAME]..."
             << std::endl;
 }
 } // namespace
@@ -241,13 +243,21 @@ int main(int argc, char** argv)
   std::string              dir_b = argv[2];
   int                      step  = 0;
   double                   rtol  = 0.0;
+  bool                     fixed = false; ///< rtol is not forced to zero by HYBRID_COMPARE_EXACT
   std::vector<std::string> diags;
 
   try {
     step = std::stoi(argv[3]);
     for (int i = 4; i < argc; i += 2) {
+      if (i + 1 >= argc) {
+        print_usage();
+        return 2;
+      }
       if (std::strcmp(argv[i], "--rtol") == 0) {
         rtol = std::stod(argv[i + 1]);
+      } else if (std::strcmp(argv[i], "--fixed-rtol") == 0) {
+        rtol  = std::stod(argv[i + 1]);
+        fixed = true;
       } else if (std::strcmp(argv[i], "--diag") == 0) {
         diags.push_back(argv[i + 1]);
       } else {
@@ -265,7 +275,7 @@ int main(int argc, char** argv)
   }
 
   const char* exact = std::getenv("HYBRID_COMPARE_EXACT");
-  if (exact != nullptr && std::string(exact) == "1") {
+  if (exact != nullptr && std::string(exact) == "1" && !fixed) {
     rtol = 0.0;
   }
   if (rtol < 0.0) {

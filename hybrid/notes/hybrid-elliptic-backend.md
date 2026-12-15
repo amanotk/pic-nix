@@ -1,6 +1,6 @@
 # Hybrid Ohm Solve Through the `elliptic` Module (Draft Plan)  
 
-Status: December 2026. Step 1 (SSOR2 behind the interface) done; steps 2-4 open.  
+Status: December 2026. Steps 1 (SSOR2 behind the interface) and 2 (native CG) done; steps 3-4 open.  
 
 ## Goal  
 
@@ -104,10 +104,32 @@ Integration branch `experimental/hybrid-elliptic` from `develop`, one `feature/h
 
 Step 1 is a pure refactor and could land on `develop` on its own.  
 
+### Step 2 results  
+
+`circular` example, 4 ranks, $`t = 0.2`$, `-march=native`; mean iterations per solve and the total Ohm time:  
+
+| `mie` | $`d_e / \Delta x`$ | tol | ssor2 | cg + ssor | cg + redblack | cg + jacobi |
+| --- | --- | --- | --- | --- | --- | --- |
+| 25 | 2 | 1e-3 | 18 (0.007 s) | 6.7 (0.010 s) | 3.0 (0.007 s) | 5.4 (0.006 s) |
+| 25 | 2 | 1e-6 | 45 (0.018 s) | 14 (0.019 s) | 9.0 (0.017 s) | 15 (0.014 s) |
+| 1 | 10 | 1e-6 | 171 (0.061 s) | 26 (0.033 s) | 13.5 (0.022 s) | 23 (0.021 s) |
+| 0.25 | 20 | 1e-6 | 326 (0.116 s) | 27 (0.033 s) | 14 (0.023 s) | 24 (0.021 s) |
+
+`circular` on 512 x 256 cells, 16 ranks, `ohm_tolerance = 1e-5`, 6 steps:  
+
+| `mie` | $`d_e / \Delta x`$ | ssor2 | cg + ssor | cg + redblack | cg + jacobi |
+| --- | --- | --- | --- | --- | --- |
+| 100 | 8 | 364 (1.72 s) | 19 (0.28 s) | 7.7 (0.13 s) | 15 (0.13 s) |
+| 25 | 16 | 1206 (5.72 s) | 25 (0.35 s) | 12.7 (0.18 s) | 25 (0.18 s) |
+
+On the examples as configured (`beam`, `anisotropy`, `vortex`, `riemann1d`), SSOR2 and CG take the same 1-5 iterations; CG costs about twice as much per solve but stays below 1 % of the step.  
+
+The default preconditioner is `"jacobi"`: as fast as red-black on the large runs, one halo exchange per iteration (red-black needs three), no constraint on the grid, and independent of the decomposition. SSOR2 stays the default solver, so the references stay bitwise. The CG runs of `beam` (ssor), `circular` (redblack) and `riemann1d` (jacobi) are compared with the SSOR2 references within a tolerance (`hybrid_compare_output --fixed-rtol`).  
+
 ## Open questions  
 
-1. Key names: `ohm_solver`, `ohm_preconditioner`, `[parameter.ohm_petsc]`?  
-2. Should PETSc be added to `scripts/prepare_build_stack.sh` (`--with-petsc`), as a separate PR on `develop`? Today the local PETSc is the spack one (3.21.1 with hypre, the same OpenMPI 5.0.3).  
+1. Key names `ohm_solver`, `ohm_preconditioner`, `[parameter.ohm_petsc]`: accepted, may be revisited.  
+2. PETSc in `scripts/prepare_build_stack.sh` (`--with-petsc`), as a separate PR on `develop`: accepted, not done. Today the local PETSc is the spack one (3.21.1 with hypre, the same OpenMPI 5.0.3).  
 
 ## Later  
 

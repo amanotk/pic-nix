@@ -32,9 +32,9 @@ void exchange_rank4(hybrid::HybridChunk& chunk, nix::Array4D<float64>& array,
   chunk.boundary_end(array, mode);
   chunk.boundary_unpack(array, mode);
 }
-} // namespace
 
-TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
+/// solve a manufactured periodic system on a chunk per rank with the solver of config
+void solve_manufactured(const hybrid::OhmSolverConfig& config)
 {
   const int      mpi_size = get_mpi_size();
   HybridTestGrid grid{{4, 4, 8}, {true, true, true}, {1, 1, mpi_size}, mpi_size};
@@ -85,7 +85,7 @@ TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
     MPI_Allreduce(local, global, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     return std::pair{global[0], global[1]};
   };
-  auto             ohm = hybrid::make_ohm_solver(grid.gdims, coefficients, {"ssor2", 500, 1.0e-10});
+  auto             ohm = hybrid::make_ohm_solver(grid.gdims, coefficients, config);
   elliptic::Solver solver(ohm);
   REQUIRE(solver.solve(accessor) == 0);
   const auto& stats = ohm->get_stats();
@@ -116,6 +116,21 @@ TEST_CASE("global SSOR2 solves an asymmetric manufactured MPI system")
   REQUIRE(stats.relative_residual < 1.0e-10);
   REQUIRE(min_iterations == max_iterations);
   REQUIRE(global_error < 1.0e-9);
+}
+} // namespace
+
+TEST_CASE("global Ohm solvers solve an asymmetric manufactured MPI system")
+{
+  SECTION("ssor2")
+  {
+    solve_manufactured({"ssor2", 500, 1.0e-10});
+  }
+  for (const auto& preconditioner : {"ssor", "redblack", "jacobi", "none"}) {
+    DYNAMIC_SECTION("cg with " << preconditioner)
+    {
+      solve_manufactured({"cg", 500, 1.0e-10, preconditioner});
+    }
+  }
 }
 
 TEST_CASE("Ohm moment copy halos preserve constant stress derivatives")

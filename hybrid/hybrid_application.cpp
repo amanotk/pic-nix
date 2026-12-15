@@ -290,10 +290,14 @@ void HybridApplication::read_push_configuration()
 
   // Ohm's law solver and CFL limit
   ohm_config_.name           = parameter.value("ohm_solver", std::string("ssor2"));
+  ohm_config_.preconditioner = parameter.value("ohm_preconditioner", std::string("jacobi"));
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
   cfl_limit_                 = parameter.value("cfl_max", 1.0);
   ohm_log_                   = parameter.value("ohm_log", false);
+  if (parameter.contains("ohm_preconditioner") && ohm_config_.name != "cg") {
+    throw std::invalid_argument("Hybrid ohm_preconditioner applies only to ohm_solver = \"cg\"");
+  }
   if (ohm_config_.max_iterations <= 0) {
     throw std::invalid_argument("Hybrid ohm_max_iterations must be positive");
   }

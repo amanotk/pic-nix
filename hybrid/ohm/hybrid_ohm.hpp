@@ -29,7 +29,8 @@ struct OhmSolveStats {
 struct OhmSolverConfig {
   std::string name           = "ssor2"; ///< backend (see make_ohm_solver)
   int         max_iterations = 100;
-  float64     tolerance      = 1.0e-5; ///< relative residual at which the solver stops
+  float64     tolerance      = 1.0e-5;   ///< relative residual at which the solver stops
+  std::string preconditioner = "jacobi"; ///< of the "cg" backend (see HybridOhmCg)
 };
 
 ///

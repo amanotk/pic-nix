@@ -14,7 +14,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 | `scheme/workspace.*` | `StageWorkspace` (PCC2) and `Rk3Workspace`, the scratch arrays of a step and their halo requests |
 | `scheme/services.hpp` | `SchemeServices`, the narrow interface through which schemes and components reach the application |
 | `scheme/{phase_speed,field_fluid,ohm,kinetic}.*` | the components a scheme calls |
-| `ohm/` | the Ohm's law solver behind `elliptic::Solver`, as PIC's Poisson solver: `HybridOhm` (an `elliptic::SolverInterface`) and its `Accessor`, the backends (`HybridOhmSsor2`), and `make_ohm_solver()` (`ohm_solver`) |
+| `ohm/` | the Ohm's law solver behind `elliptic::Solver`, as PIC's Poisson solver: `HybridOhm` (an `elliptic::SolverInterface`) and its `Accessor`, the backends (`HybridOhmSsor2`, `HybridOhmCg`), and `make_ohm_solver()` (`ohm_solver`) |
 | `engine/` | the numerical kernels: MC2 (`engine::Mc2Solver`), the Ohm moments and source term, phase speeds, fluid primitives, particle push and moments |
 | `diag/` | the `history`, `field`, `fluid` and `particle` diagnostics, in the `mpiio`, `posix` and `adios` I/O modes |
 
