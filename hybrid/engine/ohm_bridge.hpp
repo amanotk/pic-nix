@@ -14,25 +14,28 @@ namespace hybrid::engine
 inline void fluid_to_moment(const float64 fluid[num_fluid_components], float64 ion_charge_to_mass,
                             float64 electron_charge_to_mass, float64 moment[num_moment_components])
 {
-  const float64* e                = &fluid[0];
-  const float64* i                = &fluid[5];
-  const float64  ion_linear       = ion_charge_to_mass;
-  const float64  electron_linear  = electron_charge_to_mass;
-  const float64  ion_squared      = ion_linear * ion_charge_to_mass;
-  const float64  electron_squared = electron_linear * electron_charge_to_mass;
-  moment[0]                       = electron_squared * e[0] + ion_squared * i[0];
-  moment[1]                       = electron_squared * e[0] * e[1] + ion_squared * i[0] * i[1];
-  moment[2]                       = electron_squared * e[0] * e[2] + ion_squared * i[0] * i[2];
-  moment[3]                       = electron_squared * e[0] * e[3] + ion_squared * i[0] * i[3];
-  moment[4] =
+  const float64* e                     = &fluid[0];
+  const float64* i                     = &fluid[5];
+  const float64  ion_linear            = ion_charge_to_mass;
+  const float64  electron_linear       = electron_charge_to_mass;
+  const float64  ion_squared           = ion_linear * ion_charge_to_mass;
+  const float64  electron_squared      = electron_linear * electron_charge_to_mass;
+  moment[moment_component::density]    = electron_squared * e[0] + ion_squared * i[0];
+  moment[moment_component::momentum_x] = electron_squared * e[0] * e[1] + ion_squared * i[0] * i[1];
+  moment[moment_component::momentum_y] = electron_squared * e[0] * e[2] + ion_squared * i[0] * i[2];
+  moment[moment_component::momentum_z] = electron_squared * e[0] * e[3] + ion_squared * i[0] * i[3];
+  moment[moment_component::stress_xx] =
       electron_linear * (e[0] * e[1] * e[1] + e[4]) + ion_linear * (i[0] * i[1] * i[1] + i[4]);
-  moment[5] =
+  moment[moment_component::stress_yy] =
       electron_linear * (e[0] * e[2] * e[2] + e[4]) + ion_linear * (i[0] * i[2] * i[2] + i[4]);
-  moment[6] =
+  moment[moment_component::stress_zz] =
       electron_linear * (e[0] * e[3] * e[3] + e[4]) + ion_linear * (i[0] * i[3] * i[3] + i[4]);
-  moment[7] = electron_linear * e[0] * e[1] * e[2] + ion_linear * i[0] * i[1] * i[2];
-  moment[8] = electron_linear * e[0] * e[1] * e[3] + ion_linear * i[0] * i[1] * i[3];
-  moment[9] = electron_linear * e[0] * e[2] * e[3] + ion_linear * i[0] * i[2] * i[3];
+  moment[moment_component::stress_xy] =
+      electron_linear * e[0] * e[1] * e[2] + ion_linear * i[0] * i[1] * i[2];
+  moment[moment_component::stress_yz] =
+      electron_linear * e[0] * e[2] * e[3] + ion_linear * i[0] * i[2] * i[3];
+  moment[moment_component::stress_zx] =
+      electron_linear * e[0] * e[1] * e[3] + ion_linear * i[0] * i[1] * i[3];
 }
 
 /// add the Ohm moments of the two fluids to ohm_moment[num_moment_components]

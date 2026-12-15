@@ -31,7 +31,7 @@ void deposit_species(const nix::XtensorParticle& particle, nix::Array5D<float64>
     const float64 vy                           = xu[4];
     const float64 vz                           = xu[5];
     const float64 value[num_moment_components] = {1,       vx,      vy,      vz,      vx * vx,
-                                                  vy * vy, vz * vz, vx * vy, vx * vz, vy * vz};
+                                                  vy * vy, vz * vz, vx * vy, vy * vz, vx * vz};
 
     float64* origin = base + shape.iz0 * stride[0] + shape.iy0 * stride[1] + shape.ix0 * stride[2];
     for (int jz = 0; jz < Shape::sz; ++jz) {

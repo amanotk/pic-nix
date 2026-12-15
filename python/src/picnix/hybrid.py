@@ -10,7 +10,7 @@ the cell-center coordinates ``xc``, ``yc`` and ``zc``:
 - ``"fluid"``: ``ele`` and ``ion``, each of shape ``(Nz, Ny, Nx, 5)``: 0 mass density,
   1-3 velocity, 4 pressure; with kinetic species also ``kin`` of shape
   ``(Nz, Ny, Nx, Ns, 10)``: 0 mass density, 1-3 momentum density, 4-9 momentum flux
-  (xx, yy, zz, xy, xz, yz).
+  (xx, yy, zz, xy, yz, zx).
 
 Any other diagnostic is returned as by ``picnix.Run``: ``"particle"`` gives ``upNN`` of shape
 ``(Np, 6)`` for each kinetic species (position and velocity), and ``read_particle_id_at`` the

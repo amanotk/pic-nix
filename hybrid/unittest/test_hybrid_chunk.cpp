@@ -78,7 +78,7 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(hybrid::field_component::electric_x == 0);
   REQUIRE(hybrid::field_component::magnetic_z == 5);
   REQUIRE(hybrid::moment_component::density == 0);
-  REQUIRE(hybrid::moment_component::stress_yz == 9);
+  REQUIRE(hybrid::moment_component::stress_zx == 9);
   REQUIRE(hybrid::current_component::charge == 0);
   REQUIRE(hybrid::current_component::current_z == 3);
   REQUIRE(data.fluid.shape() == std::array<size_t, 4>{6, 7, 8, 10});
