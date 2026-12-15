@@ -21,6 +21,8 @@ _LAZY_MODULES = {
     "run": ".run",
     "restart": ".restart",
     "hybrid": ".hybrid",
+    "pic": ".pic",
+    "moment": ".moment",
 }
 
 __all__ = [

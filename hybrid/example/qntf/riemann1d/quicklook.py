@@ -33,7 +33,8 @@ class Run(picnix.hybrid.Run):
         return steps[np.argmin(np.abs(times - time))]
 
     def read_profiles(self, step):
-        """1D profiles along x at step: E and B (x, 3), and the fluids ele and ion (x, 5)"""
+        """1D profiles along x at step: E and B (x, 3), and the fluids ele and ion, each
+        a dict of den, vel (x, 3) and pre"""
         field = self.read_at("field", step)
         fluid = self.read_at("fluid", step)
         return {
@@ -41,8 +42,8 @@ class Run(picnix.hybrid.Run):
             "t": self.get_time_at("field", step),
             "E": field["E"][0, 0],
             "B": field["B"][0, 0],
-            "ele": fluid["ele"][0, 0],
-            "ion": fluid["ion"][0, 0],
+            "ele": {key: value[0, 0] for key, value in fluid["ele"].items()},
+            "ion": {key: value[0, 0] for key, value in fluid["ion"].items()},
         }
 
     def read_initial_profiles(self):
@@ -54,10 +55,10 @@ class Run(picnix.hybrid.Run):
         """label and profile of each panel of the MHD plot"""
         ion = q["ion"]
         return [
-            (r"$\rho_i$", ion[:, 0]),
-            (r"$p_i$", ion[:, 4]),
-            (r"$v_{x,i}$", ion[:, 1]),
-            (r"$v_{y,i}$", ion[:, 2]),
+            (r"$\rho_i$", ion["den"]),
+            (r"$p_i$", ion["pre"]),
+            (r"$v_{x,i}$", ion["vel"][:, 0]),
+            (r"$v_{y,i}$", ion["vel"][:, 1]),
             (r"$B_y$", q["B"][:, 1]),
         ]
 
@@ -97,12 +98,12 @@ class Run(picnix.hybrid.Run):
         fig, axs = plt.subplots(
             3, 1, figsize=(6.4, 6.4), dpi=120, sharex=True, layout="constrained"
         )
-        for ax, k in zip(axs, (1, 2, 3)):
-            ax.plot(q0["x"], q0["ion"][:, k], label=r"$t = 0$", **INITIAL_STYLE)
-            ax.plot(q0["x"], q0["ele"][:, k], **INITIAL_STYLE)
-            ax.plot(q["x"], q["ele"][:, k], "b-", lw=1.0, label="electron")
-            ax.plot(q["x"], q["ion"][:, k], "r-", lw=1.0, label="ion")
-            ax.set_ylabel(r"$v_{:s}$".format("xyz"[k - 1]))
+        for ax, k in zip(axs, (0, 1, 2)):
+            ax.plot(q0["x"], q0["ion"]["vel"][:, k], label=r"$t = 0$", **INITIAL_STYLE)
+            ax.plot(q0["x"], q0["ele"]["vel"][:, k], **INITIAL_STYLE)
+            ax.plot(q["x"], q["ele"]["vel"][:, k], "b-", lw=1.0, label="electron")
+            ax.plot(q["x"], q["ion"]["vel"][:, k], "r-", lw=1.0, label="ion")
+            ax.set_ylabel(r"$v_{:s}$".format("xyz"[k]))
             ax.grid(alpha=0.3)
         axs[0].legend(loc="best", fontsize=10)
         axs[0].set_title(r"$t = {:.3f}$".format(q["t"]))

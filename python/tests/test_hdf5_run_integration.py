@@ -160,6 +160,27 @@ def test_run_prefers_hdf5_particle_values_and_ids(tmp_path, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize("hdf5", [False, True])
+def test_named_reader_returns_particles_with_ids(tmp_path, monkeypatch, hdf5):
+    import picnix.pic
+
+    profile, data_dir = make_run_fixture(tmp_path)
+    if hdf5:
+        convert_particle(monkeypatch, data_dir)
+
+    run = picnix.pic.Run(str(profile))
+    data = run.read_at("particle", 0)
+
+    assert run.get_diag_handler("particle").storage.kind == (
+        "hdf5-vds" if hdf5 else "json"
+    )
+    assert len(data) == 1
+    values = np.arange(1, 25).reshape(4, 6)
+    np.testing.assert_allclose(data[0]["x"], values[:, 0:3])
+    np.testing.assert_allclose(data[0]["u"], values[:, 3:6])
+    assert data[0]["id"].tolist() == [100, 101, 200, 201]
+
+
 def test_run_reads_raw_particle_ranges_across_nodes(tmp_path):
     profile, _ = make_run_fixture(tmp_path)
 

@@ -121,12 +121,13 @@ corresponding documentation in the same change:
 | CMake options, dependencies, or host cache files | `docs/build.md` |
 | Framework (`nix`) configuration keys: grid and chunks, output location, logging, load balancing, memory limits, checkpoints | `docs/framework/application.md` |
 | Diagnostic scheduling, I/O modes, ADIOS2, or restart behavior | `docs/framework/io.md` |
+| Python readers (`picnix.pic.Run`, `picnix.hybrid.Run`), their keys, or `picnix.moment` | `docs/reading.md` |
 | PIC configuration keys and defaults | `docs/configuration.md` |
 | PIC diagnostics and their output files | `docs/diagnostics.md` |
 | PIC equations, units, or normalization | `docs/units.md` |
 | PIC examples added, removed, or renamed | `docs/pic/examples.md` |
 | Hybrid models, units, configuration keys, or diagnostics | `docs/hybrid/models.md` |
-| Hybrid quickstart or Python reader | `docs/hybrid/index.md` |
+| Hybrid quickstart or reading example | `docs/hybrid/index.md` |
 | Hybrid departures from the framework or PIC (add or remove entries) | `docs/hybrid/differences.md` |
 | Hybrid examples added, removed, or renamed | `docs/hybrid/examples.md` |
 | Simulation CLI or Python command entry points | `docs/cli.md` |

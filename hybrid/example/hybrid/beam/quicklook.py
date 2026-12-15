@@ -33,19 +33,23 @@ class Run(picnix.hybrid.Run):
         Nz = self.Nz
         tt = np.zeros((Nstep,), dtype=np.float64)
         bb = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
-        um = np.zeros((Nstep, Nz, Ny, Nx, Ns, 10), dtype=np.float64)
+        massflux = np.zeros((Nstep, Nz, Ny, Nx, Ns, 4), dtype=np.float64)
+        momflux = np.zeros((Nstep, Nz, Ny, Nx, Ns, 6), dtype=np.float64)
 
         # read
         for i, step in enumerate(self.get_step("field")):
             tt[i] = self.get_time_at("field", step)
             bb[i, ...] = self.read_at("field", step)["B"]
-            um[i, ...] = self.read_at("fluid", step)["kin"]
+            fluid = self.read_at("fluid", step)
+            massflux[i, ...] = fluid["massflux"]
+            momflux[i, ...] = fluid["momflux"]
 
         # store as dict
         self.data = dict(
             tt=tt,
             bb=bb,
-            um=um,
+            massflux=massflux,
+            momflux=momflux,
         )
 
     def linear_theory(self):
@@ -107,12 +111,12 @@ class Run(picnix.hybrid.Run):
     def energy_history(self):
         tt = self.data["tt"]
         bb = self.data["bb"]
-        um = self.data["um"]
+        momflux = self.data["momflux"]
 
         # parallel and perpendicular kinetic energies of the core and the beam, and the
         # energy of the transverse magnetic field, normalized to the initial beam energy
-        Wpar = 0.5 * np.sum(um[..., 4], axis=(1, 2, 3))
-        Wper = 0.5 * np.sum(um[..., 5] + um[..., 6], axis=(1, 2, 3))
+        Wpar = 0.5 * np.sum(momflux[..., 0], axis=(1, 2, 3))
+        Wper = 0.5 * np.sum(momflux[..., 1] + momflux[..., 2], axis=(1, 2, 3))
         Wb = 0.5 * np.sum(bb[..., 1] ** 2 + bb[..., 2] ** 2, axis=(1, 2, 3))
         W0 = Wpar[0, 1] + Wper[0, 1]
 

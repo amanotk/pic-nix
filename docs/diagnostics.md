@@ -50,6 +50,10 @@ the writer may retain the original dimension.
 Full-resolution field output is usually the largest grid-based diagnostic.
 Increase `decimate` or `interval` when only large-scale evolution is needed.  
 
+`picnix.pic.Run` returns the fields as `E` and `B` and the moments as the mass
+four-flux `massflux` and the energy-momentum tensor `emtensor` of each species
+(see [Reading the Output](reading.md#moments)).  
+
 ## Particle samples
 
 `particle` randomly samples every species. `fraction` is the fraction retained
@@ -65,6 +69,10 @@ all particles. The default is `0.01`; use a value between `0.0` and `1.0`.
 
 Particle output can grow much faster than field output. Use `fraction = 1.0`
 only for small runs or when every particle is required.  
+
+`picnix.pic.Run` returns the sample as one dict per species with the position
+`x`, the four-velocity `u`, and the particle ID `id` (see
+[Reading the Output](reading.md#particles)).  
 
 ## Load distribution
 

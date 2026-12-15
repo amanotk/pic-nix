@@ -132,4 +132,4 @@ With `iomode = "adios"`, which needs a build with `PICNIX_ENABLE_ADIOS2=ON`,
 each dataset becomes an ADIOS2 variable of the same name: `field_cell`,
 `fluid`, and `moment` are global arrays of the chunks, and `particle` writes
 `upNN` with the IDs in `upNN_id`, as in PIC. Read the diagnostics with
-`picnix.hybrid.Run`; see [Reading the output](index.md#reading-the-output).  
+`picnix.hybrid.Run`; see [Reading the Output](../reading.md).  

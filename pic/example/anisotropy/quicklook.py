@@ -25,7 +25,7 @@ def field_aligned_basis(theta, phi):
     return e1, e2, e3
 
 
-class Run(picnix.Run):
+class Run(picnix.pic.Run):
     def __init__(self, profile):
         super().__init__(profile)
 
@@ -35,16 +35,18 @@ class Run(picnix.Run):
         Ny = self.Ny
         Nz = self.Nz
         tt = np.zeros((Nstep,), dtype=np.float64)
-        uf = np.zeros((Nstep, Nz, Ny, Nx, 6), dtype=np.float64)
-        um = np.zeros((Nstep, Nz, Ny, Nx, Ns, 14), dtype=np.float64)
+        bb = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
+        massflux = np.zeros((Nstep, Nz, Ny, Nx, Ns, 4), dtype=np.float64)
+        emtensor = np.zeros((Nstep, Nz, Ny, Nx, Ns, 10), dtype=np.float64)
 
         for i, step in enumerate(self.get_step("field")):
             data = self.read_at("field", step)
             tt[i] = self.get_time_at("field", step)
-            uf[i, ...] = data["uf"]
-            um[i, ...] = data["um"]
+            bb[i, ...] = data["B"]
+            massflux[i, ...] = data["massflux"]
+            emtensor[i, ...] = data["emtensor"]
 
-        self.data = dict(tt=tt, uf=uf, um=um)
+        self.data = dict(tt=tt, bb=bb, massflux=massflux, emtensor=emtensor)
 
     def magnetic_energy(self):
         """Plot delta B^2 / B_0^2 vs time (log scale)."""
@@ -56,9 +58,11 @@ class Run(picnix.Run):
         ncells = self.Nx * self.Ny * self.Nz
 
         tt = self.data["tt"]
-        uf = self.data["uf"]
+        bb = self.data["bb"]
 
-        b_sq = np.sum(uf[..., 3] ** 2 + uf[..., 4] ** 2 + uf[..., 5] ** 2, axis=(1, 2, 3))
+        b_sq = np.sum(
+            bb[..., 0] ** 2 + bb[..., 1] ** 2 + bb[..., 2] ** 2, axis=(1, 2, 3)
+        )
         db_sq = b_sq / (ncells * b0_sq) - 1.0
 
         fig, ax = plt.subplots(figsize=(8, 4))
@@ -81,21 +85,22 @@ class Run(picnix.Run):
         e1, e2, e3 = field_aligned_basis(theta, phi)
 
         tt = self.data["tt"]
-        um = self.data["um"]
+        massflux = self.data["massflux"]
+        emtensor = self.data["emtensor"]
 
         # electron moments (species 0)
-        rho = um[..., 0, 0]
-        vx = um[..., 0, 1] / rho
-        vy = um[..., 0, 2] / rho
-        vz = um[..., 0, 3] / rho
+        rho = massflux[..., 0, 0]
+        vx = massflux[..., 0, 1] / rho
+        vy = massflux[..., 0, 2] / rho
+        vz = massflux[..., 0, 3] / rho
 
         # pressure tensor components (non-relativistic)
-        Pxx = um[..., 0, 5] / rho - vx * vx
-        Pyy = um[..., 0, 6] / rho - vy * vy
-        Pzz = um[..., 0, 7] / rho - vz * vz
-        Pxy = um[..., 0, 11] / rho - vx * vy
-        Pyz = um[..., 0, 12] / rho - vy * vz
-        Pzx = um[..., 0, 13] / rho - vz * vx
+        Pxx = emtensor[..., 0, 1] / rho - vx * vx
+        Pyy = emtensor[..., 0, 2] / rho - vy * vy
+        Pzz = emtensor[..., 0, 3] / rho - vz * vz
+        Pxy = emtensor[..., 0, 7] / rho - vx * vy
+        Pyz = emtensor[..., 0, 8] / rho - vy * vz
+        Pzx = emtensor[..., 0, 9] / rho - vz * vx
 
         # rotate to field-aligned frame: T_par = e_i^T P e_i
         T_par = (
@@ -153,12 +158,12 @@ class Run(picnix.Run):
         Nx = self.Nx
         xc = self.xc
         tt = self.data["tt"]
-        uf = self.data["uf"]
+        bb = self.data["bb"]
 
         # project transverse B onto field-aligned basis (average over y, z)
-        bx = uf[..., 3].mean(axis=(1, 2))
-        by = uf[..., 4].mean(axis=(1, 2))
-        bz = uf[..., 5].mean(axis=(1, 2))
+        bx = bb[..., 0].mean(axis=(1, 2))
+        by = bb[..., 1].mean(axis=(1, 2))
+        bz = bb[..., 2].mean(axis=(1, 2))
         b_perp1 = (bx * e2[0] + by * e2[1] + bz * e2[2]) / b0
         b_perp2 = (bx * e3[0] + by * e3[1] + bz * e3[2]) / b0
 
@@ -249,13 +254,13 @@ class Run(picnix.Run):
         data_init = self.read_at("particle", step_init)
         data_final = self.read_at("particle", step_final)
 
-        up0_init = data_init["up00"]
-        up0_final = data_final["up00"]
+        up0_init = data_init[0]
+        up0_final = data_final[0]
 
         def rotate_velocities(up):
-            vx = up[:, 3]
-            vy = up[:, 4]
-            vz = up[:, 5]
+            vx = up["u"][:, 0]
+            vy = up["u"][:, 1]
+            vz = up["u"][:, 2]
             v_par = vx * e1[0] + vy * e1[1] + vz * e1[2]
             v_perp1 = vx * e2[0] + vy * e2[1] + vz * e2[2]
             v_perp2 = vx * e3[0] + vy * e3[1] + vz * e3[2]
@@ -278,7 +283,9 @@ class Run(picnix.Run):
         )
 
         hist_init = picnix.Histogram2D(vpar_init, vperp_init, vpar_range, vperp_range)
-        hist_final = picnix.Histogram2D(vpar_final, vperp_final, vpar_range, vperp_range)
+        hist_final = picnix.Histogram2D(
+            vpar_final, vperp_final, vpar_range, vperp_range
+        )
 
         X, Y, Z_init = hist_init.pcolormesh_args()
         _, _, Z_final = hist_final.pcolormesh_args()
@@ -329,7 +336,9 @@ class Run(picnix.Run):
         # difference
         ax = axes[2]
         vlim = max(np.abs(Z_diff).max(), 1e-10)
-        im2 = ax.pcolormesh(X, Y, Z_diff, cmap="RdBu_r", vmin=-vlim, vmax=+vlim, shading="nearest")
+        im2 = ax.pcolormesh(
+            X, Y, Z_diff, cmap="RdBu_r", vmin=-vlim, vmax=+vlim, shading="nearest"
+        )
         cax2 = make_axes_locatable(ax).append_axes("right", size="5%", pad=0.1)
         fig.colorbar(im2, cax=cax2)
         ax.set_title(r"$\Delta f = f_{{\rm final}} - f_{{\rm initial}}$")

@@ -1,56 +1,59 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-"""Reader of the Hybrid simulation output.
+"""Reader of the Hybrid simulation output with named arrays.
 
-``Run.read_at(prefix, step)`` returns the grid data of a diagnostic on the global grid, with
-the cell-center coordinates ``xc``, ``yc`` and ``zc``:
+``Run.read_at(prefix, step)`` returns:
 
-- ``"field"``: ``E`` and ``B``, each of shape ``(Nz, Ny, Nx, 3)`` (components x, y, z);
-- ``"fluid"``: ``ele`` and ``ion``, each of shape ``(Nz, Ny, Nx, 5)``: 0 mass density,
-  1-3 velocity, 4 pressure; with kinetic species also ``kin`` of shape
-  ``(Nz, Ny, Nx, Ns, 10)``: 0 mass density, 1-3 momentum density, 4-9 momentum flux
-  (xx, yy, zz, xy, yz, zx).
+- ``"field"``: ``E`` and ``B``, each of shape ``(Nz, Ny, Nx, 3)`` (components x, y, z),
+  with the cell-center coordinates ``xc``, ``yc`` and ``zc``;
+- ``"fluid"``: with the same coordinates,
 
-Any other diagnostic is returned as by ``picnix.Run``: ``"particle"`` gives ``upNN`` of shape
-``(Np, 6)`` for each kinetic species (position and velocity), and ``read_particle_id_at`` the
-particle IDs.
+  - ``ele`` and ``ion``: the electron and ion fluids, each a dict of the mass density
+    ``den`` ``(Nz, Ny, Nx)``, the velocity ``vel`` ``(Nz, Ny, Nx, 3)`` and the pressure
+    ``pre`` ``(Nz, Ny, Nx)``;
+  - with kinetic species, ``massflux`` of shape ``(Nz, Ny, Nx, Ns, 4)``: the mass
+    density and mass flux of each species, and ``momflux`` of shape
+    ``(Nz, Ny, Nx, Ns, 6)``: their momentum flux in the order xx, yy, zz, xy, yz, zx;
 
-The arrays are views of the data read from the files.
+- ``"particle"``: a list with one dict per kinetic species, holding the position ``x``
+  and the velocity ``u`` (both of shape ``(Np, 3)``) and the particle IDs ``id``
+  (``(Np,)``).
+
+Any other diagnostic is returned as by ``picnix.Run``. The arrays are views of the data
+read from the files, except the particle IDs. ``picnix.moment`` derives the bulk
+velocity and the pressure from the moments.
 """
 
-from .run import Run as _Run
+from . import _named
 
 
-def _coordinates(data):
-    return {key: data[key] for key in ("xc", "yc", "zc") if key in data}
+def _fluid_state(fluid):
+    return {"den": fluid[..., 0], "vel": fluid[..., 1:4], "pre": fluid[..., 4]}
 
 
-def _field(data):
+def _field(run, prefix, step, data):
     field = data["field_cell"]
-    return {"E": field[..., 0:3], "B": field[..., 3:6], **_coordinates(data)}
+    return {"E": field[..., 0:3], "B": field[..., 3:6], **_named.coordinates(data)}
 
 
-def _fluid(data):
+def _fluid(run, prefix, step, data):
     fluid = data["fluid"]
-    result = {"ele": fluid[..., 0:5], "ion": fluid[..., 5:10]}
+    result = {
+        "ele": _fluid_state(fluid[..., 0:5]),
+        "ion": _fluid_state(fluid[..., 5:10]),
+    }
     if "moment" in data:
-        result["kin"] = data["moment"]
-    return {**result, **_coordinates(data)}
+        moment = data["moment"]
+        result["massflux"] = moment[..., 0:4]
+        result["momflux"] = moment[..., 4:10]
+    return {**result, **_named.coordinates(data)}
 
 
-class Run(_Run):
-    """Hybrid run: the output of the ``field`` and ``fluid`` diagnostics with named arrays"""
+class Run(_named.NamedRun):
+    """Hybrid run: the output of the ``field``, ``fluid`` and ``particle`` diagnostics
+    with
+    named arrays"""
 
     _converters = {"field": _field, "fluid": _fluid}
-
-    def read_at(self, prefix, step):
-        """read the data of the diagnostic ``prefix`` at ``step``
-
-        For the ``field`` and ``fluid`` diagnostics, the arrays are returned as described in
-        the module documentation; any other diagnostic is returned as stored.
-        """
-        data = super().read_at(prefix, step)
-        name = self.get_diag_handler(prefix).get_name()
-        converter = self._converters.get(name)
-        return data if converter is None else converter(data)
+    _readers = {"particle": _named.read_particles}
