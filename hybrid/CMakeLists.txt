@@ -27,7 +27,7 @@ add_library(hybrid STATIC
   ohm/hybrid_ohm.cpp
   ohm/hybrid_ohm_cg.cpp
   ohm/hybrid_ohm_factory.cpp
-  ohm/hybrid_ohm_ssor2.cpp
+  ohm/hybrid_ohm_gs.cpp
   scheme/field_fluid.cpp
   scheme/kinetic.cpp
   scheme/ohm.cpp

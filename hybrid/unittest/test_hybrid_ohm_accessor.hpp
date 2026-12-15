@@ -5,7 +5,6 @@
 #include "ohm/hybrid_ohm.hpp"
 
 #include <functional>
-#include <utility>
 #include <vector>
 
 namespace hybrid_test
@@ -17,10 +16,9 @@ namespace hybrid_test
 class OhmTestAccessor : public hybrid::HybridOhm::Accessor
 {
 public:
-  std::vector<hybrid::engine::OhmSystemView>                   systems;
-  std::function<void()>                                        exchange = []() {};
-  std::function<std::pair<float64, float64>(float64, float64)> reduce =
-      [](float64 first, float64 second) { return std::pair{first, second}; };
+  std::vector<hybrid::engine::OhmSystemView> systems;
+  std::function<void()>                      exchange = []() {};
+  std::function<void(float64*, int)>         reduce   = [](float64*, int) {};
 
   hybrid::engine::OhmSystemView get_system(int index) const override
   {
@@ -32,9 +30,9 @@ public:
     exchange();
   }
 
-  std::pair<float64, float64> allreduce_sum(float64 first, float64 second) override
+  void allreduce_sum(float64* values, int count) override
   {
-    return reduce(first, second);
+    reduce(values, count);
   }
 
   int get_num_chunks() const override

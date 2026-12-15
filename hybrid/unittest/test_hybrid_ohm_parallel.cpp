@@ -79,11 +79,8 @@ void solve_manufactured(const hybrid::OhmSolverConfig& config)
   accessor.systems.push_back(
       data.ohm.view(data.work_field_cell, {offset[0], offset[1], offset[2]}));
   accessor.exchange = [&]() { exchange_rank4(chunk, data.work_field_cell, hybrid::BoundaryCopy6); };
-  accessor.reduce   = [](float64 error_sum, float64 norm_sum) {
-    const float64 local[2]  = {error_sum, norm_sum};
-    float64       global[2] = {};
-    MPI_Allreduce(local, global, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    return std::pair{global[0], global[1]};
+  accessor.reduce   = [](float64* values, int count) {
+    MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   };
   auto             ohm = hybrid::make_ohm_solver(grid.gdims, coefficients, config);
   elliptic::Solver solver(ohm);
@@ -121,11 +118,11 @@ void solve_manufactured(const hybrid::OhmSolverConfig& config)
 
 TEST_CASE("global Ohm solvers solve an asymmetric manufactured MPI system")
 {
-  SECTION("ssor2")
+  SECTION("gs")
   {
-    solve_manufactured({"ssor2", 500, 1.0e-10});
+    solve_manufactured({"gs", 500, 1.0e-10});
   }
-  for (const auto& preconditioner : {"ssor", "redblack", "jacobi", "none"}) {
+  for (const auto& preconditioner : {"jacobi", "gs", "block_gs", "none"}) {
     DYNAMIC_SECTION("cg with " << preconditioner)
     {
       solve_manufactured({"cg", 500, 1.0e-10, preconditioner});

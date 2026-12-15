@@ -1,5 +1,5 @@
 # riemann1d.toml with the CG Ohm's law solver and the "jacobi" preconditioner, for the CTest suite:
-# its output must agree with the SSOR2 reference of riemann1d.toml within a tolerance.
+# its output must agree with the GS reference of riemann1d.toml within a tolerance.
 #
 # Small Riemann problem for the CTest suite (see hybrid/example/qntf/riemann1d/config.toml)
 #

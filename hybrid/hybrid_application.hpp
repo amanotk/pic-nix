@@ -109,7 +109,7 @@ protected:
 
   void migrate_particles() override;
 
-  std::pair<float64, float64> allreduce_sum(float64 first, float64 second) override;
+  void allreduce_sum(float64* values, int count) override;
 
   int64 allreduce_sum(int64 value) override;
 

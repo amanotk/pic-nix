@@ -65,10 +65,10 @@ public:
     services.exchange_halo({StageWorkspace::halo_work_field_cell()});
   }
 
-  std::pair<float64, float64> allreduce_sum(float64 first, float64 second) override
+  void allreduce_sum(float64* values, int count) override
   {
     StageProfile::Scope scope(services.profile(), "ohm_reduce");
-    return services.allreduce_sum(first, second);
+    services.allreduce_sum(values, count);
   }
 
   int get_num_chunks() const override

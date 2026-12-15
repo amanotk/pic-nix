@@ -79,11 +79,11 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `delt` | required | Time step. |
 | `delh` | required | Grid spacing. |
 | `cfl_max` | `1.0` | Largest allowed Courant number of the fluid and field update; the run stops at the first step that exceeds it. |
-| `ohm_solver` | `"ssor2"` | Solver of Ohm's law: `"ssor2"`, the SSOR2 iteration of the legacy code (a forward and a backward Gauss-Seidel sweep per iteration), or `"cg"`, the preconditioned conjugate gradient method. CG converges much faster when the grid resolves the electron inertial length. |
-| `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"ssor"` (a forward and a backward Gauss-Seidel sweep within each chunk), `"redblack"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell) or `"none"`. |
+| `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), or `"cg"`, the preconditioned conjugate gradient method. CG converges much faster when the grid resolves the electron inertial length. |
+| `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"gs"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell), `"block_gs"` (a forward and a backward Gauss-Seidel sweep within each chunk) or `"none"`. |
 | `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
-| `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
+| `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
 | `Npc` | required | Number of particles per cell. |
 | `mie` | required | Ion-to-electron mass ratio. |
 | `betae` | required | Electron plasma beta, $`\beta_e = 2 p_e / B_0^2`$. |

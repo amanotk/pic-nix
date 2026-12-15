@@ -110,11 +110,11 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `gamma` | required | Adiabatic index. |
 | `delt` | required | Time step; see [Time step and run length](#time-step-and-run-length). |
 | `cfl_max` | `1.0` | Largest allowed Courant number. The Courant number is $`\Delta t \, v_{\max} / \Delta h`$, with the fastest signal speed $`v_{\max}`$ of the scheme in any direction (not the phase speed of the wave); the run stops at the first step that exceeds `cfl_max`. |
-| `ohm_solver` | `"ssor2"` | Solver of Ohm's law: `"ssor2"`, the SSOR2 iteration of the legacy code (a forward and a backward Gauss-Seidel sweep per iteration), or `"cg"`, the preconditioned conjugate gradient method. CG converges much faster when the grid resolves the electron inertial length. |
-| `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"ssor"` (a forward and a backward Gauss-Seidel sweep within each chunk), `"redblack"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell) or `"none"`. |
+| `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), or `"cg"`, the preconditioned conjugate gradient method. CG converges much faster when the grid resolves the electron inertial length. |
+| `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"gs"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell), `"block_gs"` (a forward and a backward Gauss-Seidel sweep within each chunk) or `"none"`. |
 | `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
-| `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ssor/step_<n>.log` (rank 0). |
+| `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
 | `mie` | required | Ion-to-electron mass ratio. |
 | `lp` | `1.0` | Ion inertial length at unit ion mass density; leave it at `1`, the unit of length. |
 | `k0` | see the description | Magnitude of the wave vector, in units of the inverse ion inertial length. The wave spans the domain once in each direction, which fixes the domain size and the grid spacing `delh`. Without `k0`, the longest direction spans $2\pi$. |

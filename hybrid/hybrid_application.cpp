@@ -159,12 +159,9 @@ bool HybridApplication::is_root() const
   return thisrank == 0;
 }
 
-std::pair<float64, float64> HybridApplication::allreduce_sum(float64 first, float64 second)
+void HybridApplication::allreduce_sum(float64* values, int count)
 {
-  const float64 local[2]  = {first, second};
-  float64       global[2] = {};
-  MPI_Allreduce(local, global, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-  return {global[0], global[1]};
+  MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 }
 
 int64 HybridApplication::allreduce_sum(int64 value)
@@ -289,7 +286,7 @@ void HybridApplication::read_push_configuration()
   scheme_ = make_scheme(model_);
 
   // Ohm's law solver and CFL limit
-  ohm_config_.name           = parameter.value("ohm_solver", std::string("ssor2"));
+  ohm_config_.name           = parameter.value("ohm_solver", std::string("gs"));
   ohm_config_.preconditioner = parameter.value("ohm_preconditioner", std::string("jacobi"));
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
@@ -499,21 +496,21 @@ void HybridApplication::push()
 
     const PushParameters param = make_push_parameters();
 
-    // SSOR2 history, only kept if requested
-    std::ostringstream ssor_log;
+    // GS history, only kept if requested
+    std::ostringstream ohm_log_text;
     if (!ohm_log_ || thisrank != 0) {
-      ssor_log.setstate(std::ios_base::badbit);
+      ohm_log_text.setstate(std::ios_base::badbit);
     }
 
-    StepContext context{*this, model_, param, curstep, ssor_log};
+    StepContext context{*this, model_, param, curstep, ohm_log_text};
     scheme_->step(context);
 
     if (ohm_log_ && thisrank == 0) {
       StageProfile::Scope log_scope(profile_, "ohm_log");
-      const auto          ssor_dir = std::filesystem::path(get_basedir()) / "ssor";
-      std::filesystem::create_directories(ssor_dir);
-      auto slog = diag::open_output(ssor_dir / ("step_" + std::to_string(curstep + 1) + ".log"));
-      slog << ssor_log.str();
+      const auto          ohm_dir = std::filesystem::path(get_basedir()) / "ohm";
+      std::filesystem::create_directories(ohm_dir);
+      auto slog = diag::open_output(ohm_dir / ("step_" + std::to_string(curstep + 1) + ".log"));
+      slog << ohm_log_text.str();
     }
   } catch (const std::exception& e) {
     std::cerr << "Hybrid push() failed: " << e.what() << std::endl;

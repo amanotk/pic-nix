@@ -72,7 +72,7 @@ int color(const engine::OhmSystemView& system, int iz, int iy, int ix)
 
 const std::vector<std::string>& HybridOhmCg::preconditioner_names()
 {
-  static const std::vector<std::string> names = {"ssor", "redblack", "jacobi", "none"};
+  static const std::vector<std::string> names = {"jacobi", "gs", "block_gs", "none"};
   return names;
 }
 
@@ -81,27 +81,27 @@ HybridOhmCg::HybridOhmCg(const Dims3D& global_dims, const OhmCoefficients& coeff
     : HybridOhm(global_dims, coefficients, config)
 {
   const auto& name = config.preconditioner;
-  if (name == "ssor") {
-    preconditioner = Preconditioner::Ssor;
-  } else if (name == "redblack") {
-    preconditioner = Preconditioner::RedBlack;
+  if (name == "block_gs") {
+    preconditioner = Preconditioner::BlockGs;
+  } else if (name == "gs") {
+    preconditioner = Preconditioner::Gs;
   } else if (name == "jacobi") {
     preconditioner = Preconditioner::Jacobi;
   } else if (name == "none") {
     preconditioner = Preconditioner::None;
   } else {
     throw std::invalid_argument("Hybrid ohm_preconditioner \"" + name +
-                                "\" is unknown (available: \"ssor\", \"redblack\", \"jacobi\", "
+                                "\" is unknown (available: \"jacobi\", \"gs\", \"block_gs\", "
                                 "\"none\")");
   }
 
   // the red-black coloring must be consistent across the periodic boundaries
-  if (preconditioner == Preconditioner::RedBlack) {
+  if (preconditioner == Preconditioner::Gs) {
     const float64 laplacian[3] = {coefficients.laplacian_z, coefficients.laplacian_y,
                                   coefficients.laplacian_x};
     for (int dir = 0; dir < 3; ++dir) {
       if (laplacian[dir] != 0 && global_dims[dir] % 2 != 0) {
-        throw std::invalid_argument("Hybrid ohm_preconditioner \"redblack\" requires an even "
+        throw std::invalid_argument("Hybrid ohm_preconditioner \"gs\" requires an even "
                                     "number of cells along every direction in use");
       }
     }
@@ -131,8 +131,8 @@ void HybridOhmCg::allocate(const Accessor& accessor)
   work.resize(accessor.get_num_chunks());
   for (int i = 0; i < accessor.get_num_chunks(); ++i) {
     const auto& shape = accessor.get_system(i).electric_field.shape();
-    for (auto vector :
-         {&ChunkWork::x, &ChunkWork::r, &ChunkWork::z, &ChunkWork::p, &ChunkWork::ap}) {
+    for (auto vector : {&ChunkWork::x, &ChunkWork::r, &ChunkWork::z, &ChunkWork::w, &ChunkWork::p,
+                        &ChunkWork::s}) {
       auto& v = work[i].*vector;
       if (v.shape(0) != shape[0] || v.shape(1) != shape[1] || v.shape(2) != shape[2]) {
         v.resize({shape[0], shape[1], shape[2], 3});
@@ -217,9 +217,9 @@ void HybridOhmCg::apply_preconditioner(Accessor& accessor)
     return;
   }
 
-  if (preconditioner == Preconditioner::Ssor) {
+  if (preconditioner == Preconditioner::BlockGs) {
     // forward and backward Gauss-Seidel sweeps from zero within each chunk, with zero ghost
-    // cells: symmetric block SSOR
+    // cells: symmetric block Gauss-Seidel
     for (int i = 0; i < num_chunks; ++i) {
       const auto system = accessor.get_system(i);
       auto&      w      = work[i];
@@ -265,22 +265,27 @@ void HybridOhmCg::apply_preconditioner(Accessor& accessor)
   half_sweep(0, false);
 }
 
-std::pair<float64, float64> HybridOhmCg::local_dots(const Accessor& accessor, Vector a, Vector b,
-                                                    Vector c, Vector d) const
+void HybridOhmCg::local_products(const Accessor& accessor, float64* products) const
 {
-  float64 ab = 0;
-  float64 cd = 0;
+  float64 rz = 0;
+  float64 wz = 0;
+  float64 rr = 0;
   for (int i = 0; i < accessor.get_num_chunks(); ++i) {
     const auto  system = accessor.get_system(i);
     const auto& w      = work[i];
     for_each_interior(system, [&](int iz, int iy, int ix) {
-      for (int k = 0; k < 3; ++k) {
-        ab += (w.*a)(iz, iy, ix, k) * (w.*b)(iz, iy, ix, k);
-        cd += (w.*c)(iz, iy, ix, k) * (w.*d)(iz, iy, ix, k);
+      for (int c = 0; c < 3; ++c) {
+        const float64 r = w.r(iz, iy, ix, c);
+        const float64 z = w.z(iz, iy, ix, c);
+        rz += r * z;
+        wz += w.w(iz, iy, ix, c) * z;
+        rr += r * r;
       }
     });
   }
-  return {ab, cd};
+  products[0] = rz;
+  products[1] = wz;
+  products[2] = rr;
 }
 
 int HybridOhmCg::solve(elliptic::ChunkAccessor& accessor)
@@ -304,7 +309,7 @@ int HybridOhmCg::solve(elliptic::ChunkAccessor& accessor)
     stats.converged = stats.relative_residual < config.tolerance;
   };
 
-  // apply operation(w, iz, iy, ix) to the interior cells of every chunk
+  // apply operation(system, w, iz, iy, ix) to the interior cells of every chunk
   const auto for_each_cell = [&](auto&& operation) {
     for (int i = 0; i < num_chunks; ++i) {
       const auto system = systems.get_system(i);
@@ -312,6 +317,17 @@ int HybridOhmCg::solve(elliptic::ChunkAccessor& accessor)
       for_each_interior(system, [&](int iz, int iy, int ix) { operation(system, w, iz, iy, ix); });
     }
   };
+
+  // z = M^-1 r and w = A z
+  const auto precondition = [&]() {
+    apply_preconditioner(systems);
+    exchange(systems, &ChunkWork::z);
+    apply_operator(systems, &ChunkWork::z, &ChunkWork::w);
+  };
+
+  // The CG iteration of Chronopoulos and Gear (1989): s = A p follows from w = A z by the same
+  // recurrence as p from z, so that the three inner products of an iteration, (r, z), (w, z) and
+  // (r, r), go into a single global sum.
 
   // initial guess from the electric field (with fresh ghost cells), its residual and the norm of
   // the right-hand side
@@ -322,72 +338,57 @@ int HybridOhmCg::solve(elliptic::ChunkAccessor& accessor)
     }
   });
   exchange(systems, &ChunkWork::x);
-  apply_operator(systems, &ChunkWork::x, &ChunkWork::ap);
-  float64 local_rr = 0;
+  apply_operator(systems, &ChunkWork::x, &ChunkWork::w);
   float64 local_bb = 0;
   for_each_cell([&](const engine::OhmSystemView& system, ChunkWork& w, int iz, int iy, int ix) {
     for (int c = 0; c < 3; ++c) {
       const float64 b    = system.source(iz, iy, ix, current_component::current_x + c);
-      const float64 r    = b - w.ap(iz, iy, ix, c);
-      w.r(iz, iy, ix, c) = r;
-      local_rr += r * r;
+      w.r(iz, iy, ix, c) = b - w.w(iz, iy, ix, c);
       local_bb += b * b;
     }
   });
-  const auto [rr0, bb] = systems.allreduce_sum(local_rr, local_bb);
-  update_stats(0, rr0, bb);
+  precondition();
+  float64 sums[4];
+  local_products(systems, sums);
+  sums[3] = local_bb;
+  systems.allreduce_sum(sums, 4);
+  const float64 bb = sums[3];
+  update_stats(0, sums[2], bb);
 
-  if (!stats.converged) {
-    apply_preconditioner(systems);
+  // the first direction is z itself: beta = 0, and p = s = 0 for the recurrences
+  for_each_cell([&](const engine::OhmSystemView&, ChunkWork& w, int iz, int iy, int ix) {
+    for (int c = 0; c < 3; ++c) {
+      w.p(iz, iy, ix, c) = 0;
+      w.s(iz, iy, ix, c) = 0;
+    }
+  });
+  float64 gamma = sums[0];
+  float64 alpha = gamma / sums[1];
+  float64 beta  = 0;
+  for (int iteration = 1; !stats.converged && iteration <= config.max_iterations; ++iteration) {
     for_each_cell([&](const engine::OhmSystemView&, ChunkWork& w, int iz, int iy, int ix) {
       for (int c = 0; c < 3; ++c) {
-        w.p(iz, iy, ix, c) = w.z(iz, iy, ix, c);
+        const float64 p    = w.z(iz, iy, ix, c) + beta * w.p(iz, iy, ix, c);
+        const float64 s    = w.w(iz, iy, ix, c) + beta * w.s(iz, iy, ix, c);
+        w.p(iz, iy, ix, c) = p;
+        w.s(iz, iy, ix, c) = s;
+        w.x(iz, iy, ix, c) += alpha * p;
+        w.r(iz, iy, ix, c) -= alpha * s;
       }
     });
-    float64 rz = systems
-                     .allreduce_sum(local_dots(systems, &ChunkWork::r, &ChunkWork::z, &ChunkWork::r,
-                                               &ChunkWork::z)
-                                        .first,
-                                    0)
-                     .first;
 
-    for (int iteration = 1; iteration <= config.max_iterations; ++iteration) {
-      exchange(systems, &ChunkWork::p);
-      apply_operator(systems, &ChunkWork::p, &ChunkWork::ap);
-      const float64 pap = systems
-                              .allreduce_sum(local_dots(systems, &ChunkWork::p, &ChunkWork::ap,
-                                                        &ChunkWork::p, &ChunkWork::ap)
-                                                 .first,
-                                             0)
-                              .first;
-      const float64 alpha = rz / pap;
-      for_each_cell([&](const engine::OhmSystemView&, ChunkWork& w, int iz, int iy, int ix) {
-        for (int c = 0; c < 3; ++c) {
-          w.x(iz, iy, ix, c) += alpha * w.p(iz, iy, ix, c);
-          w.r(iz, iy, ix, c) -= alpha * w.ap(iz, iy, ix, c);
-        }
-      });
-
-      apply_preconditioner(systems);
-      const auto [local_rz, local_rr] =
-          local_dots(systems, &ChunkWork::r, &ChunkWork::z, &ChunkWork::r, &ChunkWork::r);
-      const auto [rz_new, rr] = systems.allreduce_sum(local_rz, local_rr);
-      update_stats(iteration, rr, bb);
-      if (monitor) {
-        monitor(iteration, stats);
-      }
-      if (stats.converged) {
-        break;
-      }
-
-      const float64 beta = rz_new / rz;
-      rz                 = rz_new;
-      for_each_cell([&](const engine::OhmSystemView&, ChunkWork& w, int iz, int iy, int ix) {
-        for (int c = 0; c < 3; ++c) {
-          w.p(iz, iy, ix, c) = w.z(iz, iy, ix, c) + beta * w.p(iz, iy, ix, c);
-        }
-      });
+    precondition();
+    local_products(systems, sums);
+    systems.allreduce_sum(sums, 3);
+    update_stats(iteration, sums[2], bb);
+    if (monitor) {
+      monitor(iteration, stats);
     }
+
+    const float64 gamma_new = sums[0];
+    beta                    = gamma_new / gamma;
+    alpha                   = gamma_new / (sums[1] - beta * gamma_new / alpha);
+    gamma                   = gamma_new;
   }
 
   // the solution into the electric field (its ghost cells are left to the caller)

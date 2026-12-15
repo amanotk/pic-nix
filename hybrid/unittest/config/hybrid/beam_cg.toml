@@ -1,5 +1,5 @@
-# beam.toml with the CG Ohm's law solver and the "ssor" preconditioner, for the CTest suite:
-# its output must agree with the SSOR2 reference of beam.toml within a tolerance.
+# beam.toml with the CG Ohm's law solver and the "block_gs" preconditioner, for the CTest suite:
+# its output must agree with the GS reference of beam.toml within a tolerance.
 #
 [[diagnostic]]
   name = 'history'
@@ -38,7 +38,7 @@
 
 [parameter]
   ohm_solver = "cg"
-  ohm_preconditioner = "ssor"
+  ohm_preconditioner = "block_gs"
   Nx = 8
   Ny = 2
   Nz = 2

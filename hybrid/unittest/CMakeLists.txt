@@ -50,9 +50,9 @@ add_executable(test_hybrid_ohm test_hybrid_ohm.cpp)
 target_link_libraries(test_hybrid_ohm PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_ohm COMMAND test_hybrid_ohm)
 
-add_executable(test_hybrid_ssor2 test_hybrid_ssor2.cpp)
-target_link_libraries(test_hybrid_ssor2 PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
-add_test(NAME test_hybrid_ssor2 COMMAND test_hybrid_ssor2)
+add_executable(test_hybrid_ohm_gs test_hybrid_ohm_gs.cpp)
+target_link_libraries(test_hybrid_ohm_gs PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_ohm_gs COMMAND test_hybrid_ohm_gs)
 
 add_executable(test_hybrid_ohm_cg test_hybrid_ohm_cg.cpp)
 target_link_libraries(test_hybrid_ohm_cg PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
@@ -140,7 +140,7 @@ function(add_hybrid_mpi_test name target nproc)
 endfunction()
 
 foreach(target IN ITEMS test_hybrid_boundary test_hybrid_particle_transfer test_hybrid_moment_parallel
-                        test_hybrid_ssor2_parallel)
+                        test_hybrid_ohm_parallel)
   add_executable(${target} ${target}.cpp)
   target_link_libraries(${target} PRIVATE Catch2::Catch2 hybrid_obj_parallel hybrid)
   add_hybrid_mpi_test(${target}_np2 ${target} 2)
@@ -813,7 +813,7 @@ endif()
 # --- CG Ohm's law solver ---
 #
 # A variant configuration <example>_cg.toml selects the CG solver with one of the
-# preconditioners; it runs on 2 ranks to step 20 and must agree with the SSOR2 reference of
+# preconditioners; it runs on 2 ranks to step 20 and must agree with the GS reference of
 # <example> within <rtol>. The two solvers stop at different residuals, so the outputs cannot be
 # bitwise identical; --fixed-rtol keeps the tolerance under HYBRID_COMPARE_EXACT=1.
 function(add_hybrid_cg_variant_test group example target tmax rtol)
@@ -844,12 +844,12 @@ function(add_hybrid_cg_variant_test group example target tmax rtol)
 endfunction()
 
 if(TARGET hybrid_beam)
-  # block SSOR preconditioner; the default Ohm tolerance 1e-5 sets the agreement
+  # block Gauss-Seidel preconditioner; the default Ohm tolerance 1e-5 sets the agreement
   add_hybrid_cg_variant_test(hybrid beam hybrid_beam 0.205 1.0e-5)
 endif()
 
 if(TARGET hybrid_circular)
-  # red-black preconditioner
+  # Gauss-Seidel preconditioner in the red-black ordering
   add_hybrid_cg_variant_test(qntf circular hybrid_circular 0.68 1.0e-9)
 endif()
 

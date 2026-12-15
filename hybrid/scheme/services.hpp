@@ -118,8 +118,8 @@ public:
   /// move the particles that left their chunk to the neighbors
   virtual void migrate_particles() = 0;
 
-  /// global sums of two values
-  virtual std::pair<float64, float64> allreduce_sum(float64 first, float64 second) = 0;
+  /// global sums of count values, in place
+  virtual void allreduce_sum(float64* values, int count) = 0;
 
   /// global sum
   virtual int64 allreduce_sum(int64 value) = 0;

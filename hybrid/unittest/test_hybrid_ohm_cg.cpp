@@ -147,19 +147,19 @@ TEST_CASE("CG solves manufactured periodic systems with every preconditioner")
   }
 }
 
-TEST_CASE("CG and SSOR2 agree on a manufactured periodic system")
+TEST_CASE("CG and GS agree on a manufactured periodic system")
 {
-  PeriodicSystem ssor2(4, 6, 8, 1.0);
+  PeriodicSystem gs(4, 6, 8, 1.0);
   PeriodicSystem cg(4, 6, 8, 1.0);
-  REQUIRE(ssor2.solve({"ssor2", 1000, 1.0e-12}).converged);
-  REQUIRE(cg.solve({"cg", 1000, 1.0e-12, "ssor"}).converged);
+  REQUIRE(gs.solve({"gs", 1000, 1.0e-12}).converged);
+  REQUIRE(cg.solve({"cg", 1000, 1.0e-12, "block_gs"}).converged);
   float64 difference = 0;
   for (int iz = 1; iz <= 4; ++iz) {
     for (int iy = 1; iy <= 6; ++iy) {
       for (int ix = 1; ix <= 8; ++ix) {
         for (int c = 0; c < 3; ++c) {
           difference =
-              std::max(difference, std::abs(ssor2.field(iz, iy, ix, c) - cg.field(iz, iy, ix, c)));
+              std::max(difference, std::abs(gs.field(iz, iy, ix, c) - cg.field(iz, iy, ix, c)));
         }
       }
     }
@@ -171,14 +171,14 @@ TEST_CASE("CG preconditioners reduce the iterations of a stiff system")
 {
   // (d_e / dx)^2 = 100 along x
   const hybrid::OhmSolverConfig none     = {"cg", 2000, 1.0e-10, "none"};
-  const hybrid::OhmSolverConfig ssor     = {"cg", 2000, 1.0e-10, "ssor"};
-  const hybrid::OhmSolverConfig redblack = {"cg", 2000, 1.0e-10, "redblack"};
+  const hybrid::OhmSolverConfig block_gs = {"cg", 2000, 1.0e-10, "block_gs"};
+  const hybrid::OhmSolverConfig gs       = {"cg", 2000, 1.0e-10, "gs"};
   PeriodicSystem                a(1, 16, 32, 2.5);
   PeriodicSystem                b(1, 16, 32, 2.5);
   PeriodicSystem                c(1, 16, 32, 2.5);
   const auto                    plain  = a.solve(none);
-  const auto                    block  = b.solve(ssor);
-  const auto                    colors = c.solve(redblack);
+  const auto                    block  = b.solve(block_gs);
+  const auto                    colors = c.solve(gs);
   REQUIRE(plain.converged);
   REQUIRE(block.converged);
   REQUIRE(colors.converged);
@@ -199,7 +199,7 @@ TEST_CASE("CG keeps an exact initial guess")
       }
     }
   }
-  const auto stats = system.solve({"cg", 10, 1.0e-10, "ssor"});
+  const auto stats = system.solve({"cg", 10, 1.0e-10, "block_gs"});
   REQUIRE(stats.converged);
   REQUIRE(stats.iterations == 0);
   REQUIRE(system.error() == 0.0);
@@ -210,8 +210,8 @@ TEST_CASE("CG rejects invalid preconditioners")
   const auto coeff = hybrid::compute_ohm_coefficients(1.0, 1.0, 1.0, 1.0, true, true, false);
   REQUIRE_THROWS_AS(hybrid::make_ohm_solver({1, 4, 4}, coeff, {"cg", 10, 1.0e-5, "ilu"}),
                     std::invalid_argument);
-  // red-black needs an even number of cells along every direction in use
-  REQUIRE_THROWS_AS(hybrid::make_ohm_solver({1, 5, 4}, coeff, {"cg", 10, 1.0e-5, "redblack"}),
+  // "gs" (red-black ordering) needs an even number of cells along every direction in use
+  REQUIRE_THROWS_AS(hybrid::make_ohm_solver({1, 5, 4}, coeff, {"cg", 10, 1.0e-5, "gs"}),
                     std::invalid_argument);
-  REQUIRE_NOTHROW(hybrid::make_ohm_solver({1, 4, 4}, coeff, {"cg", 10, 1.0e-5, "redblack"}));
+  REQUIRE_NOTHROW(hybrid::make_ohm_solver({1, 4, 4}, coeff, {"cg", 10, 1.0e-5, "gs"}));
 }

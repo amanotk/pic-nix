@@ -5,20 +5,20 @@
 #include "hybrid_ohm.hpp"
 
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace hybrid
 {
 ///
 /// Preconditioned conjugate gradient for Ohm's law. The three components of the electric field
-/// form one vector, so that the stopping criterion is the joint relative residual of SSOR2. The
-/// iteration starts from the electric field the chunks hold. The preconditioner
+/// form one vector, so that the stopping criterion is the joint relative residual of GS. The
+/// iteration starts from the electric field the chunks hold. It is the variant of Chronopoulos
+/// and Gear, with a single global sum per iteration. The preconditioner
 /// (OhmSolverConfig::preconditioner) is one of
 ///
-/// - "ssor": a forward and a backward Gauss-Seidel sweep over each chunk with zero ghost cells
-///   (block SSOR; it depends on the chunk decomposition);
-/// - "redblack": red, black and red Gauss-Seidel half-sweeps over the global red-black ordering,
+/// - "block_gs": a forward and a backward Gauss-Seidel sweep over each chunk with zero ghost
+///   cells (symmetric block Gauss-Seidel; it depends on the chunk decomposition);
+/// - "gs": red, black and red Gauss-Seidel half-sweeps over the global red-black ordering,
 ///   with a halo exchange after the first two (independent of the decomposition; every direction
 ///   in use must have an even number of cells);
 /// - "jacobi": the diagonal;
@@ -42,16 +42,17 @@ public:
   int solve(elliptic::ChunkAccessor& accessor) override;
 
 private:
-  enum class Preconditioner { None, Jacobi, Ssor, RedBlack };
+  enum class Preconditioner { None, Jacobi, BlockGs, Gs };
 
   /// vectors of the iteration on a chunk, with the extents of its electric field array and three
   /// components
   struct ChunkWork {
-    nix::Array4D<float64> x;  ///< solution
-    nix::Array4D<float64> r;  ///< residual
-    nix::Array4D<float64> z;  ///< preconditioned residual
-    nix::Array4D<float64> p;  ///< search direction
-    nix::Array4D<float64> ap; ///< operator applied to p
+    nix::Array4D<float64> x; ///< solution
+    nix::Array4D<float64> r; ///< residual
+    nix::Array4D<float64> z; ///< preconditioned residual
+    nix::Array4D<float64> w; ///< operator applied to z
+    nix::Array4D<float64> p; ///< search direction
+    nix::Array4D<float64> s; ///< operator applied to p
   };
   using Vector = nix::Array4D<float64> ChunkWork::*;
 
@@ -62,9 +63,8 @@ private:
   void exchange(Accessor& accessor, Vector vector);
   void apply_operator(const Accessor& accessor, Vector source, Vector result);
   void apply_preconditioner(Accessor& accessor);
-  /// local dot products a . b and c . d
-  std::pair<float64, float64> local_dots(const Accessor& accessor, Vector a, Vector b, Vector c,
-                                         Vector d) const;
+  /// the local parts of (r, z), (w, z) and (r, r) into products[0..2]
+  void local_products(const Accessor& accessor, float64* products) const;
 };
 } // namespace hybrid
 
