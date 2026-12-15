@@ -35,6 +35,13 @@ empty.
 - Each example sets its number of kinetic species `Ns` (PIC configurations
   give it), so the configuration may leave it out; a different value is
   rejected.  
+- The elliptic solver is chosen at run time: `ohm_solver` selects the solver
+  of Ohm's law (see [Models](models.md)), and PETSc is used only with
+  `ohm_solver = "petsc"`. PIC solves Poisson's equation with PETSc whenever it
+  is built with PETSc.  
+- PETSc does not read the command line of a Hybrid run; its options come from
+  the `[parameter.ohm_petsc]` table or the `PETSC_OPTIONS` environment
+  variable. PIC passes its command line to PETSc.  
 
 ## Numerics
 
