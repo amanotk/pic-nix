@@ -239,7 +239,7 @@ scripts/install_dependencies.sh "$HOME/usr"
 ```
 
 For a full stack (uv Python environment, dependencies, and optional
-ADIOS2/Ascent) in one directory, use
+ADIOS2/Ascent/PETSc) in one directory, use
 `scripts/prepare_build_stack.sh` — see
 [Building](docs/build.md#prepare-a-build-stack).
 
