@@ -1,12 +1,11 @@
 #!/usr/bin/env python
-# -*- coding: utf-8 -*-
 
 """Quicklook plots of the Hybrid riemann1d (Brio-Wu shock tube) example
 
 For the output nearest to a given time, two figures are written:
 
-- <prefix>-mhd-<step>.png: ion density, ion pressure, ion velocities vx and vy, and By;
-- <prefix>-velocity-<step>.png: ion and electron velocities vx, vy and vz.
+- <prefix>-summary.png: ion density, ion pressure, ion velocities vx and vy, and By;
+- <prefix>-velocity.png: ion and electron velocities vx, vy and vz.
 
 The initial condition (the first output) is drawn with grey dashed lines.
 
@@ -14,9 +13,8 @@ The electrons are cold, so the ions carry the whole pressure.
 """
 
 import numpy as np
-from matplotlib import pyplot as plt
-
 import picnix
+from matplotlib import pyplot as plt
 
 # global configuration
 plt.rcParams.update({"font.size": 12})
@@ -122,11 +120,11 @@ def doit_job(profile, prefix, time):
     )
 
     fig = run.plot_mhd(step)
-    fig.savefig("{:s}-mhd-{:08d}.png".format(prefix, step))
+    fig.savefig(f"{prefix:s}-summary.png")
     plt.close(fig)
 
     fig = run.plot_velocity(step)
-    fig.savefig("{:s}-velocity-{:08d}.png".format(prefix, step))
+    fig.savefig(f"{prefix:s}-velocity.png")
     plt.close(fig)
 
 
