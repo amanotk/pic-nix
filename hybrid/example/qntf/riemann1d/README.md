@@ -9,7 +9,7 @@ Two uniform states at rest are separated at $x = 0.5$:
 | right, $x > 0.5$ | 0.125 | 0.1 | 0.75 | −1 |
 
 The adiabatic index is $\gamma = 2$, and the magnetic field is in rationalized units, so the magnetic pressure is $B^2 / 2$.  
-The ion inertial length (`lp` $= 10^{-4}$ at unit density) is much smaller than the grid spacing, so the solution approaches that of ideal MHD: from left to right, a fast rarefaction, a compound wave, a contact discontinuity, a slow shock and a fast rarefaction.  
+The ion inertial length (`di` $= 10^{-4}$ at unit density) is much smaller than the grid spacing, so the solution approaches that of ideal MHD: from left to right, a fast rarefaction, a compound wave, a contact discontinuity, a slow shock and a fast rarefaction.  
 
 Both ions and electrons are fluids (`Ns = 0`), advanced with the RK3 integrator.  
 The density is split between the species by mass, with ion mass 1 and electron mass `1 / mie`.  
@@ -73,7 +73,7 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
 | `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
 | `mie` | required | Ion-to-electron mass ratio. |
-| `lp` | `1.0` | Ion inertial length at unit ion mass density. It scales the charge-to-mass ratios, $`q/m \propto c / l_p`$. |
+| `di` | `1.0` | Ion inertial length at unit ion mass density. It scales the charge-to-mass ratios, $`q/m \propto c / d_i`$. |
 | `bn` | required | Normal magnetic field $`B_x`$. |
 | `n_l`, `n_r` | required | Mass density $\rho$ of the left and right states. |
 | `un_l`, `un_r` | required | Normal velocity $`v_x`$. |

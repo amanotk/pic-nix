@@ -46,7 +46,7 @@
   ohm_max_iterations = 1000
   ohm_tolerance = 1.0e-10
   mie = 100.0
-  lp = 1.0e-4
+  di = 1.0e-4
   bn = 0.75
   # left state
   n_l = 1.0

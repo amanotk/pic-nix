@@ -28,26 +28,26 @@ enum class ModelKind {
 ///
 /// @brief Normalization constants of a run
 ///
-/// The unit ion mass density has the ion inertial length `lp` (in grid units of length), so the
-/// ion charge-to-mass ratio is `cc / lp` and the electron one `-mie` times that.
+/// The unit ion mass density has the ion inertial length `di` (in grid units of length), so the
+/// ion charge-to-mass ratio is `cc / di` and the electron one `-mie` times that.
 ///
 struct Units {
   float64 cc;    ///< speed of light
-  float64 lp;    ///< ion inertial length at the unit ion mass density
+  float64 di;    ///< ion inertial length at the unit ion mass density
   float64 mie;   ///< ion-to-electron mass ratio
   float64 gamma; ///< adiabatic index
 
   /// charge-to-mass ratio of the ions (kinetic or fluid)
   float64 ion_charge_to_mass() const
   {
-    return cc / lp;
+    return cc / di;
   }
 
   /// charge-to-mass ratio of the electron fluid; the operation order is kept for bitwise
   /// reproducibility
   float64 electron_charge_to_mass() const
   {
-    return -cc * mie / lp;
+    return -cc * mie / di;
   }
 };
 
@@ -82,11 +82,11 @@ inline std::vector<std::string> model_schemes(ModelKind kind)
                                  : std::vector<std::string>{"pcc2"};
 }
 
-/// units from the configuration parameters (`cc` and `gamma` are required, `lp` defaults to 1 and
+/// units from the configuration parameters (`cc` and `gamma` are required, `di` defaults to 1 and
 /// `mie` to 100)
 inline Units make_units(const nix::json& parameter)
 {
-  return {parameter.at("cc").get<float64>(), parameter.value("lp", 1.0),
+  return {parameter.at("cc").get<float64>(), parameter.value("di", 1.0),
           parameter.value("mie", 100.0), parameter.at("gamma").get<float64>()};
 }
 
@@ -97,8 +97,8 @@ inline Units make_units(const nix::json& parameter)
 /// `model` to `qntf` for `Ns = 0` and `hybrid` otherwise. A `qntf` model needs `Ns = 0`, a
 /// `hybrid` model `Ns > 0`. `scheme` defaults to the first scheme of the model and must be one of
 /// them; `integrator` is accepted as its former name and renamed to `scheme`, and giving both is
-/// an error. `cc`, `lp` and `mie` must be positive and finite, and `gamma` finite and above one,
-/// where given.
+/// an error. `lp` is likewise the former name of `di`. `cc`, `di` and `mie` must be positive and
+/// finite, and `gamma` finite and above one, where given.
 ///
 /// @return false after writing the reason to error if the parameters are invalid
 ///
@@ -163,7 +163,17 @@ inline bool normalize_parameters(nix::json& parameter, std::ostream& error)
     return false;
   }
 
-  for (const char* name : {"cc", "lp", "mie"}) {
+  // ion inertial length; `lp` is its former name
+  if (parameter.contains("lp")) {
+    if (parameter.contains("di")) {
+      error << "Hybrid `lp` is the former name of `di`: give only `di`\n";
+      return false;
+    }
+    parameter["di"] = parameter["lp"];
+    parameter.erase("lp");
+  }
+
+  for (const char* name : {"cc", "di", "mie"}) {
     if (parameter.contains(name)) {
       const auto& value = parameter[name];
       if (!value.is_number() || !std::isfinite(value.get<float64>()) || value.get<float64>() <= 0) {

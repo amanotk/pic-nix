@@ -18,8 +18,8 @@ PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, floa
   const float64 dely            = chunk.get_dely();
   const float64 delz            = chunk.get_delz();
 
-  // Charge-to-mass ratios for the unit ion mass density (see Units): qmi = c / lp makes the ion
-  // inertial length c / omega_pi = lp (omega_pi^2 = rho qmi^2), and qme = -mie * qmi. Without a
+  // Charge-to-mass ratios for the unit ion mass density (see Units): qmi = c / di makes the ion
+  // inertial length c / omega_pi = di (omega_pi^2 = rho qmi^2), and qme = -mie * qmi. Without a
   // charged ion fluid (standard hybrid) qmi = 0, as in the legacy code.
   const float64 qmi = model.fluid_ion_charge_to_mass();
   const float64 qme = model.units.electron_charge_to_mass();

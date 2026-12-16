@@ -74,7 +74,7 @@ public:
     const Vector ev2 = normalize(cross(ev0, ev1));
     const Vector ev3 = normalize(cross(ev1, ev2));
 
-    // ions: mi = 1, qi / mi = c (lp = 1); electrons: me = mi / mie
+    // ions: mi = 1, qi / mi = c (di = 1); electrons: me = mi / mie
     const float64 roi = 1.0;
     const float64 roe = 1.0 / mie;
     const float64 pri = beta / 2;

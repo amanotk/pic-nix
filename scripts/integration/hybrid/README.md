@@ -97,7 +97,7 @@ The maximum relative difference stays below $10^{-8}$ up to $t = 0.5$ (3200 step
 
 #### Orszag–Tang Vortex  
 
-The legacy `lp` (0.05) is the ion inertial length at the initial density $\gamma^2$, while the port's `lp` refers to unit density, so the port's `config.toml` sets `lp` $= 0.05 \, \gamma$.  
+The legacy `lp` (0.05) is the ion inertial length at the initial density $\gamma^2$, while the port's `di` refers to unit density, so the port's `config.toml` sets `di` $= 0.05 \, \gamma$.  
 The legacy code also halves its time step from twice and four times the port's value before $t \approx 0.24$.  
 
 Patch `fluid/vortex.cpp` as follows:  

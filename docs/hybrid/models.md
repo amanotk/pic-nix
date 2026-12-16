@@ -61,15 +61,15 @@ Hybrid uses the rationalized Lorentz-Heaviside units of the PIC module (see
   kinetic examples and `circular` set $B_0 = 1$ and the ion mass density to
   1, so that velocities are in units of the Alfvén speed;  
 - the ion charge-to-mass ratio, of the kinetic ions and of the ion fluid, is
-  `cc / lp`, so `lp` is the ion inertial length at unit ion mass density, and
+  `cc / di`, so `di` is the ion inertial length at unit ion mass density, and
   the electron charge-to-mass ratio is `-mie` times the ion one;  
-- with `lp = 1`, lengths are in units of the ion inertial length
+- with `di = 1`, lengths are in units of the ion inertial length
   $`c / \omega_{pi}`$ and times in units of the inverse ion cyclotron
   frequency $`\Omega_{ci}^{-1}`$.  
 
 The plasma beta is $`\beta = 2 p / B_0^2`$, and the magnetic energy density is
 $`B^2 / 2`$. The fluid problems on a unit domain (`riemann1d`, `vortex`) instead
-set `lp` to the ion inertial length in units of the domain.  
+set `di` to the ion inertial length in units of the domain.  
 
 All examples set the speed of light to `cc = 1.0e+4`.  
 
@@ -94,7 +94,7 @@ The Hybrid module reads these `[parameter]` keys:
 | `cc` | Required | Speed of light; positive. |
 | `gamma` | Required | Adiabatic index; above one. |
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
-| `lp` | `1.0` | Ion inertial length at unit ion mass density; positive. |
+| `di` | `1.0` | Ion inertial length at unit ion mass density; positive. The former name `lp` is still accepted, but not together with `di`. |
 | `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
 | `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), `"cg"`, the preconditioned conjugate gradient method, or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
 | `ohm_petsc` | none | Table of PETSc options of the `"petsc"` solver (an error with another solver), without the leading `-`, e.g. `pc_type = "hypre"`. The defaults are `ksp_type = "cg"`, `ksp_norm_type = "unpreconditioned"` and `pc_type = "gamg"`; `ohm_tolerance` and `ohm_max_iterations` set the tolerances. The `PETSC_OPTIONS` environment variable is read as well; the command line is not. |

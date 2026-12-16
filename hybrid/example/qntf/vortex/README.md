@@ -72,10 +72,10 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
 | `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
 | `mie` | required | Ion-to-electron mass ratio. |
-| `lp` | `1.0` | Ion inertial length at unit ion mass density. It scales the charge-to-mass ratios, $`q/m \propto c / l_p`$. |
+| `di` | `1.0` | Ion inertial length at unit ion mass density. It scales the charge-to-mass ratios, $`q/m \propto c / d_i`$. |
 
-The ion inertial length at the ion mass density $`\rho_i`$ is $`l_p / \sqrt{\rho_i}`$.  
-`config.toml` sets `lp` $= 0.05 \, \gamma$; with $`\rho_i = \gamma^2 / (1 + 1 / m_{ie})`$, the initial ion inertial length is $`0.05 \sqrt{1 + 1 / m_{ie}} \approx 0.05`$.  
+The ion inertial length at the ion mass density $`\rho_i`$ is $`d_i / \sqrt{\rho_i}`$.  
+`config.toml` sets `di` $= 0.05 \, \gamma$; with $`\rho_i = \gamma^2 / (1 + 1 / m_{ie})`$, the initial ion inertial length is $`0.05 \sqrt{1 + 1 / m_{ie}} \approx 0.05`$.  
 
 The time step is fixed.  
 `config.toml` uses 1/64 of the output interval, $`\Delta t = 3.125 \times 10^{-4}`$.  

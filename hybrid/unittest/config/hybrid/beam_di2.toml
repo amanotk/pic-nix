@@ -1,4 +1,4 @@
-# beam.toml with lp, delt and delh doubled: the same fields and fluid in units of lp (issue #100)
+# beam.toml with di, delt and delh doubled: the same fields and fluid in units of di (issue #100)
 [[diagnostic]]
   name = 'history'
   interval = 1
@@ -33,7 +33,7 @@
   Ns = 2
   cc = 1.0e+4
   gamma = 1.666666666666667
-  lp = 2.0
+  di = 2.0
   delt = 0.02
   delh = 0.5
   Npc = 4

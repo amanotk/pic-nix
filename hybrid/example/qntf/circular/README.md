@@ -117,7 +117,7 @@ The `[parameter]` table takes the following keys; those without a default are re
 | `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
 | `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
 | `mie` | required | Ion-to-electron mass ratio. |
-| `lp` | `1.0` | Ion inertial length at unit ion mass density; leave it at `1`, the unit of length. |
+| `di` | `1.0` | Ion inertial length at unit ion mass density; leave it at `1`, the unit of length. |
 | `k0` | see the description | Magnitude of the wave vector, in units of the inverse ion inertial length. The wave spans the domain once in each direction, which fixes the domain size and the grid spacing `delh`. Without `k0`, the longest direction spans $2\pi$. |
 | `bp` | required | Wave amplitude $`\delta B / B_0`$. |
 | `beta` | required | Total pressure $`p_i + p_e`$ in units of $`B_0^2`$, shared equally by ions and electrons. The plasma beta, relative to the magnetic pressure $`B_0^2 / 2`$, is `2 * beta`. |
