@@ -1,6 +1,6 @@
 // -*- C++ -*-
 ///
-/// @brief Ion firehose instability driven by the ion temperature anisotropy
+/// @brief Ion temperature anisotropy instabilities (firehose, ion cyclotron and mirror)
 ///
 /// Kinetic ions with a bi-Maxwellian distribution (plasma betas betai_para along and betai_perp
 /// across the magnetic field) fill a periodic domain with a uniform magnetic field along x, and

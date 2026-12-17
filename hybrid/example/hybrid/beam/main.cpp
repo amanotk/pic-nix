@@ -4,9 +4,9 @@
 ///
 /// Electromagnetic ion beam instability (Amano 2018, Run-2A). Two kinetic ion species fill a
 /// periodic domain with a uniform magnetic field along x: a core of density 1 - nb and a beam of
-/// density nb, streaming along the field at the relative speed vbd. Each is a Maxwellian with the
-/// plasma beta betac (core) or betab (beam), and the drifts (-nb * vbd for the core,
-/// (1 - nb) * vbd for the beam) give zero net current in the rest frame of the electrons, an
+/// density nb, streaming along the field at the relative speed vbeam. Each is a Maxwellian with the
+/// plasma beta betac (core) or betab (beam), and the drifts (-nb * vbeam for the core,
+/// (1 - nb) * vbeam for the beam) give zero net current in the rest frame of the electrons, an
 /// adiabatic fluid with the plasma beta betae.
 ///
 /// With core = "fluid" the core is the charged ion fluid instead (the generalized hybrid model,
@@ -54,7 +54,7 @@ public:
     float64 betae = config["betae"].get<float64>();
     float64 nb    = config["nb"].get<float64>();
     float64 betac = config["betac"].get<float64>();
-    float64 vbd   = config["vbd"].get<float64>();
+    float64 vbeam = config["vbeam"].get<float64>();
     float64 betab = config["betab"].get<float64>();
 
     const std::string core = core_kind(config);
@@ -79,7 +79,7 @@ public:
     if (!std::isfinite(betac) || betac < 0 || !std::isfinite(betab) || betab < 0) {
       throw std::invalid_argument("Hybrid beam ion betas must be finite and nonnegative");
     }
-    if (!std::isfinite(vbd)) {
+    if (!std::isfinite(vbeam)) {
       throw std::invalid_argument("Hybrid beam relative speed must be finite");
     }
 
@@ -100,9 +100,9 @@ public:
     // adiabatic electrons with the initial pressure and density
     electron_entropy = pre / std::pow(roe, adiabatic_index);
 
-    // the core and the beam; zero net current: (1 - nb) * (-nb * vbd) + nb * (1 - nb) * vbd = 0
+    // the core and the beam; zero net current: (1 - nb) * (-nb * vbeam) + nb * (1 - nb) * vbeam = 0
     const std::array<float64, 2> species_mass  = {roi / Npc, rob / Npc};
-    const std::array<float64, 2> species_drift = {-nb * vbd, (1 - nb) * vbd};
+    const std::array<float64, 2> species_drift = {-nb * vbeam, (1 - nb) * vbeam};
     const std::array<float64, 2> species_vt    = {vtc, vtb};
     // the kinetic species: the core and the beam, or the beam only with a fluid core
     const int first = fluid_core ? 1 : 0;

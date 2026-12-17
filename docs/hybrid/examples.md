@@ -7,10 +7,14 @@ The Hybrid examples live under
 [`hybrid/example/`](https://github.com/amanotk/pic-nix/tree/develop/hybrid/example),
 grouped by model: `hybrid/example/hybrid/<name>` and
 `hybrid/example/qntf/<name>`. Each directory builds the target `hybrid_<name>`
-into `build/example/<model>/<name>/main.out` and holds one `config.toml`, a
-`quicklook.py` script, and a README with the physics, the run command, the
-parameters, and the validation. This page only lists them. Build with
-`-DPICNIX_BUILD_HYBRID=ON`, as in the [Quickstart](index.md#quickstart).  
+into `build/example/<model>/<name>/main.out`, and holds one `config.toml` and a
+`quicklook.py` script, both copied to the build directory, and a README with
+the physics, the run command, the quicklook, and the example-specific
+parameters. Build with `-DPICNIX_BUILD_HYBRID=ON`, as in the
+[Quickstart](index.md#quickstart); the common keys are in
+[Models and Parameters](models.md). The CTest suite runs coarse versions of
+these configurations, `hybrid/unittest/config/<model>/<name>.toml`; see
+`scripts/integration/hybrid/README.md` for further validation.  
 
 ## Hybrid model
 
@@ -20,7 +24,7 @@ compare the mode growth with linear theory.
 | Example | Problem |
 | --- | --- |
 | [`beam`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/beam/README.md) | Electromagnetic ion beam instability: a dilute ion beam streaming through the core ions along the magnetic field; the core can be kinetic or a charged fluid (generalized hybrid). |
-| [`anisotropy`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/anisotropy/README.md) | Parallel ion firehose instability driven by a large parallel ion temperature. |
+| [`anisotropy`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/anisotropy/README.md) | Instabilities driven by the ion temperature anisotropy; the default is the parallel firehose instability. |
 
 ## Quasi-neutral two-fluid model
 
