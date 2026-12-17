@@ -39,5 +39,5 @@
   ohm_max_iterations = 1000
   ohm_tolerance = 1.0e-10
   mie = 25.0
-  bp = 0.1
+  bw = 0.1
   beta = 0.1

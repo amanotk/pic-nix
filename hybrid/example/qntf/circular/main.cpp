@@ -37,13 +37,13 @@ public:
     HybridChunk::setup(config);
 
     const float64 mie  = config["mie"].get<float64>();
-    const float64 bp   = config["bp"].get<float64>();
+    const float64 bw   = config["bw"].get<float64>();
     const float64 beta = config["beta"].get<float64>();
 
     if (num_species != 0) {
       throw std::invalid_argument("Hybrid circular setup requires no kinetic species (Ns = 0)");
     }
-    if (!std::isfinite(mie) || mie <= 0 || !std::isfinite(bp) || !std::isfinite(beta) ||
+    if (!std::isfinite(mie) || mie <= 0 || !std::isfinite(bw) || !std::isfinite(beta) ||
         beta <= 0) {
       throw std::invalid_argument("Hybrid circular mie and beta must be positive and finite");
     }
@@ -83,10 +83,10 @@ public:
     // wave amplitudes
     const float64 w0  = get_rmode_frequency(kk, mie);
     const float64 b0  = 1.0;
-    const float64 b1  = bp * b0;
+    const float64 b1  = bw * b0;
     const float64 e1  = b1 * w0 / (kk * light_speed);
-    const float64 vi1 = bp / kk * w0 / (w0 + 1.0);
-    const float64 ve1 = -bp / kk * w0 / (w0 - mie) * mie;
+    const float64 vi1 = bw / kk * w0 / (w0 + 1.0);
+    const float64 ve1 = -bw / kk * w0 / (w0 - mie) * mie;
 
     // adiabatic electrons with the initial pressure and density
     electron_entropy = pre / std::pow(roe, adiabatic_index);

@@ -52,10 +52,11 @@ With the `picnix` Python module installed as in
 wave against the analytic solution:  
 
 ```sh
-python <source>/hybrid/example/qntf/circular/quicklook.py data/profile.msgpack
+python quicklook.py data/profile.msgpack
 ```
 
-The script writes `circular-wave-00000200.png` and reports a relative error of
+The script, copied to the build directory along with `config.toml`, writes
+`circular-wave.png` and reports a relative error of
 about 3% after five periods. See [Examples](examples.md) for the other
 problems.  
 

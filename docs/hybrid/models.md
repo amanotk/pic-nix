@@ -125,8 +125,8 @@ restart reproduces the uninterrupted run only to about `ohm_tolerance`.
 
 The time step is fixed. The Courant number is computed from the fastest signal
 speed of the scheme, including the whistler at the grid scale, and is checked
-at every step; `delt` must be chosen small enough by hand. The example READMEs
-give guidance for each problem.  
+at every step; `delt` must be chosen small enough by hand. The `circular`
+example README shows how to choose it from the wave period.  
 
 The remaining `[parameter]` keys define the initial condition and are specific
 to each example; each README lists them. In `[application.option]`, Hybrid
