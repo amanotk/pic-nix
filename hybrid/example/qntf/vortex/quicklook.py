@@ -5,7 +5,7 @@
 
 For the output nearest to a given time, one figure is written:
 
-- <prefix>-snapshot-<step>.png: three maps in the x-y plane, the mass density, the total
+- <prefix>-snapshot.png: three maps in the x-y plane, the mass density, the total
   temperature and Bz, with the in-plane magnetic field lines drawn on the Bz map.
 
 The mass density sums the ion and electron fluids. The total temperature is
@@ -111,7 +111,7 @@ def doit_job(profile, prefix, time):
     )
 
     fig = run.plot_snapshot(step)
-    fig.savefig("{:s}-snapshot-{:08d}.png".format(prefix, step))
+    fig.savefig(f"{prefix:s}-snapshot.png")
     plt.close(fig)
 
 

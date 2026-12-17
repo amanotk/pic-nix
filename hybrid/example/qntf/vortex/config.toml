@@ -1,9 +1,11 @@
-# Orszag-Tang vortex in the quasi-neutral two-fluid model
-#
-# The unit square has 100 x 100 cells, so the grid spacing is 1 / Nx. di is the ion inertial
-# length at unit ion density; di = 0.05 * gamma gives about 0.05 at the initial density. The time
-# step is 1/64 of the output interval 0.02; the Courant number is 0.12 at the start and stays
-# below cfl_max as the shocks form. t = 1 takes 3200 steps: run with `-t 1.0001`.
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 64
+
+  [application.rebalance]
+    interval = 1000
 
 [[diagnostic]]
   name = 'history'
@@ -16,15 +18,6 @@
 [[diagnostic]]
   name = 'fluid'
   interval = 64
-
-[application]
-  basedir = 'data'
-
-  [application.log]
-    interval = 64
-
-  [application.rebalance]
-    interval = 1000
 
 [parameter]
   Nx = 100

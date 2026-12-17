@@ -3,7 +3,7 @@
 
 """Quicklook plot of the Hybrid circular (circularly polarized wave) example
 
-One figure is written, <prefix>-wave-<step>.png, with two panels that share the wave phase
+One figure is written, <prefix>-wave.png, with two panels that share the wave phase
 k.x / 2 pi over one wavelength:
 
 - top: the transverse magnetic field at the output nearest to a given time (default: five
@@ -45,7 +45,7 @@ class Run(picnix.hybrid.Run):
     def __init__(self, profile):
         super().__init__(profile)
         parameter = self.config["parameter"]
-        self.bp = parameter["bp"]
+        self.bw = parameter["bw"]
         self.mie = parameter["mie"]
         if self.Nz != 1:
             raise ValueError("the quicklook expects the wave vector in the x-y plane")
@@ -58,7 +58,7 @@ class Run(picnix.hybrid.Run):
         self.omega = get_rmode_frequency(self.kk, self.mie)
         self.period = 2 * np.pi / self.omega
 
-        # transverse unit vectors of the setup: B = b0 ev1 + bp (cos ev2 - sin ev3)(k.x - wt)
+        # transverse unit vectors of the setup: B = b0 ev1 + bw (cos ev2 - sin ev3)(k.x - wt)
         nmax = max(self.Nx, self.Ny, self.Nz)
         if nmax == self.Nx:
             ev0 = np.array([0.0, 0.0, 1.0])
@@ -107,7 +107,7 @@ class Run(picnix.hybrid.Run):
         psi = 2 * np.pi * phase - self.omega * time
         ev2, ev3 = self.ev_setup
         return [
-            self.bp * (np.cos(psi) * (ev2 @ e) - np.sin(psi) * (ev3 @ e))
+            self.bw * (np.cos(psi) * (ev2 @ e) - np.sin(psi) * (ev3 @ e))
             for e in self.ev_plot
         ]
 
@@ -162,7 +162,7 @@ class Run(picnix.hybrid.Run):
                 lw=1.0,
                 label=labels[i],
             )
-        ax.set_ylim(-1.5 * self.bp, +1.5 * self.bp)
+        ax.set_ylim(-1.5 * self.bw, +1.5 * self.bw)
         ax.set_ylabel(r"$B$")
         ax.set_title(
             r"$t = {:.3f} = {:.2f} \, T$, $L_2$ error $= {:.2f} \%$".format(
@@ -220,7 +220,7 @@ def doit_job(profile, prefix, time):
     )
 
     fig = run.plot_wave(step)
-    fig.savefig("{:s}-wave-{:08d}.png".format(prefix, step))
+    fig.savefig(f"{prefix:s}-wave.png")
     plt.close(fig)
 
 
