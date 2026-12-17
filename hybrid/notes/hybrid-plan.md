@@ -8,7 +8,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 |---|---|
 | `hybrid_application.*` | common work only: configuration, model checks, chunk setup and rebalance, halo exchange, particle migration, diagnostics; `push()` builds the step parameters and calls the scheme |
 | `hybrid_chunk.*` | accepted state (fluid, fields, kinetic moments, particles), serialization, halo exchange of a `HaloRequest`, physical boundaries; it owns a `Workspace` but does not know its type |
-| `hybrid_model.hpp` | `Units` (`cc`, `lp`, `mie`, `gamma`), `Model` (`qntf` or `hybrid`, kinetic species, charged ion fluid, `scheme`), and the normalization of the configuration |
+| `hybrid_model.hpp` | `Units` (`cc`, `di`, `mie`, `gamma`), `Model` (`qntf` or `hybrid`, kinetic species, charged ion fluid, `scheme`), and the normalization of the configuration |
 | `hybrid_cfgparser.hpp` | configuration checks, and the parameters an example fixes (`delh` from the domain length, `Ns` from the species count) |
 | `scheme/scheme.hpp` | the `Scheme` interface (create the workspace of a chunk, initialize, step) and `make_scheme()`; `QntfRk3Scheme` (`rk3.*`) and `HybridPcc2Scheme` (`pcc2.*`) |
 | `scheme/workspace.*` | `StageWorkspace` (PCC2) and `Rk3Workspace`, the scratch arrays of a step and their halo requests |

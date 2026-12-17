@@ -63,7 +63,7 @@ public:
     const float64 vpa = std::sqrt(0.5 * betai_para / roi) * b0;
     const float64 vpe = std::sqrt(0.5 * betai_perp / roi) * b0;
     const float64 pre = 0.5 * betae * b0 * b0;
-    // kinetic ions have the charge-to-mass ratio of the units, c / lp
+    // kinetic ions have the charge-to-mass ratio of the units, c / di
     const float64 qmk = hybrid::make_units(config).ion_charge_to_mass();
 
     // adiabatic electrons with the initial pressure and density

@@ -208,6 +208,17 @@ TEST_CASE("HybridCfgParser fills in the scheme and accepts its former name")
   REQUIRE_FALSE(validates({{"scheme", 3}}));
 }
 
+TEST_CASE("HybridCfgParser accepts lp as the former name of di")
+{
+  auto former = model_configuration({{"lp", 2.0}});
+  REQUIRE(normalizes(former));
+  REQUIRE(former["parameter"]["di"] == 2.0);
+  REQUIRE_FALSE(former["parameter"].contains("lp"));
+  REQUIRE(hybrid::make_units(former["parameter"]).di == 2.0);
+
+  REQUIRE_FALSE(validates({{"di", 2.0}, {"lp", 2.0}}));
+}
+
 TEST_CASE("HybridCfgParser rejects invalid model parameters")
 {
   REQUIRE_FALSE(validates({{"Ns", -1}}));
@@ -218,8 +229,9 @@ TEST_CASE("HybridCfgParser rejects invalid model parameters")
   REQUIRE_FALSE(validates({{"model", 1}}));
   REQUIRE_FALSE(validates({{"integrator", "pcc2"}}));
   REQUIRE_FALSE(validates({{"Ns", 2}, {"integrator", "rk3"}}));
+  REQUIRE_FALSE(validates({{"di", 0.0}}));
+  REQUIRE_FALSE(validates({{"di", -1.0}}));
   REQUIRE_FALSE(validates({{"lp", 0.0}}));
-  REQUIRE_FALSE(validates({{"lp", -1.0}}));
   REQUIRE_FALSE(validates({{"mie", 0.0}}));
   REQUIRE_FALSE(validates({{"cc", 0.0}}));
   REQUIRE_FALSE(validates({{"gamma", 1.0}}));
@@ -227,13 +239,13 @@ TEST_CASE("HybridCfgParser rejects invalid model parameters")
 
 TEST_CASE("Hybrid units give the charge-to-mass ratios of the ion inertial length")
 {
-  const auto units = hybrid::make_units({{"cc", 1.0e+4}, {"gamma", 5.0 / 3.0}, {"lp", 2.0}});
+  const auto units = hybrid::make_units({{"cc", 1.0e+4}, {"gamma", 5.0 / 3.0}, {"di", 2.0}});
   REQUIRE(units.mie == 100.0);
   REQUIRE(units.ion_charge_to_mass() == 1.0e+4 / 2.0);
   REQUIRE(units.electron_charge_to_mass() == -1.0e+4 * 100.0 / 2.0);
 
   const auto defaults = hybrid::make_units({{"cc", 3.0}, {"gamma", 2.0}});
-  REQUIRE(defaults.lp == 1.0);
+  REQUIRE(defaults.di == 1.0);
   REQUIRE(defaults.ion_charge_to_mass() == 3.0);
 }
 

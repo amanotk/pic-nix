@@ -10,7 +10,7 @@ Two uniform states at rest are separated at $x = 0.5$:
 | right, $x > 0.5$ | 0.125 | 0.1 | 0.75 | −1 |
 
 The adiabatic index is $\gamma = 2$, and the magnetic field is in rationalized units, so the magnetic pressure is $B^2 / 2$.  
-The ion inertial length (`lp` $= 10^{-4}$ at unit density) is much smaller than the grid spacing, so the solution approaches that of ideal MHD.  
+The ion inertial length (`di` $= 10^{-4}$ at unit density) is much smaller than the grid spacing, so the solution approaches that of ideal MHD.  
 
 ## Running  
 
@@ -38,7 +38,7 @@ The script needs the `picnix` package (`python/`) installed.
 | `gamma` | required | Adiabatic index. |
 | `delt` | required | Time step. |
 | `mie` | required | Ion-to-electron mass ratio. |
-| `lp` | `1.0` | Ion inertial length at unit ion mass density. It scales the charge-to-mass ratios, $`q/m \propto c / l_p`$. |
+| `di` | `1.0` | Ion inertial length at unit ion mass density. It scales the charge-to-mass ratios, $`q/m \propto c / d_i`$. |
 | `bn` | required | Normal magnetic field $`B_x`$. |
 | `n_l`, `n_r` | required | Mass density $\rho$ of the left and right states. |
 | `un_l`, `un_r` | required | Normal velocity $`v_x`$. |

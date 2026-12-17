@@ -40,4 +40,4 @@
   ohm_max_iterations = 1000
   ohm_tolerance = 1.0e-10
   mie = 100.0
-  lp = 8.333333333333336e-2
+  di = 8.333333333333336e-2
