@@ -155,6 +155,8 @@ For any question about the codebase, **graphify tools take priority over grep/gl
 Use `grep`/`glob` for **exact text/pattern tasks** (e.g. "find all callsites of `solve_poisson`", "rename `Foo` to `Bar`", "which files have `#include <petsc.h>`"). After graphify identifies relevant files or symbols, read the scoped source files to verify implementation details, especially for debugging, code review, behavioral questions, or uncommitted changes that may not yet be reflected in the graph. For broad discovery of concepts, architecture, or file relationships, graphify is always preferred over raw source browsing.
 
 ### Rules
+- graphify is an optional development tool; a clone used only to run simulations does not need it. If the `graphify` command is not installed, skip these rules and use ordinary search.
+- If `graphify` is installed but graphify-out/graph.json does not exist (e.g. in a fresh clone), build it with `graphify update .` before the first codebase question (AST-only, no API cost, under a minute).
 - For codebase questions, **first** run `graphify query "<question>"` when graphify-out/graph.json exists. These return a scoped subgraph, much smaller than GRAPH_REPORT.md or raw grep output.
 - Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.

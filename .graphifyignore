@@ -35,3 +35,7 @@ run-integration-pic/
 # Vendored code
 nix/thirdparty/
 thirdparty/
+
+# Agent skills and settings
+.agents/
+.claude/
