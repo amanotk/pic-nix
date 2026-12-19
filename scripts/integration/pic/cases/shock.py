@@ -20,7 +20,7 @@ def _patch_diagnostic_intervals(config):
 CASE = IntegrationCase(
     name="shock",
     target="shock",
-    executable_relpath=Path("pic") / "example" / "shock" / "main.out",
+    executable_relpath=Path("example") / "pic" / "shock" / "main.out",
     base_config=REPO_ROOT / "pic" / "example" / "shock" / "config.toml",
     golden_dir=SCRIPT_DIR / "golden" / "shock",
     run_dir=REPO_ROOT / "run-integration-pic" / "shock",

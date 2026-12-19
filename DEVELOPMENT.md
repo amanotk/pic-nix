@@ -410,12 +410,14 @@ mode instead of relying on `std::*_distribution` output.
 
 ### CI Workflow
 
-The integration workflow is intentionally not triggered on every push.
-It runs on the scheduled workflow and can be launched manually on any branch
-that contains the workflow file:
+The integration suite is the `pic-integration` job of the `nightly`
+workflow (`.github/workflows/nightly.yml`), which also runs the ADIOS2 and
+Ascent tests.  It is intentionally not triggered on every push.
+Scheduled runs test only `main`, so run it manually on `develop` before a
+release, or on any branch that contains the workflow file:
 
 ```sh
-gh workflow run integration.yml --ref <branch-name>
+gh workflow run nightly.yml --ref <branch-name>
 ```
 
 This keeps routine pushes fast while allowing the full integration suite to
@@ -429,6 +431,8 @@ Key fields:
 
 - `name` — case identifier (used as CLI argument and directory name)
 - `target` — CMake target to build (e.g. `beam`, `shock`)
+- `executable_relpath` — path of the built executable relative to the
+  build directory; examples are built into `example/pic/<name>/main.out`
 - `base_config` — path to upstream config TOML
 - `config_overrides` — dict deep-merged into the base config
 - `config_patch` — optional callable for TOML edits that deep-merge
