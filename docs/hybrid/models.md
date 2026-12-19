@@ -1,0 +1,163 @@
+# Models and Parameters
+
+!!! warning "Experimental module"
+    The Hybrid module is experimental. The keys and conventions on this page
+    may change without notice.
+
+## Models
+
+Both models are quasi-neutral: the displacement current is neglected, the
+charge density of the electrons balances that of the ions, and the current
+density follows from Ampère's law,  
+
+```math
+\boldsymbol{J} = c \, \nabla \times \boldsymbol{B} .
+```
+
+The electrons are a fluid with the finite mass `1 / mie` relative to the ion
+mass. Their pressure follows the adiabatic law with the constant entropy
+$`p_e / \rho_e^{\gamma}`$ of the initial state. The electric field is the
+solution of a generalized Ohm's law that includes the electron inertia; it is
+an elliptic equation, solved at every step with the solver that `ohm_solver`
+selects (the Gauss-Seidel iteration by default). The
+magnetic field advances by Faraday's law,  
+
+```math
+\frac{\partial \boldsymbol{B}}{\partial t} = - c \, \nabla \times \boldsymbol{E} ,
+```
+
+with a constrained-transport update that keeps $`\nabla \cdot \boldsymbol{B}`$
+at round-off. The fluid equations use the MC2 scheme with HLL fluxes. See
+T. Amano, J. Comput. Phys. 366, 366 (2018) for the model and the scheme.  
+
+The `model` key selects the model. When it is omitted, it follows from `Ns`:
+`hybrid` with kinetic species, `qntf` without.  
+
+**Hybrid** (`model = "hybrid"`, `Ns > 0`). The ions are kinetic particles of
+`Ns` species, and their moments (density, momentum, and stress) enter Ohm's
+law and the fluid equations. The predictor-corrector scheme `pcc2` advances
+the particles and the fields together. Usually all ions are kinetic: an
+example sets the initial ion fluid density to zero, and the ion fluid is then
+inactive, with a zero charge-to-mass ratio. An example that gives the ion fluid
+a nonzero initial density runs the generalized hybrid model instead: the bulk
+ions are a charged fluid, with the charge-to-mass ratio of the kinetic ions,
+and the kinetic species are a minor population such as energetic particles
+(the `beam` example with `core = "fluid"`). The run log records the model, its
+time integration scheme, whether the ion fluid is charged and the
+charge-to-mass ratios at the start.  
+
+**Quasi-neutral two-fluid** (`model = "qntf"`, `Ns = 0`). Both ions and
+electrons are fluids,
+advanced by the third-order TVD Runge-Kutta scheme `rk3`. Ohm's law is
+solved before the first step, so the initial electric field of an example only
+serves as a starting guess.  
+
+## Units
+
+Hybrid uses the rationalized Lorentz-Heaviside units of the PIC module (see
+[Equations and Units](../units.md)), normalized as follows:  
+
+- the Alfvén speed is $`v_A^2 = B^2 / \rho`$, without a factor $4 \pi$; the
+  kinetic examples and `circular` set $B_0 = 1$ and the ion mass density to
+  1, so that velocities are in units of the Alfvén speed;  
+- the ion charge-to-mass ratio, of the kinetic ions and of the ion fluid, is
+  `cc / di`, so `di` is the ion inertial length at unit ion mass density, and
+  the electron charge-to-mass ratio is `-mie` times the ion one;  
+- with `di = 1`, lengths are in units of the ion inertial length
+  $`c / \omega_{pi}`$ and times in units of the inverse ion cyclotron
+  frequency $`\Omega_{ci}^{-1}`$.  
+
+The plasma beta is $`\beta = 2 p / B_0^2`$, and the magnetic energy density is
+$`B^2 / 2`$. The fluid problems on a unit domain (`riemann1d`, `vortex`) instead
+set `di` to the ion inertial length in units of the domain.  
+
+All examples set the speed of light to `cc = 1.0e+4`.  
+
+## Parameters
+
+The [framework keys](../framework/application.md#grid-and-chunks) `Nx`, `Cx`,
+and `delt` are required, and `Ny`, `Nz`, `Cy`, and `Cz` default to 1. `delh` is
+required too, except
+in examples that fix the domain length (`circular`, `riemann1d`, `vortex`):
+these derive `delh` from the domain length and the largest cell count and
+reject a configured `delh`.  
+Each chunk must have at least 2 cells along every direction in use, the width
+of the halo: for example, `Ny = 2` with `Cy = 2` is rejected.  
+
+The Hybrid module reads these `[parameter]` keys:  
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Ns` | `0` | Number of kinetic ion species. An example that fixes it fills it in, and then rejects another value. |
+| `model` | `"hybrid"` if `Ns > 0`, else `"qntf"` | Model: `"qntf"` requires `Ns = 0`, `"hybrid"` requires `Ns > 0`. |
+| `scheme` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; must be one of the model (today each model has one). The former name `integrator` is still accepted, but not together with `scheme`. |
+| `cc` | Required | Speed of light; positive. |
+| `gamma` | Required | Adiabatic index; above one. |
+| `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
+| `di` | `1.0` | Ion inertial length at unit ion mass density; positive. The former name `lp` is still accepted, but not together with `di`. |
+| `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
+| `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), `"cg"`, the preconditioned conjugate gradient method, or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
+| `ohm_petsc` | none | Table of PETSc options of the `"petsc"` solver (an error with another solver), without the leading `-`, e.g. `pc_type = "hypre"`. The defaults are `ksp_type = "cg"`, `ksp_norm_type = "unpreconditioned"` and `pc_type = "gamg"`; `ohm_tolerance` and `ohm_max_iterations` set the tolerances. The `PETSC_OPTIONS` environment variable is read as well; the command line is not. |
+| `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"gs"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell), `"block_gs"` (a forward and a backward Gauss-Seidel sweep within each chunk) or `"none"`. |
+| `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
+| `ohm_tolerance` | `1.0e-5` | Relative residual at which the Ohm's law solver stops. |
+| `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
+
+The number of GS iterations grows with the electron inertial length in
+units of the grid spacing, $`d_e / \Delta x`$. Below about one, as in the
+examples, GS converges in a few iterations and is the cheapest choice. When
+the grid resolves the electron scale, GS needs hundreds of iterations or
+more, and `ohm_solver = "cg"` is much faster: at $`d_e / \Delta x \approx 16`$
+and `ohm_tolerance = 1.0e-5` it takes about 25 iterations with the Jacobi
+preconditioner where GS takes about 1200, and the Ohm's law solve becomes 30
+times faster. The two solvers stop at different residuals, so their results
+agree only to about `ohm_tolerance`. The GS result also depends slightly on
+the chunk decomposition, while the CG result with `"jacobi"` or `"gs"`
+depends on it only through the round-off of the global sums.  
+
+The iterations of CG still grow in proportion to $`d_e / \Delta x`$.
+`ohm_solver = "petsc"` with a multigrid preconditioner keeps them nearly
+constant (4 to 5 with GAMG, 2 to 3 with `pc_type = "hypre"` where PETSc has
+hypre), but each step sets up the multigrid again, since the diagonal of
+Ohm's law changes with the density. On grids of $`10^5`$ cells this makes it
+slower than CG; it pays off for larger or stiffer problems. With GAMG, a
+restart reproduces the uninterrupted run only to about `ohm_tolerance`.  
+
+The time step is fixed. The Courant number is computed from the fastest signal
+speed of the scheme, including the whistler at the grid scale, and is checked
+at every step; `delt` must be chosen small enough by hand. The `circular`
+example README shows how to choose it from the wave period.  
+
+The remaining `[parameter]` keys define the initial condition and are specific
+to each example; each README lists them. In `[application.option]`, Hybrid
+reads `cell_load` (default `1.0`), and the kinetic examples read `random_seed`
+(default `42`) for the particle sampling.  
+
+## Diagnostics
+
+Hybrid provides four diagnostics, scheduled with the common keys described in
+[Scheduling output](../framework/io.md#scheduling-output):  
+
+| Name | Output | Content |
+| --- | --- | --- |
+| `history` | `history.txt` | Step, time, magnetic energy $`B^2 / 2`$, the energies of the electron and ion fluids (`fluid_ele`, `fluid_ion`: $`\rho v^2 / 2 + p / (\gamma - 1)`$, zero for the inactive ion fluid of standard hybrid), and the kinetic energy of each kinetic species. |
+| `field` | `<basedir>/<prefix>/` | Electric and magnetic fields at cell centers. |
+| `fluid` | `<basedir>/<prefix>/` | Electron and ion fluids and, with `Ns > 0`, the moments of each kinetic species. |
+| `particle` | `<basedir>/<prefix>/` | Random samples of the particles of each kinetic species: position, velocity, and ID. |
+
+`field` and `fluid` have no diagnostic-specific parameters. `particle` takes
+`fraction`, the fraction of the particles written (default `0.01`, between
+`0.0` and `1.0`), as in the PIC
+[particle samples](../diagnostics.md#particle-samples). Each process samples its
+own chunks with its rank as the random seed, so a sample depends on the number
+of processes; with `fraction = 1.0` every particle is written in chunk order.
+Without kinetic species (`Ns = 0`) `particle` writes nothing.  
+
+`field`, `fluid`, and `particle` are written in every `application.iomode`
+(see
+[Output location and I/O mode](../framework/io.md#output-location-and-io-mode)).
+With `iomode = "adios"`, which needs a build with `PICNIX_ENABLE_ADIOS2=ON`,
+each dataset becomes an ADIOS2 variable of the same name: `field_cell`,
+`fluid`, and `moment` are global arrays of the chunks, and `particle` writes
+`upNN` with the IDs in `upNN_id`, as in PIC. Read the diagnostics with
+`picnix.hybrid.Run`; see [Reading the Output](../reading.md).  

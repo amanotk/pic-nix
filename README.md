@@ -4,6 +4,8 @@ A parallel Particle-In-Cell (PIC) simulation code for collisionless space plasma
 This is based on the kinetic plasma simulation framework `nix`, which is included as a subtree.  
 A separate repository for `nix` can be found [here](https://github.com/amanotk/nix).
 
+An experimental Hybrid module (kinetic ions with an electron fluid, and a quasi-neutral two-fluid model) is available with `-DPICNIX_BUILD_HYBRID=ON`; see the [documentation](https://amanotk.github.io/pic-nix/develop/hybrid/).
+
 ## Contents
 
 - [Requirements](#requirements)
@@ -55,7 +57,7 @@ You can now execute `main.out` using `mpiexec` (or `mpirun`).
 For example, you can run a simulation with default setup in `pic/example/beam/twostream`:
 
 ```sh
-cd build/pic/example/beam/twostream
+cd build/example/pic/beam/twostream
 export OMP_NUM_THREADS=2
 mpiexec -n 8 ../main.out -e 86400 -t 200 -c config.toml
 ```
@@ -83,7 +85,7 @@ script from the example directory:
 
 ```sh
 . .venv/bin/activate
-cd build/pic/example/beam/twostream
+cd build/example/pic/beam/twostream
 python quicklook.py data/profile.msgpack
 ```
 

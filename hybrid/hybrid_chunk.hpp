@@ -1,0 +1,237 @@
+// -*- C++ -*-
+#ifndef _HYBRID_CHUNK_HPP_
+#define _HYBRID_CHUNK_HPP_
+
+#include "hybrid.hpp"
+#include "hybrid_workspace.hpp"
+
+#include "nix/array_types.hpp"
+#include "nix/chunk.hpp"
+#include "nix/xtensor/xtensor_particle.hpp"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <variant>
+#include <vector>
+
+namespace hybrid
+{
+/// physical-boundary rule of a halo request (see HybridChunk::set_mirror_boundary)
+enum class MirrorPolicy {
+  Cell,              ///< every component is mirrored about the boundary face
+  StaggeredMagnetic, ///< magnetic components of a staggered field; the normal one about its face
+  None,              ///< left alone (edge electric field, accumulated moments)
+};
+
+///
+/// An array whose halo is exchanged, with its BoundaryMode and its physical-boundary rule.
+/// Requests are built by the HybridChunk::halo_*() factories (accepted state) and the
+/// StageWorkspace::halo_*() factories (scratch of the schemes). Requests sharing a BoundaryMode use
+/// the same buffer and must not be exchanged at the same time.
+///
+struct HaloRequest {
+  using Accessor4D = nix::Array4D<float64>& (*)(HybridChunk&);
+  using Accessor5D = nix::Array5D<float64>& (*)(HybridChunk&);
+
+  const char*                          name;   ///< tells the arrays apart (e.g. "fluid")
+  BoundaryMode                         mode;   ///< exchange mode and buffer
+  std::variant<Accessor4D, Accessor5D> array;  ///< the array of a chunk
+  MirrorPolicy                         mirror; ///< rule at a non-periodic domain boundary
+};
+
+class HybridChunk : public nix::Chunk
+{
+public:
+  struct StateView;
+  using base_type    = nix::Chunk;
+  using MpiBuffer    = base_type::MpiBuffer;
+  using MpiBufferPtr = base_type::MpiBufferPtr;
+  using ParticlePtr  = hybrid::ParticlePtr;
+  using ParticleVec  = hybrid::ParticleVec;
+
+  struct ParticleDisplacement {
+    float64                ratio    = 0;
+    int                    species  = -1;
+    int                    particle = -1;
+    int64_t                id       = 0;
+    std::array<float64, 3> before   = {};
+    std::array<float64, 3> after    = {};
+  };
+
+  ///
+  /// Accepted state of a chunk and its geometry: what the diagnostics, the model checks and the
+  /// output packers read. The work arrays of the time integration are not part of it.
+  ///
+  struct StateView {
+    int                    boundary_margin;
+    int                    Lbx;
+    int                    Ubx;
+    int                    Lby;
+    int                    Uby;
+    int                    Lbz;
+    int                    Ubz;
+    int                    order;
+    int                    num_species;
+    float64                light_speed;
+    float64                adiabatic_index;
+    float64                electron_entropy;
+    nix::Array4D<float64>& fluid;
+    nix::Array4D<float64>& field_cell;
+    nix::Array4D<float64>& field_staggered;
+    nix::Array5D<float64>& moment_kinetic;
+    nix::Array4D<float64>& current_kinetic;
+    ParticleVec&           particles;
+  };
+
+protected:
+  int     order;
+  int     num_species;
+  float64 light_speed;
+  float64 adiabatic_index;
+  float64 electron_entropy; ///< constant p/rho^gamma of the adiabatic electron fluid
+
+  nix::Array4D<float64> fluid;
+  nix::Array4D<float64> field_cell;
+  nix::Array4D<float64> field_staggered;
+  nix::Array5D<float64> moment_kinetic;
+  nix::Array4D<float64> current_kinetic;
+  ParticleVec           particles;
+
+  std::unique_ptr<Workspace> workspace_; ///< scratch of the time integration (not serialized)
+
+  /// copy the interior layer to the ghost layers along each dimension without extent
+  template <typename Array>
+  void fill_inactive_halo(Array& array);
+
+  /// whether the chunk touches a non-periodic domain boundary (dir: 0 = z, 1 = y, 2 = x;
+  /// side: -1 = lower, +1 = upper)
+  bool is_physical_boundary(int dir, int side) const;
+
+  /// mirror boundary (legacy SymmetricBoundary) for the array of a halo request at every
+  /// non-periodic domain boundary of the chunk, following its MirrorPolicy
+  void set_mirror_boundary(const HaloRequest& request);
+
+public:
+  HybridChunk(Dims3D dims, Bool3D has_dim, int id = 0);
+
+  ~HybridChunk() override = default;
+
+  // movable but not copyable: the workspace is owned by the chunk
+  HybridChunk(HybridChunk&&)            = default;
+  HybridChunk& operator=(HybridChunk&&) = default;
+
+  /// accepted state and geometry of the chunk, without the work arrays of the time integration
+  StateView state();
+
+  int get_order() const;
+
+  int get_num_species() const;
+
+  float64 get_electron_entropy() const;
+
+  int64_t get_size_byte() const override;
+
+  int pack(void* buffer, int address) override;
+
+  int unpack(void* buffer, int address) override;
+
+  /// allocate the accepted state (zero-filled); the workspace is attached separately
+  void allocate();
+
+  /// attach the scratch storage of the time integration, replacing any previous one
+  void set_workspace(std::unique_ptr<Workspace> workspace);
+
+  bool has_workspace() const;
+
+  /// the attached workspace as W; std::logic_error without one or with another type
+  template <typename W>
+  W& workspace()
+  {
+    auto* result = dynamic_cast<W*>(workspace_.get());
+    if (result == nullptr) {
+      throw std::logic_error(workspace_ ? "HybridChunk has a workspace of another type"
+                                        : "HybridChunk has no workspace");
+    }
+    return *result;
+  }
+
+  /// interior cells of the chunk
+  CellRange cell_range() const
+  {
+    return {Lbz, Ubz, Lby, Uby, Lbx, Ubx};
+  }
+
+  /// neighbor offset along z, y, x: 1, or 0 along a dimension without extent, whose ghost
+  /// layers hold copies of the interior layer
+  std::array<int, 3> get_stride() const
+  {
+    return {has_zdim() ? 1 : 0, has_ydim() ? 1 : 0, has_xdim() ? 1 : 0};
+  }
+
+  void allocate_mpi_buffers();
+
+  bool exchanges_idle() const;
+
+  void boundary_pack(nix::Array4D<float64>& array, BoundaryMode mode);
+
+  void boundary_unpack(nix::Array4D<float64>& array, BoundaryMode mode);
+
+  void boundary_begin(nix::Array4D<float64>& array, BoundaryMode mode);
+
+  void boundary_end(nix::Array4D<float64>& array, BoundaryMode mode);
+
+  void boundary_pack(nix::Array5D<float64>& array, BoundaryMode mode);
+
+  void boundary_unpack(nix::Array5D<float64>& array, BoundaryMode mode);
+
+  void boundary_begin(nix::Array5D<float64>& array, BoundaryMode mode);
+
+  void boundary_end(nix::Array5D<float64>& array, BoundaryMode mode);
+
+  void particle_boundary_pack();
+
+  void particle_boundary_unpack();
+
+  void particle_boundary_begin();
+
+  void particle_boundary_end();
+
+  bool particle_boundary_probe(bool wait = true);
+
+  void halo_pack(const HaloRequest& request);
+
+  void halo_begin(const HaloRequest& request);
+
+  void halo_end(const HaloRequest& request);
+
+  /// unpack, then the physical boundary and, except after an accumulation, the copies along the
+  /// dimensions without extent
+  void halo_unpack(const HaloRequest& request);
+
+  /// physical boundary condition for the array of a halo request, applied after its exchange;
+  /// the default does nothing (periodic domain)
+  virtual void set_boundary_halo(const HaloRequest& request);
+
+  //
+  // Halo requests of the chunk arrays
+  //
+
+  static HaloRequest halo_fluid();           ///< fluid (BoundaryCopy10)
+  static HaloRequest halo_field_cell();      ///< field_cell (BoundaryCopy6)
+  static HaloRequest halo_field_staggered(); ///< field_staggered (BoundaryCopy6)
+  static HaloRequest halo_moment();          ///< moment_kinetic (BoundaryMomentCopy)
+  static HaloRequest halo_moment_accum();    ///< moment_kinetic (BoundaryMomentAccum)
+
+  ParticleDisplacement get_max_particle_displacement() const;
+
+  void prepare_particle_migration();
+
+  void reset_load() override;
+
+  void setup(nix::json& config) override;
+};
+} // namespace hybrid
+
+#endif

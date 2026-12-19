@@ -21,8 +21,8 @@ enable only the integrations needed by a simulation:
 | ADIOS2 output | ADIOS2 2.11 or newer providing `adios2::cxx_mpi` | `-DPICNIX_ENABLE_ADIOS2=ON -DPICNIX_ADIOS2_ROOT=/path/to/adios2` |
 | C++ tests | Catch2 v3 | `-DBUILD_TESTING=ON` |
 
-`scripts/install_ascent.sh` and `scripts/install_adios2.sh` provide reproducible
-source-build helpers. `scripts/install_dependencies.sh` installs the ordinary
+`scripts/install_ascent.sh`, `scripts/install_adios2.sh`, and
+`scripts/install_petsc.sh` provide reproducible source-build helpers. `scripts/install_dependencies.sh` installs the ordinary
 C++ dependencies and Catch2 into a reusable prefix.  
 
 ## Prepare a build stack
@@ -60,6 +60,7 @@ scripts/prepare_build_stack.sh "$HOME/picnix-stack" \
 | `--with-ascent` | Build the **slim** MPI/Python Ascent profile without VTK-h rendering (zlib, Conduit, and Ascent; no HDF5/Silo/ZFP/MFEM/RAJA, VTK-m, or Sphinx/docs/examples) |
 | `--with-ascent-rendering` | Add VTK-m and VTK-h scene/volume rendering to the slim profile; implies `--with-ascent` and works with native or Fugaku aarch64 builds |
 | `--with-ascent-full` | Use the upstream full third-party set (native builds only; much slower; needs Cython for ZFP). Rendering remains controlled by `--with-ascent-rendering`. |
+| `--with-petsc` | Build PETSc (optimized, with hypre and its own BLAS/LAPACK) into `<stack>/petsc`; `env.sh` adds it to `PKG_CONFIG_PATH`. Native builds only; PETSc downloads its packages, so the build needs network access |
 | `--no-deps` | Skip the ordinary C++ dependencies |
 | `--no-picnix` | Skip the editable `picnix` install (generic stack) |
 | `--check` | Validate an existing stack without building |
@@ -96,8 +97,11 @@ often overruns memory during VTK-m / ADIOS2 compiles.
 
 When `--with-adios2`, `--with-ascent`, or `--with-ascent-rendering` was used, add
 `-DPICNIX_ENABLE_ADIOS2=ON -DPICNIX_ADIOS2_ROOT=...` and/or
-`-DPICNIX_ENABLE_ASCENT=ON -DPICNIX_ASCENT_ROOT=...` (the generated `env.sh`
-prints a ready-to-use configure line).  
+`-DPICNIX_ENABLE_ASCENT=ON -DPICNIX_ASCENT_ROOT=...`; with `--with-petsc`, add
+`-DPICNIX_ENABLE_PETSC=ON` (the generated `env.sh` prints a ready-to-use
+configure line). To use a PETSc installed elsewhere instead, for example by
+Spack or a system module, put its `lib/pkgconfig` directory on
+`PKG_CONFIG_PATH` before configuring.  
 
 The script resolves `mpicc`/`mpicxx` from `--cache` (or `--mpicc`/`--mpicxx`)
 and records a compiler fingerprint. Re-running with the same inputs skips
@@ -209,7 +213,7 @@ the login-node venv.
 ### ADIOS2 Python reader
 
 By default `--with-adios2` builds only the C++ library. Analysis reads BP
-datasets with a separate Python package (see [Diagnostics](diagnostics.md)):
+datasets with a separate Python package (see [ADIOS2 output](framework/io.md#adios2-output)):
 
 ```sh
 uv pip install --python .venv -e "./python[adios]"
@@ -256,9 +260,11 @@ dependencies and PIC-NIX.
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `BUILD_TESTING` | `OFF` | Build the C++ test suite. |
-| `PICNIX_BUILD_EXAMPLE` | `ON` | Build the simulation examples. |
+| `PICNIX_BUILD_EXAMPLE` | `ON` | Build the PIC examples, into `<build>/example/pic/<name>`. |
+| `PICNIX_BUILD_HYBRID` | `OFF` | Build the experimental [Hybrid module](hybrid/index.md), with the elliptic solver module it uses. |
+| `PICNIX_BUILD_HYBRID_EXAMPLE` | `ON` | Build the Hybrid examples when the Hybrid module is enabled, into `<build>/example/hybrid/<name>` and `<build>/example/qntf/<name>`. |
 | `PICNIX_USE_SYSTEM_LIBS` | `ON` | Prefer installed dependencies before FetchContent. |
-| `PICNIX_ENABLE_PETSC` | `OFF` | Enable PETSc-based elliptic solvers. |
+| `PICNIX_ENABLE_PETSC` | `OFF` | Enable PETSc-based elliptic solvers: the Poisson solver of PIC and the `"petsc"` Ohm's law solver of Hybrid. |
 | `PICNIX_ENABLE_ASCENT` | `OFF` | Enable Ascent in-situ diagnostics. |
 | `PICNIX_ENABLE_ADIOS2` | `OFF` | Enable ADIOS2 diagnostic output. |
 | `MPI_THREAD_MULTIPLE` | `ON` | Compile for MPI thread-multiple support. |

@@ -22,7 +22,7 @@ mpiexec -n 8 ./main.out -c config.toml -t 200 -e 86400
 
 Command-line limits and the configured checkpoint interval can be combined so a
 batch job periodically saves restart state and exits before its scheduler time
-limit. See [Checkpoints and restart](configuration.md#checkpoints-and-restart).  
+limit. See [Checkpoints and restart](framework/application.md#checkpoints-and-restart).  
 
 ## `picnix` Python module
 
@@ -36,6 +36,15 @@ uv pip install --python .venv -e ./python
 
 Install `"./python[mpi]"` instead when a tool needs `mpi4py`, or
 `"./python[adios]"` to read ADIOS2 output.  
+
+Open a run through the reader of its module, passing `<basedir>/profile.msgpack`:  
+
+| Module | Reader |
+| --- | --- |
+| Fully kinetic PIC | `picnix.pic.Run` (named arrays) or `picnix.Run` (datasets as stored) |
+| Hybrid (experimental) | `picnix.hybrid.Run` |
+
+[Reading the Output](reading.md) describes the arrays they return.  
 
 ## Python commands
 

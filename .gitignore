@@ -5,6 +5,7 @@
 !scripts/integration/pic/golden/**/*.msgpack
 *.out
 *.data
+!hybrid/unittest/reference/**/*.data
 *.png
 *.mp4
 *.stdout
@@ -17,7 +18,7 @@ thirdparty/
 # VSCode settings
 .vscode
 # Local notes
-notes
+notes/*
 TODO.md
 # Local scratch / planning artifacts
 tmp/

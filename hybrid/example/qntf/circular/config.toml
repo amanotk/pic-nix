@@ -1,0 +1,36 @@
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[parameter]
+  Nx = 64
+  Ny = 32
+  Cx = 4
+  Cy = 2
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.03324820682908495
+  cfl_max = 0.5
+  ohm_max_iterations = 50
+  ohm_tolerance = 1.0e-3
+  mie = 25.0
+  k0 = 2.23606797749979
+  bw = 0.1
+  beta = 0.1

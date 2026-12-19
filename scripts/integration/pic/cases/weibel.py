@@ -29,7 +29,7 @@ def _make_case(order: int) -> IntegrationCase:
     return IntegrationCase(
         name=f"weibel-order{order}",
         target="beam",
-        executable_relpath=Path("pic") / "example" / "beam" / "main.out",
+        executable_relpath=Path("example") / "pic" / "beam" / "main.out",
         base_config=REPO_ROOT / "pic" / "example" / "beam" / "weibel" / "config.toml",
         golden_dir=SCRIPT_DIR / "golden" / f"weibel-order{order}",
         run_dir=REPO_ROOT / "run-integration-pic" / f"weibel-order{order}",

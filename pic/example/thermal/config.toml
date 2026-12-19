@@ -24,11 +24,7 @@
 
 [parameter]
   Nx = 768
-  Ny = 1
-  Nz = 1
   Cx = 96
-  Cy = 1
-  Cz = 1
   Ex = 0.0
   Ey = 0.0
   Ez = 0.0

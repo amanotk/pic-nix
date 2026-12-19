@@ -14,7 +14,7 @@ import picnix
 LINEAR_THEORY_NPZ = "heatflux-linear-theory.npz"
 
 
-class Run(picnix.Run):
+class Run(picnix.pic.Run):
     def __init__(self, profile):
         super().__init__(profile)
 
@@ -24,14 +24,14 @@ class Run(picnix.Run):
         Ny = self.Ny
         Nz = self.Nz
         tt = np.zeros((Nstep,), dtype=np.float64)
-        uf = np.zeros((Nstep, Nz, Ny, Nx, 6), dtype=np.float64)
+        bb = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
 
         for i, step in enumerate(self.get_step("field")):
             data = self.read_at("field", step)
             tt[i] = self.get_time_at("field", step)
-            uf[i, ...] = data["uf"]
+            bb[i, ...] = data["B"]
 
-        self.data = dict(tt=tt, uf=uf)
+        self.data = dict(tt=tt, bb=bb)
 
     def _lookup_gamma(self, kpara, kperp, disp):
         # npz axis convention is swapped relative to simulation:
@@ -47,7 +47,10 @@ class Run(picnix.Run):
         for di in range(-3, 4):
             for dj in range(-3, 4):
                 ip2, ir2 = ip + di, ir + dj
-                if 0 <= ip2 < disp["w_imag"].shape[0] and 0 <= ir2 < disp["w_imag"].shape[1]:
+                if (
+                    0 <= ip2 < disp["w_imag"].shape[0]
+                    and 0 <= ir2 < disp["w_imag"].shape[1]
+                ):
                     g2 = disp["w_imag"][ip2, ir2]
                     if not np.isnan(g2) and g2 > 0:
                         return g2
@@ -66,12 +69,12 @@ class Run(picnix.Run):
         b0z = b0 * np.sin(tr) * np.sin(pr)
 
         tt = self.data["tt"]
-        uf = self.data["uf"]
+        bb = self.data["bb"]
         Nx = self.Nx
         Ny = self.Ny
         delh = self.delh
 
-        dbz = (uf[:, 0, :, :, 5] - b0z) / b0
+        dbz = (bb[:, 0, :, :, 2] - b0z) / b0
         bk = np.fft.fft2(dbz, axes=(1, 2)) / (Nx * Ny)
 
         disp = np.load(LINEAR_THEORY_NPZ)
@@ -125,7 +128,7 @@ class Run(picnix.Run):
         data = self.read_at("field", step)
         xc = data["xc"]
         yc = data["yc"]
-        uf = data["uf"]
+        B = data["B"]
         tt = self.get_time_at("field", step)
         xlim = (0, self.Nx * self.delh)
         ylim = (0, self.Ny * self.delh)
@@ -162,9 +165,9 @@ class Run(picnix.Run):
             axs[i].set_aspect("equal")
             cxs[i] = fig.add_subplot(gridspec[0, i])
 
-        dbx = (uf[..., 3] - b0x).mean(axis=(0)) / b0
-        dby = (uf[..., 4] - b0y).mean(axis=(0)) / b0
-        dbz = (uf[..., 5] - b0z).mean(axis=(0)) / b0
+        dbx = (B[..., 0] - b0x).mean(axis=(0)) / b0
+        dby = (B[..., 1] - b0y).mean(axis=(0)) / b0
+        dbz = (B[..., 2] - b0z).mean(axis=(0)) / b0
 
         plt.sca(axs[0])
         plt.pcolormesh(X, Y, dbx, shading="nearest")

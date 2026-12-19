@@ -48,6 +48,34 @@ To build with PETSc explicitly enabled, add
 Configuration for Intel oneAPI compilers is also available via
 `cmake/linux-intel.cmake`.
 
+To build the Hybrid module without PIC or elliptic, configure with:
+
+```sh
+cmake -S . -B build-hybrid \
+  -DBUILD_TESTING=ON \
+  -DPICNIX_BUILD_PIC=OFF \
+  -DPICNIX_BUILD_HYBRID=ON \
+  -DPICNIX_BUILD_ELLIPTIC=OFF \
+  -DPICNIX_ENABLE_PETSC=OFF \
+  -DCMAKE_CXX_COMPILER=mpicxx
+```
+
+The Hybrid module also supports a standalone build:
+
+```sh
+cmake -S hybrid -B build-hybrid-standalone \
+  -DBUILD_TESTING=ON \
+  -DCMAKE_CXX_COMPILER=mpicxx
+```
+
+The Hybrid tests compare the field and fluid output with `hybrid_compare_output`.
+Runs that differ only in decomposition, restart, or rebalancing must give
+bitwise-identical output, and 20-step runs must match the stored reference in
+`hybrid/unittest/reference/` to a relative tolerance of `1e-12`.
+Set `HYBRID_COMPARE_EXACT=1` to require bitwise agreement with the reference,
+e.g. when checking a behavior-preserving refactor; see
+`hybrid/unittest/reference/README.md` for how to regenerate the reference.
+
 ### Build
 
 After configuration, build with:
@@ -102,8 +130,9 @@ ctest --test-dir build -R test_pic_application --output-on-failure
 The `python/` directory contains the `picnix` Python package for
 analyzing PIC-NIX simulation output (field data, particle data, load
 balance diagnostics, etc.).  User-facing installation and command documentation
-lives in [`docs/cli.md`](docs/cli.md); output formats and diagnostics are
-documented in [`docs/diagnostics.md`](docs/diagnostics.md).
+lives in [`docs/cli.md`](docs/cli.md); output layouts are documented in
+[`docs/framework/io.md`](docs/framework/io.md) and the PIC diagnostics in
+[`docs/diagnostics.md`](docs/diagnostics.md).
 
 ### Install (editable, for development)
 
@@ -210,7 +239,7 @@ scripts/install_dependencies.sh "$HOME/usr"
 ```
 
 For a full stack (uv Python environment, dependencies, and optional
-ADIOS2/Ascent) in one directory, use
+ADIOS2/Ascent/PETSc) in one directory, use
 `scripts/prepare_build_stack.sh` — see
 [Building](docs/build.md#prepare-a-build-stack).
 
@@ -381,12 +410,14 @@ mode instead of relying on `std::*_distribution` output.
 
 ### CI Workflow
 
-The integration workflow is intentionally not triggered on every push.
-It runs on the scheduled workflow and can be launched manually on any branch
-that contains the workflow file:
+The integration suite is the `pic-integration` job of the `nightly`
+workflow (`.github/workflows/nightly.yml`), which also runs the ADIOS2 and
+Ascent tests.  It is intentionally not triggered on every push.
+Scheduled runs test only `main`, so run it manually on `develop` before a
+release, or on any branch that contains the workflow file:
 
 ```sh
-gh workflow run integration.yml --ref <branch-name>
+gh workflow run nightly.yml --ref <branch-name>
 ```
 
 This keeps routine pushes fast while allowing the full integration suite to
@@ -400,6 +431,8 @@ Key fields:
 
 - `name` — case identifier (used as CLI argument and directory name)
 - `target` — CMake target to build (e.g. `beam`, `shock`)
+- `executable_relpath` — path of the built executable relative to the
+  build directory; examples are built into `example/pic/<name>/main.out`
 - `base_config` — path to upstream config TOML
 - `config_overrides` — dict deep-merged into the base config
 - `config_patch` — optional callable for TOML edits that deep-merge
@@ -518,7 +551,24 @@ navigation.
 
 ### Prerequisites
 
-Install the `graphify` CLI (see the graphify skill for details).
+graphify is an optional development tool; building and running
+simulations do not need it.  Install the `graphify` CLI with the version
+the bundled skill (`.agents/skills/graphify/.graphify_version`) expects
+(the PyPI package name is `graphifyy`):
+
+```sh
+uv tool install graphifyy==0.9.2
+```
+
+AI coding agents that follow `AGENTS.md` build the local graph in
+`graphify-out/` (git-ignored) with `graphify update .` on first use, and
+keep it current after code changes.  You can also build it yourself
+with the same command.
+
+Do not run `graphify install` or `graphify claude install`: they copy
+the skill into per-tool directories and append a graphify section to
+`CLAUDE.md`, duplicating `.agents/skills/graphify/` and the graphify
+section already in `AGENTS.md`.
 
 ### Update the Snapshot
 
@@ -528,8 +578,12 @@ scripts/update-graphify-snapshot.sh
 
 The script performs an incremental update:
 
-1. Seeds `graphify-out/` from the existing snapshot (if present).
+1. Seeds `graphify-out/` from the existing snapshot (if present),
+   except `graph.html`, which is always regenerated.
 2. Runs `graphify update .` to re-extract only new or changed files.
+   It raises `GRAPHIFY_VIZ_NODE_LIMIT` to 20000 (override by setting it
+   in the environment) because graphify skips `graph.html` above 5000
+   nodes by default.
 3. Copies the outputs (`GRAPH_REPORT.md`, `graph.json`, `graph.html`)
    into `docs/graphify/`.
 4. Rewrites absolute paths so the committed snapshot is portable

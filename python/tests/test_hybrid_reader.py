@@ -1,0 +1,206 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+
+import json
+
+import msgpack
+import numpy as np
+import pytest
+
+import picnix
+
+NX, CX, NS = 4, 2, 2
+
+
+def write_step(path, diagnostic, step, arrays, chunk_id_range=True):
+    """write the datasets of one step of a diagnostic"""
+    path.mkdir(parents=True, exist_ok=True)
+    raw = path / f"{step:08d}.data"
+    dataset = {}
+    offset = 0
+    with raw.open("wb") as fp:
+        for name, array in arrays.items():
+            data = np.ascontiguousarray(array, dtype="<f8")
+            fp.write(data.tobytes())
+            dataset[name] = {
+                "datatype": "f8",
+                "description": name,
+                "offset": offset,
+                "size": data.nbytes,
+                "ndim": data.ndim,
+                "shape": list(data.shape),
+            }
+            offset += data.nbytes
+    meta = {
+        "diagnostic": diagnostic,
+        "endian": 1,
+        "rawfile": raw.name,
+        "layout": 1,
+        "time": 0.5 * step,
+        "step": step,
+    }
+    if chunk_id_range:
+        meta["chunk_id_range"] = [0, CX - 1]
+    (path / f"{step:08d}.json").write_text(
+        json.dumps({"meta": meta, "dataset": dataset})
+    )
+
+
+def chunked(global_array):
+    """split a global (1, 1, NX, ...) array into CX chunks along x"""
+    return np.stack(np.split(global_array, CX, axis=2))
+
+
+def particles(species, num_particles):
+    """particles of a species as written: position and velocity, then the int64 ID"""
+    values = species * 1000.0 + np.arange(num_particles)[:, None] * 10.0 + np.arange(6)
+    ids = (species * 100 + np.arange(num_particles)).astype("<i8").view("<f8")
+    return np.column_stack([values, ids])
+
+
+def make_run(tmp_path, num_species, particle=False):
+    """Hybrid run with CX chunks along x; every value encodes its cell and component"""
+    data_dir = tmp_path / "data"
+    ix = np.arange(NX)[None, None, :]
+
+    field = ix[..., None] * 100.0 + np.arange(6)
+    fluid = ix[..., None] * 100.0 + np.arange(10)
+    write_step(data_dir / "field", "field", 2, {"field_cell": chunked(field)})
+    arrays = {"fluid": chunked(fluid)}
+    if num_species > 0:
+        moment = (
+            ix[..., None, None] * 100.0
+            + np.arange(num_species)[:, None] * 10.0
+            + np.arange(10) * 0.1
+        )
+        arrays["moment"] = chunked(moment)
+    write_step(data_dir / "fluid", "fluid", 2, arrays)
+    diagnostic = [{"name": "history"}, {"name": "field"}, {"name": "fluid"}]
+    if particle:
+        species = {f"up{s:02d}": particles(s, 3 + s) for s in range(num_species)}
+        write_step(data_dir / "particle", "particle", 2, species, chunk_id_range=False)
+        diagnostic.append({"name": "particle"})
+
+    config = {
+        "application": {"basedir": "data"},
+        "parameter": {
+            "Ns": num_species,
+            "Nx": NX,
+            "Ny": 1,
+            "Nz": 1,
+            "Cx": CX,
+            "Cy": 1,
+            "Cz": 1,
+            "delt": 0.5,
+            "delh": 0.25,
+        },
+        "diagnostic": diagnostic,
+    }
+    profile = data_dir / "profile.msgpack"
+    with profile.open("wb") as fp:
+        msgpack.pack(
+            {
+                "timestamp": {},
+                "nprocess": 1,
+                "chunkmap": {
+                    "chunkid": [[list(range(CX))]],
+                    "coord": [[c, 0, 0] for c in range(CX)],
+                },
+                "configuration": config,
+            },
+            fp,
+        )
+    return profile
+
+
+def test_field_is_split_into_e_and_b(tmp_path):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
+    data = run.read_at("field", 2)
+
+    assert set(data) == {"E", "B", "xc", "yc", "zc"}
+    assert data["E"].shape == (1, 1, NX, 3)
+    assert data["B"].shape == (1, 1, NX, 3)
+    ix = np.arange(NX)
+    np.testing.assert_array_equal(data["E"][0, 0], ix[:, None] * 100.0 + [0, 1, 2])
+    np.testing.assert_array_equal(data["B"][0, 0], ix[:, None] * 100.0 + [3, 4, 5])
+    np.testing.assert_allclose(data["xc"], 0.25 * (ix + 0.5))
+
+
+def test_fluid_without_kinetic_species(tmp_path):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
+    data = run.read_at("fluid", 2)
+
+    assert set(data) == {"ele", "ion", "xc", "yc", "zc"}
+    ix = np.arange(NX)
+    for name, first in (("ele", 0), ("ion", 5)):
+        fluid = data[name]
+        assert set(fluid) == {"den", "vel", "pre"}
+        assert fluid["den"].shape == (1, 1, NX)
+        assert fluid["vel"].shape == (1, 1, NX, 3)
+        assert fluid["pre"].shape == (1, 1, NX)
+        np.testing.assert_array_equal(fluid["den"][0, 0], ix * 100.0 + first)
+        np.testing.assert_array_equal(
+            fluid["vel"][0, 0], ix[:, None] * 100.0 + first + np.arange(1, 4)
+        )
+        np.testing.assert_array_equal(fluid["pre"][0, 0], ix * 100.0 + first + 4)
+    assert run.get_step("fluid").tolist() == [2]
+    assert run.get_time("fluid").tolist() == [1.0]
+
+
+def test_fluid_with_kinetic_species(tmp_path):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, NS)))
+    data = run.read_at("fluid", 2)
+
+    assert set(data) == {"ele", "ion", "massflux", "momflux", "xc", "yc", "zc"}
+    assert data["massflux"].shape == (1, 1, NX, NS, 4)
+    assert data["momflux"].shape == (1, 1, NX, NS, 6)
+    expected = 300.0 + 10.0 + np.arange(10) * 0.1
+    np.testing.assert_allclose(data["massflux"][0, 0, 3, 1], expected[0:4])
+    np.testing.assert_allclose(data["momflux"][0, 0, 3, 1], expected[4:10])
+    for array in (data["massflux"], data["momflux"], data["ele"]["vel"]):
+        assert not array.flags.owndata
+
+
+def test_particle_is_returned_per_species(tmp_path):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, NS, particle=True)))
+    data = run.read_at("particle", 2)
+
+    assert len(data) == NS
+    for species, particle in enumerate(data):
+        assert set(particle) == {"x", "u", "id"}
+        expected = particles(species, 3 + species)
+        np.testing.assert_array_equal(particle["x"], expected[:, 0:3])
+        np.testing.assert_array_equal(particle["u"], expected[:, 3:6])
+        assert particle["id"].dtype == np.uint64
+        np.testing.assert_array_equal(
+            particle["id"], species * 100 + np.arange(3 + species)
+        )
+        assert not particle["x"].flags.owndata
+        assert not particle["u"].flags.owndata
+
+
+def test_raw_particle_reader_is_unchanged(tmp_path):
+    run = picnix.Run(str(make_run(tmp_path, NS, particle=True)))
+    data = run.read_at("particle", 2)
+    ids = run.read_particle_id_at("particle", 2)
+
+    assert set(data) == {"up00", "up01"}
+    for species in range(NS):
+        name = f"up{species:02d}"
+        expected = particles(species, 3 + species)
+        np.testing.assert_array_equal(data[name], expected[:, 0:6])
+        np.testing.assert_array_equal(ids[name], species * 100 + np.arange(3 + species))
+
+
+def test_raw_reader_is_unchanged(tmp_path):
+    run = picnix.Run(str(make_run(tmp_path, 0)))
+
+    assert set(run.diag_handlers) == {"field", "fluid"}
+    assert set(run.read_at("field", 2)) == {"field_cell", "xc", "yc", "zc"}
+
+
+@pytest.mark.parametrize("prefix", ["field", "fluid"])
+def test_unknown_step_raises(tmp_path, prefix):
+    run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
+    with pytest.raises(Exception):
+        run.read_at(prefix, 99)

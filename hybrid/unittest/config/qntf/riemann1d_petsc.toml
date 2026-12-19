@@ -1,0 +1,55 @@
+# riemann1d.toml with the PETSc Ohm's law solver, for the CTest suite of a build with PETSc: the
+# run must fail, since the PETSc solver requires a periodic domain.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[parameter]
+  ohm_solver = "petsc"
+  Nx = 64
+  Ny = 1
+  Nz = 1
+  Cx = 4
+  Cy = 1
+  Cz = 1
+  Ns = 0
+  scheme = 'rk3'
+  cc = 1.0e+4
+  gamma = 2.0
+  delt = 9.765625e-4
+  cfl_max = 0.5
+  ohm_max_iterations = 1000
+  ohm_tolerance = 1.0e-10
+  mie = 100.0
+  di = 1.0e-4
+  bn = 0.75
+  # left state
+  n_l = 1.0
+  un_l = 0.0
+  ut_l = 0.0
+  p_l = 1.0
+  bt_l = 1.0
+  # right state
+  n_r = 0.125
+  un_r = 0.0
+  ut_r = 0.0
+  p_r = 0.1
+  bt_r = -1.0

@@ -31,15 +31,15 @@ uv pip install --python .venv -e ./python
 Run with eight MPI processes and two OpenMP threads per process:  
 
 ```sh
-cd build/pic/example/beam/twostream
+cd build/example/pic/beam/twostream
 export OMP_NUM_THREADS=2
 mpiexec -n 8 ../main.out -e 86400 -t 200 -c config.toml
 ```
 
 The example writes diagnostics below `data/`. The `data/profile.msgpack` file
 records the configuration, process layout, and information needed to find the
-diagnostic files. See [Diagnostics and I/O](diagnostics.md) before adapting the
-run.  
+diagnostic files. See [Diagnostics and I/O](framework/io.md) and the PIC
+[Diagnostics](diagnostics.md) before adapting the run.  
 
 ## Inspect the result
 

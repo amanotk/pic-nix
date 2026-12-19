@@ -1,0 +1,45 @@
+# beam.toml with di, delt and delh doubled: the same fields and fluid in units of di (issue #100)
+[[diagnostic]]
+  name = 'history'
+  interval = 1
+
+[[diagnostic]]
+  name = 'field'
+  interval = 1
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 1
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 1
+
+  [application.rebalance]
+    interval = 100
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  Nx = 8
+  Ny = 2
+  Nz = 2
+  Cx = 2
+  Cy = 1
+  Cz = 1
+  Ns = 2
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  di = 2.0
+  delt = 0.02
+  delh = 0.5
+  Npc = 4
+  mie = 100.0
+  betae = 1.0
+  betac = 0.98
+  nb = 0.02
+  vbeam = 10.0
+  betab = 0.02

@@ -1,0 +1,185 @@
+// -*- C++ -*-
+#include "kinetic.hpp"
+
+#include "workspace.hpp"
+
+#include "engine/filter.hpp"
+#include "engine/moment.hpp"
+#include "engine/particle.hpp"
+
+#include <array>
+#include <stdexcept>
+#include <vector>
+
+namespace hybrid::component
+{
+namespace
+{
+/// deposit kinetic moments
+void deposit_moment(HybridChunk& chunk)
+{
+  auto data = chunk.state();
+  engine::deposit_moments(data.particles, data.moment_kinetic);
+}
+
+/// one pass of the kinetic moment filter (needs the moment_kinetic halo)
+void filter_moment(HybridChunk& chunk)
+{
+  engine::filter_moments_once(chunk.state().moment_kinetic,
+                              chunk.workspace<StageWorkspace>().filter_scratch, chunk.cell_range(),
+                              chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim());
+}
+
+/// kinetic charge and current densities from the moments
+void compute_current(HybridChunk& chunk)
+{
+  auto data = chunk.state();
+  engine::derive_current(data.particles, data.moment_kinetic, data.current_kinetic);
+}
+
+/// add the periodic halo of the kinetic moments in place (single chunk on a single rank)
+void append_periodic_moment(HybridChunk& chunk)
+{
+  auto data = chunk.state();
+
+  const auto exchange_axis = [&](int axis) {
+    const int nb    = data.boundary_margin;
+    const int lower = axis == 0 ? data.Lbz : axis == 1 ? data.Lby : data.Lbx;
+    const int upper = axis == 0 ? data.Ubz : axis == 1 ? data.Uby : data.Ubx;
+
+    std::array<int, 3> lower_begin = {0, 0, 0};
+    std::array<int, 3> lower_end   = {static_cast<int>(data.moment_kinetic.shape()[0]) - 1,
+                                      static_cast<int>(data.moment_kinetic.shape()[1]) - 1,
+                                      static_cast<int>(data.moment_kinetic.shape()[2]) - 1};
+    std::array<int, 3> upper_begin = lower_begin;
+    std::array<int, 3> upper_end   = lower_end;
+    lower_begin[axis]              = lower - nb;
+    lower_end[axis]                = lower + nb - 1;
+    upper_begin[axis]              = upper - nb + 1;
+    upper_end[axis]                = upper + nb;
+
+    const auto pack = [&](const std::array<int, 3>& begin, const std::array<int, 3>& end) {
+      std::vector<float64> buffer;
+      buffer.reserve(static_cast<size_t>(end[0] - begin[0] + 1) *
+                     static_cast<size_t>(end[1] - begin[1] + 1) *
+                     static_cast<size_t>(end[2] - begin[2] + 1) *
+                     static_cast<size_t>(data.num_species) * num_moment_components);
+      for (int iz = begin[0]; iz <= end[0]; ++iz) {
+        for (int iy = begin[1]; iy <= end[1]; ++iy) {
+          for (int ix = begin[2]; ix <= end[2]; ++ix) {
+            for (int species = 0; species < data.num_species; ++species) {
+              for (int component = 0; component < num_moment_components; ++component) {
+                buffer.push_back(data.moment_kinetic(iz, iy, ix, species, component));
+              }
+            }
+          }
+        }
+      }
+      return buffer;
+    };
+
+    const auto lower_buffer = pack(lower_begin, lower_end);
+    const auto upper_buffer = pack(upper_begin, upper_end);
+    const auto unpack_add   = [&](const std::array<int, 3>& begin, const std::array<int, 3>& end,
+                                const std::vector<float64>& buffer) {
+      size_t n = 0;
+      for (int iz = begin[0]; iz <= end[0]; ++iz) {
+        for (int iy = begin[1]; iy <= end[1]; ++iy) {
+          for (int ix = begin[2]; ix <= end[2]; ++ix) {
+            for (int species = 0; species < data.num_species; ++species) {
+              for (int component = 0; component < num_moment_components; ++component) {
+                data.moment_kinetic(iz, iy, ix, species, component) += buffer[n++];
+              }
+            }
+          }
+        }
+      }
+    };
+
+    unpack_add(lower_begin, lower_end, upper_buffer);
+    unpack_add(upper_begin, upper_end, lower_buffer);
+  };
+
+  exchange_axis(0);
+  exchange_axis(1);
+  exchange_axis(2);
+}
+} // namespace
+
+void update_kinetic_moments(SchemeServices& services, int num_kinetic_species)
+{
+  if (num_kinetic_species == 0) {
+    return;
+  }
+  StageProfile::Scope scope(services.profile(), "moment");
+
+  if (services.single_chunk()) {
+    // legacy periodic accumulation for a single chunk
+    auto& chunk = services.chunks().front();
+    deposit_moment(chunk);
+    append_periodic_moment(chunk);
+    for (int pass = 0; pass < 2; ++pass) {
+      filter_moment(chunk);
+      services.exchange_halo({HybridChunk::halo_moment()});
+    }
+    compute_current(chunk);
+    return;
+  }
+
+  for (auto& chunk : services.chunks()) {
+    deposit_moment(chunk);
+  }
+  services.exchange_halo({HybridChunk::halo_moment_accum()});
+  services.exchange_halo({HybridChunk::halo_moment()});
+
+  for (int pass = 0; pass < 2; ++pass) {
+    for (auto& chunk : services.chunks()) {
+      filter_moment(chunk);
+    }
+    services.exchange_halo({HybridChunk::halo_moment()});
+  }
+
+  for (auto& chunk : services.chunks()) {
+    compute_current(chunk);
+  }
+}
+
+void advance_particles(SchemeServices& services, const PushParameters& param,
+                       int num_kinetic_species, bool rollback)
+{
+  // push with the averaged work field
+  {
+    StageProfile::Scope scope(services.profile(), "particle_push");
+    for (auto& chunk : services.chunks()) {
+      auto data = chunk.state();
+      engine::push_particles(data.particles, chunk.workspace<StageWorkspace>().work_field_cell,
+                             param.delt, data.light_speed);
+    }
+  }
+
+  // deposit before sorting so xv remains the accepted particle snapshot
+  update_kinetic_moments(services, num_kinetic_species);
+
+  if (rollback) {
+    for (auto& chunk : services.chunks()) {
+      engine::rollback_particles(chunk.state().particles);
+    }
+  } else {
+    StageProfile::Scope scope(services.profile(), "particle_migrate");
+    services.migrate_particles();
+  }
+}
+
+void require_kinetic_particles(SchemeServices& services)
+{
+  int64 local_count = 0;
+  for (auto& chunk : services.chunks()) {
+    for (const auto& particle : chunk.state().particles) {
+      local_count += particle->Np;
+    }
+  }
+  if (services.allreduce_sum(local_count) == 0) {
+    throw std::invalid_argument("Hybrid application push requires kinetic particles");
+  }
+}
+} // namespace hybrid::component

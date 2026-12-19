@@ -1,0 +1,41 @@
+# circular.toml with the PETSc Ohm's law solver, for the CTest suite of a build with PETSc: its
+# output must agree with the reference of circular.toml within a tolerance.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[parameter]
+  ohm_solver = "petsc"
+  Nx = 16
+  Ny = 8
+  Nz = 1
+  Cx = 2
+  Cy = 2
+  Cz = 1
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.03324820682908495
+  cfl_max = 0.5
+  ohm_max_iterations = 1000
+  ohm_tolerance = 1.0e-10
+  mie = 25.0
+  bw = 0.1
+  beta = 0.1

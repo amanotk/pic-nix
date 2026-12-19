@@ -1,0 +1,36 @@
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 100
+
+  [application.rebalance]
+    interval = 1000
+
+  [application.option]
+    random_seed = 42
+
+[[diagnostic]]
+  name = 'history'
+  interval = 10
+
+[[diagnostic]]
+  name = 'field'
+  interval = 50
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 50
+
+[parameter]
+  Nx = 256
+  Cx = 16
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.01
+  delh = 0.25
+  mie = 100.0
+  Npc = 256
+  betae = 0.5
+  betai_para = 5.0
+  betai_perp = 0.5

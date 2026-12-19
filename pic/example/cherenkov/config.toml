@@ -25,11 +25,9 @@
 [parameter]
   Cx = 8
   Cy = 8
-  Cz = 1
   Ns = 2
   Nx = 128
   Ny = 128
-  Nz = 1
   cc = 1.0
   delh = 0.1
   delt = 0.05

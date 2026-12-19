@@ -26,10 +26,8 @@
 [parameter]
   Nx = 192
   Ny = 192
-  Nz = 1
   Cx = 24
   Cy = 24
-  Cz = 1
   Ex = 0.0
   Ey = 0.0
   Ez = 0.0

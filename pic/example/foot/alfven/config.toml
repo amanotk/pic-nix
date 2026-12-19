@@ -34,11 +34,7 @@ interval = 5000
 
 [parameter]
 Nx = 1024
-Ny = 1
-Nz = 1
 Cx = 128
-Cy = 1
-Cz = 1
 Ns = 3
 cc = 1.0
 wp = 1.0

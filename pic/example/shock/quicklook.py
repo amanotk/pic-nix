@@ -13,7 +13,7 @@ plt.rcParams.update({"font.size": 12})
 import picnix
 
 
-class Run(picnix.Run):
+class Run(picnix.pic.Run):
     def __init__(self, profile, boundary=True):
         super().__init__(profile)
         self.plot_chunk_boundary = boundary
@@ -22,11 +22,10 @@ class Run(picnix.Run):
         # field
         field = self.read_at("field", step)
         xc = field["xc"]
-        uf = field["uf"]
-        um = field["um"]
+        B = field["B"]
+        massflux = field["massflux"]
         # particle
-        particle = self.read_at("particle", step)
-        up = [particle["up00"], particle["up01"]]
+        up = self.read_at("particle", step)
         tt = self.get_time_at("particle", step)
 
         binx = [0] * 3
@@ -66,8 +65,8 @@ class Run(picnix.Run):
             axs[i] = fig.add_subplot(gridspec[i, 0])
 
         ## density
-        ne = um[..., 0, 0].mean(axis=(0, 1)) / roe
-        ni = um[..., 1, 0].mean(axis=(0, 1)) / roi
+        ne = massflux[..., 0, 0].mean(axis=(0, 1)) / roe
+        ni = massflux[..., 1, 0].mean(axis=(0, 1)) / roi
         plt.sca(axs[0])
         plt.plot(xc, ne, "b-", lw=1.0)
         plt.plot(xc, ni, "r-", lw=1.0)
@@ -76,9 +75,9 @@ class Run(picnix.Run):
             axs[0].set_ylim(ylim0)
 
         ## magnetic field
-        bx = uf[..., 3].mean(axis=(0, 1)) / b0
-        by = uf[..., 4].mean(axis=(0, 1)) / b0
-        bz = uf[..., 5].mean(axis=(0, 1)) / b0
+        bx = B[..., 0].mean(axis=(0, 1)) / b0
+        by = B[..., 1].mean(axis=(0, 1)) / b0
+        bz = B[..., 2].mean(axis=(0, 1)) / b0
         plt.sca(axs[1])
         plt.plot(xc, bx, "r-", lw=1.0)
         plt.plot(xc, by, "g-", lw=1.0)
@@ -88,7 +87,7 @@ class Run(picnix.Run):
             axs[1].set_ylim(ylim1)
 
         ## electron phase space
-        fvxe = picnix.Histogram2D(up[0][:, 0], up[0][:, 3], binx[0], biny[0])
+        fvxe = picnix.Histogram2D(up[0]["x"][:, 0], up[0]["u"][:, 0], binx[0], biny[0])
         Xe, Ye, Ze = fvxe.pcolormesh_args()
         plt.sca(axs[2])
         plt.pcolormesh(Xe, Ye, Ze, shading="nearest")
@@ -99,7 +98,7 @@ class Run(picnix.Run):
         plt.colorbar(cax=cax, format=fmt, label=r"$f_e(x, v_x)$")
 
         ## ion phase space
-        fvxi = picnix.Histogram2D(up[1][:, 0], up[1][:, 3], binx[2], biny[2])
+        fvxi = picnix.Histogram2D(up[1]["x"][:, 0], up[1]["u"][:, 0], binx[2], biny[2])
         Xi, Yi, Zi = fvxi.pcolormesh_args()
         plt.sca(axs[3])
         plt.pcolormesh(Xi, Yi, Zi, shading="nearest")

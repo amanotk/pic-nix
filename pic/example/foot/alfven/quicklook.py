@@ -16,7 +16,7 @@ import picnix
 LINEAR_THEORY_NPZ = "alfven-linear-theory.npz"
 
 
-class Run(picnix.Run):
+class Run(picnix.pic.Run):
     def __init__(self, profile):
         super().__init__(profile)
 
@@ -27,21 +27,27 @@ class Run(picnix.Run):
         Ny = self.Ny
         Nz = self.Nz
         tt = np.zeros((Nstep,), dtype=np.float64)
-        uf = np.zeros((Nstep, Nz, Ny, Nx, 6), dtype=np.float64)
-        um = np.zeros((Nstep, Nz, Ny, Nx, Ns, 14), dtype=np.float64)
+        ee = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
+        bb = np.zeros((Nstep, Nz, Ny, Nx, 3), dtype=np.float64)
+        massflux = np.zeros((Nstep, Nz, Ny, Nx, Ns, 4), dtype=np.float64)
+        emtensor = np.zeros((Nstep, Nz, Ny, Nx, Ns, 10), dtype=np.float64)
 
         # read
         for i, step in enumerate(self.get_step("field")):
             data = self.read_at("field", step)
             tt[i] = self.get_time_at("field", step)
-            uf[i, ...] = data["uf"]
-            um[i, ...] = data["um"]
+            ee[i, ...] = data["E"]
+            bb[i, ...] = data["B"]
+            massflux[i, ...] = data["massflux"]
+            emtensor[i, ...] = data["emtensor"]
 
         # store as dict
         self.data = dict(
             tt=tt,
-            uf=uf,
-            um=um,
+            ee=ee,
+            bb=bb,
+            massflux=massflux,
+            emtensor=emtensor,
         )
 
     def linear_theory(self):
@@ -55,12 +61,12 @@ class Run(picnix.Run):
         wci = wp * np.sqrt(sigma) / mime
 
         tt = self.data["tt"] * wci
-        uf = self.data["uf"]
+        bb = self.data["bb"]
         Nx = self.Nx
         delh = self.delh
 
         # take Fourier transform for transverse B-field in complex representation
-        bt = (uf[..., 4] - 1j * uf[..., 5]).mean(axis=(1, 2)) / b0
+        bt = (bb[..., 1] - 1j * bb[..., 2]).mean(axis=(1, 2)) / b0
         kk = np.fft.fftfreq(Nx, delh / (vai / wci)) * 2 * np.pi
         bk = np.fft.fft(bt, axis=-1) / Nx
 
@@ -117,14 +123,22 @@ class Run(picnix.Run):
         wci = wp * np.sqrt(sigma) / mime
 
         tt = self.data["tt"] * wci
-        uf = self.data["uf"]
-        um = self.data["um"]
+        ee = self.data["ee"]
+        bb = self.data["bb"]
+        massflux = self.data["massflux"]
+        emtensor = self.data["emtensor"]
 
         # show energy history
-        Wf = 0.5 * np.sum(uf**2, axis=(1, 2, 3, 4))
-        We = np.sum(um[..., 0, 4] * cc - um[..., 0, 0] * cc**2, axis=(1, 2, 3))
-        Wi = np.sum(um[..., 1, 4] * cc - um[..., 1, 0] * cc**2, axis=(1, 2, 3))
-        Wr = np.sum(um[..., 2, 4] * cc - um[..., 2, 0] * cc**2, axis=(1, 2, 3))
+        Wf = 0.5 * np.sum(ee**2 + bb**2, axis=(1, 2, 3, 4))
+        We = np.sum(
+            emtensor[..., 0, 0] * cc - massflux[..., 0, 0] * cc**2, axis=(1, 2, 3)
+        )
+        Wi = np.sum(
+            emtensor[..., 1, 0] * cc - massflux[..., 1, 0] * cc**2, axis=(1, 2, 3)
+        )
+        Wr = np.sum(
+            emtensor[..., 2, 0] * cc - massflux[..., 2, 0] * cc**2, axis=(1, 2, 3)
+        )
         Wtot = Wf[0] + We[0] + Wi[0] + Wr[0]
 
         fig, axs = plt.subplots(2, figsize=(8, 6), sharex=True)
@@ -181,11 +195,11 @@ class Run(picnix.Run):
         Nx = self.Nx
         xc = self.xc / (vai / wci)
         tt = self.data["tt"] * wci
-        uf = self.data["uf"]
+        bb = self.data["bb"]
 
         # show time evolution with helicity decomposition
-        by = uf[..., 4].mean(axis=(1, 2)) / b0
-        bz = uf[..., 5].mean(axis=(1, 2)) / b0
+        by = bb[..., 1].mean(axis=(1, 2)) / b0
+        bz = bb[..., 2].mean(axis=(1, 2)) / b0
         bt = by - 1j * bz
         bk = np.fft.fft(bt, axis=-1)
         bp = np.zeros_like(bk)
@@ -271,15 +285,14 @@ class Run(picnix.Run):
 
         # read and plot velocity distribution function
         tp = self.get_time_at("particle", step) * wci
-        particle = self.read_at("particle", step)
-        up = [particle["up00"], particle["up01"], particle["up02"]]
+        up = self.read_at("particle", step)
 
         # calculate f(v)
         vx = []
         vy = []
         for i in range(1, 3):
-            vx.append(up[i][:, 3] / vai)
-            vy.append(up[i][:, 4] / vai)
+            vx.append(up[i]["u"][:, 0] / vai)
+            vy.append(up[i]["u"][:, 1] / vai)
         vx = np.concatenate(vx)
         vy = np.concatenate(vy)
         hist2d = picnix.Histogram2D(vx, vy, (-2.0, +4.0, 151), (-3.0, +3.0, 151))
