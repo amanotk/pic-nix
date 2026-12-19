@@ -547,7 +547,24 @@ navigation.
 
 ### Prerequisites
 
-Install the `graphify` CLI (see the graphify skill for details).
+graphify is an optional development tool; building and running
+simulations do not need it.  Install the `graphify` CLI with the version
+the bundled skill (`.agents/skills/graphify/.graphify_version`) expects
+(the PyPI package name is `graphifyy`):
+
+```sh
+uv tool install graphifyy==0.9.2
+```
+
+AI coding agents that follow `AGENTS.md` build the local graph in
+`graphify-out/` (git-ignored) with `graphify update .` on first use, and
+keep it current after code changes.  You can also build it yourself
+with the same command.
+
+Do not run `graphify install` or `graphify claude install`: they copy
+the skill into per-tool directories and append a graphify section to
+`CLAUDE.md`, duplicating `.agents/skills/graphify/` and the graphify
+section already in `AGENTS.md`.
 
 ### Update the Snapshot
 
@@ -557,8 +574,12 @@ scripts/update-graphify-snapshot.sh
 
 The script performs an incremental update:
 
-1. Seeds `graphify-out/` from the existing snapshot (if present).
+1. Seeds `graphify-out/` from the existing snapshot (if present),
+   except `graph.html`, which is always regenerated.
 2. Runs `graphify update .` to re-extract only new or changed files.
+   It raises `GRAPHIFY_VIZ_NODE_LIMIT` to 20000 (override by setting it
+   in the environment) because graphify skips `graph.html` above 5000
+   nodes by default.
 3. Copies the outputs (`GRAPH_REPORT.md`, `graph.json`, `graph.html`)
    into `docs/graphify/`.
 4. Rewrites absolute paths so the committed snapshot is portable

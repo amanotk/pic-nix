@@ -23,11 +23,12 @@ if [[ ! -f "$OUT_DIR/GRAPH_REPORT.md" && -f "$SNAPSHOT_DIR/GRAPH_REPORT.md" ]]; 
   cp "$SNAPSHOT_DIR/GRAPH_REPORT.md" "$OUT_DIR/GRAPH_REPORT.md"
 fi
 
-if [[ ! -f "$OUT_DIR/graph.html" && -f "$SNAPSHOT_DIR/graph.html" ]]; then
-  cp "$SNAPSHOT_DIR/graph.html" "$OUT_DIR/graph.html"
-fi
+# graph.html is not seeded: graphify regenerates it on every update, and a
+# seeded copy would hide a skipped HTML build (graphify skips it above
+# GRAPHIFY_VIZ_NODE_LIMIT nodes, 5000 by default) from the check below.
+rm -f "$OUT_DIR/graph.html"
 
-graphify update .
+GRAPHIFY_VIZ_NODE_LIMIT="${GRAPHIFY_VIZ_NODE_LIMIT:-20000}" graphify update .
 
 for file in GRAPH_REPORT.md graph.json graph.html; do
   if [[ ! -f "$OUT_DIR/$file" ]]; then
