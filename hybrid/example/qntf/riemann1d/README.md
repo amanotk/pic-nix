@@ -39,12 +39,15 @@ The script needs the `picnix` package (`python/`) installed.
 | `delt` | required | Time step. |
 | `mie` | required | Ion-to-electron mass ratio. |
 | `di` | `1.0` | Ion inertial length at unit ion mass density. It scales the charge-to-mass ratios, $`q/m \propto c / d_i`$. |
-| `bn` | required | Normal magnetic field $`B_x`$. |
+| `bx` | required | Normal magnetic field $`B_x`$. |
 | `n_l`, `n_r` | required | Mass density $\rho$ of the left and right states. |
-| `un_l`, `un_r` | required | Normal velocity $`v_x`$. |
-| `ut_l`, `ut_r` | required | Transverse velocity $`v_y`$. |
+| `ux_l`, `ux_r` | required | Normal velocity $`v_x`$. |
+| `uy_l`, `uy_r` | required | Transverse velocity $`v_y`$. |
+| `uz_l`, `uz_r` | `0.0` | Transverse velocity $`v_z`$. |
 | `p_l`, `p_r` | required | Pressure (carried by the ions). |
-| `bt_l`, `bt_r` | required | Transverse magnetic field $`B_y`$. |
+| `by_l`, `by_r` | required | Transverse magnetic field $`B_y`$. |
+| `bz_l`, `bz_r` | `0.0` | Transverse magnetic field $`B_z`$. |
+| `width` | `0.0` | Half-width $w$ of the transition between the two states, in units of the domain length. The states are joined by $`\tanh \left[ (x - 0.5) / w \right]`$ in every variable above; zero gives a discontinuity. |
 
 ## Reference  
 
