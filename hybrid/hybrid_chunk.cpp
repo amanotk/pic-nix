@@ -13,6 +13,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -618,6 +619,68 @@ void HybridChunk::set_mirror_boundary(const HaloRequest& request)
             }
           } else {
             copy_layer(dir, upper[dir] + k, upper[dir] - k + 1, -1);
+          }
+        }
+      }
+    }
+  });
+}
+
+void HybridChunk::set_conducting_boundary(const HaloRequest& request)
+{
+  const std::string_view name = request.name;
+  if (name == "moment" || name == "moment_accum") {
+    throw std::logic_error("the Hybrid conducting wall does not support kinetic species");
+  }
+  set_mirror_boundary(request);
+
+  const auto lower = std::array<int, 3>{Lbz, Lby, Lbx};
+  const auto upper = std::array<int, 3>{Ubz, Uby, Ubx};
+
+  with_halo_array(*this, request, [&](auto& array) {
+    for (int dir = 0; dir < 3; ++dir) {
+      // the direction normal to the wall in the order x, y, z
+      const int normal = 2 - dir;
+
+      for (int side : {-1, +1}) {
+        if (!is_physical_boundary(dir, side)) {
+          continue;
+        }
+        for (int k = 1; k <= boundary_margin; ++k) {
+          const int layer = side < 0 ? lower[dir] - k : upper[dir] + k;
+
+          const auto negate = [&](int component) {
+            auto slice   = make_layer_slice(dir, layer);
+            slice.back() = component;
+            auto view    = xt::strided_view(array, slice);
+            view *= -1.0;
+          };
+
+          if (name == "fluid" || name == "work_fluid") {
+            negate(fluid_component::electron_velocity_x + normal);
+            negate(fluid_component::ion_velocity_x + normal);
+          } else if (name == "field_cell" || name == "work_field_cell" || name == "push_field") {
+            negate(field_component::electric_x);
+            negate(field_component::electric_y);
+            negate(field_component::electric_z);
+          } else if (name == "ohm_moment") {
+            negate(moment_component::momentum_x + normal);
+            // the off-diagonal stresses with the normal direction
+            negate(normal == 2 ? moment_component::stress_zx : moment_component::stress_xy);
+            negate(normal == 0 ? moment_component::stress_zx : moment_component::stress_yz);
+          } else if (name == "phase_cell") {
+            // the speeds towards the positive and negative normal directions swap
+            auto slice   = make_layer_slice(dir, layer);
+            slice.back() = normal;
+            auto forward = slice;
+            forward.push_back(0);
+            auto backward = slice;
+            backward.push_back(1);
+            auto       towards_positive = xt::strided_view(array, forward);
+            auto       towards_negative = xt::strided_view(array, backward);
+            const auto positive         = xt::eval(towards_positive);
+            towards_positive            = towards_negative;
+            towards_negative            = positive;
           }
         }
       }

@@ -2,3 +2,4 @@
 add_subdirectory(circular)
 add_subdirectory(riemann1d)
 add_subdirectory(vortex)
+add_subdirectory(mrx)

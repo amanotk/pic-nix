@@ -830,6 +830,11 @@ if(TARGET hybrid_vortex)
   add_hybrid_fluid_example_tests(qntf vortex 0.0501 0.0251)
 endif()
 
+if(TARGET hybrid_mrx)
+  # with conducting walls; time step 5.0e-3
+  add_hybrid_fluid_example_tests(qntf mrx 0.1001 0.0501)
+endif()
+
 # test problem of the electron entropy: a variation in space, carried by the flow
 add_executable(hybrid_entropy_wave hybrid_entropy_wave.cpp)
 target_link_libraries(hybrid_entropy_wave PRIVATE hybrid)
