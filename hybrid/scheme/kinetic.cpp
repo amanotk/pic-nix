@@ -137,7 +137,7 @@ void update_kinetic_moments(SchemeServices& services, int num_kinetic_species)
   }
   StageProfile::Scope scope(services.profile(), "moment");
 
-  if (services.single_chunk()) {
+  if (services.single_chunk() && !services.chunks().front().has_physical_boundary()) {
     // legacy periodic accumulation for a single chunk
     auto& chunk = services.chunks().front();
     deposit_moment(chunk);

@@ -176,6 +176,19 @@ public:
     return {Lbz, Ubz, Lby, Uby, Lbx, Ubx};
   }
 
+  /// whether the chunk touches a non-periodic domain boundary on any side
+  bool has_physical_boundary() const;
+
+  ///
+  /// interior cells in which Ohm's law is solved; all by default. A chunk that prescribes the
+  /// electric field of a layer of cells next to a domain boundary (in set_boundary_halo()) must
+  /// leave them out, since they do not satisfy Ohm's law.
+  ///
+  virtual CellRange get_ohm_range() const
+  {
+    return cell_range();
+  }
+
   /// neighbor offset along z, y, x: 1, or 0 along a dimension without extent, whose ghost
   /// layers hold copies of the interior layer
   std::array<int, 3> get_stride() const
@@ -226,6 +239,14 @@ public:
   /// physical boundary condition for the array of a halo request, applied after its exchange;
   /// the default does nothing (periodic domain)
   virtual void set_boundary_halo(const HaloRequest& request);
+
+  /// boundary condition for the particles that crossed a non-periodic domain boundary, called once
+  /// per step after the final push and before the particles move to other chunks. The particles
+  /// still outside of the domain afterwards are removed; the default does nothing.
+  virtual void set_boundary_particle(ParticleVec& particles);
+
+  /// add new particles, called after set_boundary_particle(); the default does nothing
+  virtual void inject_particle(ParticleVec& particles);
 
   //
   // Halo requests of the chunk arrays

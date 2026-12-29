@@ -393,6 +393,8 @@ HybridChunk::ParticleDisplacement HybridChunk::get_max_particle_displacement() c
 
 void HybridChunk::prepare_particle_migration()
 {
+  set_boundary_particle(particles);
+  inject_particle(particles);
   for (auto& particle : particles) {
     particle->count(0, particle->Np - 1, true, order);
   }
@@ -556,6 +558,24 @@ void HybridChunk::halo_unpack(const HaloRequest& request)
 
 void HybridChunk::set_boundary_halo(const HaloRequest&)
 {
+}
+
+void HybridChunk::set_boundary_particle(ParticleVec&)
+{
+}
+
+void HybridChunk::inject_particle(ParticleVec&)
+{
+}
+
+bool HybridChunk::has_physical_boundary() const
+{
+  for (int dir = 0; dir < 3; ++dir) {
+    if (is_physical_boundary(dir, -1) || is_physical_boundary(dir, +1)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool HybridChunk::is_physical_boundary(int dir, int side) const

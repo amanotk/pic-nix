@@ -83,12 +83,35 @@ public:
     auto&      chunk  = *chunks[index];
     auto&      w      = chunk.workspace<StageWorkspace>();
     const auto offset = chunk.get_offset();
-    return w.ohm.view(w.work_field_cell, {offset[0], offset[1], offset[2]});
+    auto       system = w.ohm.view(w.work_field_cell, {offset[0], offset[1], offset[2]});
+
+    // only the cells whose electric field is unknown
+    const auto range = chunk.get_ohm_range();
+    system.offset[0] += range.Lbz - system.Lbz;
+    system.offset[1] += range.Lby - system.Lby;
+    system.offset[2] += range.Lbx - system.Lbx;
+    system.Lbz = range.Lbz;
+    system.Ubz = range.Ubz;
+    system.Lby = range.Lby;
+    system.Uby = range.Uby;
+    system.Lbx = range.Lbx;
+    system.Ubx = range.Ubx;
+    return system;
   }
 
   void exchange_electric() override
   {
     services.exchange_halo({StageWorkspace::halo_work_field_cell()});
+  }
+
+  bool has_boundary(int index) const override
+  {
+    return chunks[index]->has_physical_boundary();
+  }
+
+  void set_boundary_electric(int index) override
+  {
+    chunks[index]->set_boundary_halo(StageWorkspace::halo_work_field_cell());
   }
 
   void allreduce_sum(float64* values, int count) override

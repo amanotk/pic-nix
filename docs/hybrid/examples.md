@@ -26,6 +26,7 @@ Kinetic ions with the `pcc2` scheme. The one-dimensional examples `beam` and
 | [`beam`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/beam/README.md) | Electromagnetic ion beam instability: a dilute ion beam streaming through the core ions along the magnetic field; the core can be kinetic or a charged fluid (generalized hybrid). |
 | [`anisotropy`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/anisotropy/README.md) | Instabilities driven by the ion temperature anisotropy; the default is the parallel firehose instability. |
 | [`mrx`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/mrx/README.md) | Magnetic reconnection in a pair of Harris current sheets in a periodic box. |
+| [`shock`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/shock/README.md) | Collisionless shock driven by the reflection of a plasma flow at a conducting wall. |
 
 ## Quasi-neutral two-fluid model
 

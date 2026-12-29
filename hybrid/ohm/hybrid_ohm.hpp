@@ -98,6 +98,20 @@ public:
     /// refresh the ghost cells of the electric field of every chunk
     virtual void exchange_electric() = 0;
 
+    /// whether the chunk touches a non-periodic domain boundary
+    virtual bool has_boundary(int index) const
+    {
+      static_cast<void>(index);
+      return false;
+    }
+
+    /// apply only the boundary condition of the domain to the electric field of a chunk, without
+    /// any communication
+    virtual void set_boundary_electric(int index)
+    {
+      static_cast<void>(index);
+    }
+
     /// global sums of count values, in place
     virtual void allreduce_sum(float64* values, int count) = 0;
 

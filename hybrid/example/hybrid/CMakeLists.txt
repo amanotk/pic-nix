@@ -2,3 +2,4 @@
 add_subdirectory(anisotropy)
 add_subdirectory(beam)
 add_subdirectory(mrx)
+add_subdirectory(shock)
