@@ -16,7 +16,7 @@ using hybrid_test::scaled;
 
 hybrid::engine::FluidParameters parameters()
 {
-  return {20.0, 5.0 / 3.0, -2.0 * charge_scale, 1.0 * charge_scale, 0.0};
+  return {20.0, 5.0 / 3.0, -2.0 * charge_scale, 1.0 * charge_scale};
 }
 
 const hybrid::engine::GridSpacing spacing = {0.5, 2.0, 4.0};

@@ -117,6 +117,7 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   fill_sequence(src.fluid, 30);
   fill_sequence(src.field_cell, 40);
   fill_sequence(src.field_staggered, 50);
+  fill_sequence(src.electron_entropy, 55);
   fill_sequence(src.moment_kinetic, 60);
   fill_sequence(src.current_kinetic, 70);
 
@@ -181,6 +182,7 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(arrays_equal(dst.fluid, src.fluid));
   REQUIRE(arrays_equal(dst.field_cell, src.field_cell));
   REQUIRE(arrays_equal(dst.field_staggered, src.field_staggered));
+  REQUIRE(arrays_equal(dst.electron_entropy, src.electron_entropy));
   REQUIRE(arrays_equal(dst.moment_kinetic, src.moment_kinetic));
   REQUIRE(arrays_equal(dst.current_kinetic, src.current_kinetic));
 

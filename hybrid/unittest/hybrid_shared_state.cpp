@@ -43,7 +43,6 @@ public:
     const float64 roe = 1.0 / mie;
     const float64 pre = betae;
     const float64 bx  = 1.0;
-    electron_entropy  = pre / std::pow(roe, adiabatic_index);
 
     const float64 mass     = 1.0 / (num_species * Npc);
     const int     local_np = Npc * dims[2] * dims[1] * dims[0];

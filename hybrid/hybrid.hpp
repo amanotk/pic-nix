@@ -113,6 +113,7 @@ enum BoundaryMode {
   BoundaryCopy10,
   BoundaryCopy6,
   BoundaryCopy9,
+  BoundaryCopy1,
   BoundaryMomentAccum,
   BoundaryMomentCopy,
   BoundaryParticle,

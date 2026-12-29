@@ -48,9 +48,6 @@ public:
     const float64 roe = rho * me / (mi + me);
     const float64 roi = rho * mi / (mi + me);
 
-    // adiabatic electrons with the initial pressure and density
-    electron_entropy = 0.5 * p / std::pow(roe, gam);
-
     // one period across the domain in each direction
     const float64 kx = nix::math::pi2 / gxlim[2];
     const float64 ky = nix::math::pi2 / gylim[2];

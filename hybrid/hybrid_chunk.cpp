@@ -20,7 +20,7 @@ namespace hybrid
 {
 HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
     : base_type(dims, has_dim, id), order(particle_order), num_species(0), light_speed(0),
-      adiabatic_index(0), electron_entropy(0)
+      adiabatic_index(0)
 {
   load.resize(NumLoadModes);
   mpibufvec.resize(NumBoundaryModes);
@@ -55,10 +55,10 @@ HybridChunk::StateView HybridChunk::state()
           num_species,
           light_speed,
           adiabatic_index,
-          electron_entropy,
           fluid,
           field_cell,
           field_staggered,
+          electron_entropy,
           moment_kinetic,
           current_kinetic,
           particles};
@@ -75,9 +75,21 @@ int HybridChunk::get_num_species() const
   return num_species;
 }
 
-float64 HybridChunk::get_electron_entropy() const
+bool HybridChunk::initialize_electron_entropy()
 {
-  return electron_entropy;
+  bool valid = true;
+  for (int iz = Lbz; iz <= Ubz; ++iz) {
+    for (int iy = Lby; iy <= Uby; ++iy) {
+      for (int ix = Lbx; ix <= Ubx; ++ix) {
+        const float64 density  = fluid(iz, iy, ix, fluid_component::electron_density);
+        const float64 pressure = fluid(iz, iy, ix, fluid_component::electron_pressure);
+        const float64 entropy  = pressure / std::pow(density, adiabatic_index);
+        valid                  = valid && density > 0 && std::isfinite(entropy) && entropy >= 0;
+        electron_entropy(iz, iy, ix, 0) = entropy;
+      }
+    }
+  }
+  return valid;
 }
 
 int64_t HybridChunk::get_size_byte() const
@@ -97,7 +109,6 @@ int HybridChunk::pack(void* buffer, int address)
   count += nix::memcpy_count(buffer, &num_species, sizeof(num_species), count, 0);
   count += nix::memcpy_count(buffer, &light_speed, sizeof(light_speed), count, 0);
   count += nix::memcpy_count(buffer, &adiabatic_index, sizeof(adiabatic_index), count, 0);
-  count += nix::memcpy_count(buffer, &electron_entropy, sizeof(electron_entropy), count, 0);
 
   auto pack_array = [&](auto& array) {
     using value_type = typename std::decay_t<decltype(array)>::value_type;
@@ -107,6 +118,7 @@ int HybridChunk::pack(void* buffer, int address)
   pack_array(fluid);
   pack_array(field_cell);
   pack_array(field_staggered);
+  pack_array(electron_entropy);
   pack_array(moment_kinetic);
   pack_array(current_kinetic);
 
@@ -125,7 +137,6 @@ int HybridChunk::unpack(void* buffer, int address)
   count += nix::memcpy_count(&num_species, buffer, sizeof(num_species), 0, count);
   count += nix::memcpy_count(&light_speed, buffer, sizeof(light_speed), 0, count);
   count += nix::memcpy_count(&adiabatic_index, buffer, sizeof(adiabatic_index), 0, count);
-  count += nix::memcpy_count(&electron_entropy, buffer, sizeof(electron_entropy), 0, count);
 
   allocate();
 
@@ -137,6 +148,7 @@ int HybridChunk::unpack(void* buffer, int address)
   unpack_array(fluid);
   unpack_array(field_cell);
   unpack_array(field_staggered);
+  unpack_array(electron_entropy);
   unpack_array(moment_kinetic);
   unpack_array(current_kinetic);
 
@@ -159,12 +171,14 @@ void HybridChunk::allocate()
   fluid.resize({nz, ny, nx, num_fluid_components});
   field_cell.resize({nz, ny, nx, num_field_components});
   field_staggered.resize({nz, ny, nx, num_field_components});
+  electron_entropy.resize({nz, ny, nx, 1});
   moment_kinetic.resize({nz, ny, nx, ns, num_moment_components});
   current_kinetic.resize({nz, ny, nx, num_current_components});
 
   fluid.fill(0);
   field_cell.fill(0);
   field_staggered.fill(0);
+  electron_entropy.fill(0);
   moment_kinetic.fill(0);
   current_kinetic.fill(0);
 
@@ -176,6 +190,7 @@ void HybridChunk::allocate_mpi_buffers()
 {
   set_mpi_buffer(mpibufvec[BoundaryCopy10], 0, 0, sizeof(float64) * num_fluid_components);
   set_mpi_buffer(mpibufvec[BoundaryCopy6], 0, 0, sizeof(float64) * num_field_components);
+  set_mpi_buffer(mpibufvec[BoundaryCopy1], 0, 0, sizeof(float64));
   set_mpi_buffer(mpibufvec[BoundaryCopy9], 0, 0,
                  sizeof(float64) * num_phase_directions * num_phase_branches);
   set_mpi_buffer(mpibufvec[BoundaryMomentAccum], 0, 0,
@@ -201,6 +216,9 @@ void validate_rank4_mode(const nix::Array4D<float64>& array, BoundaryMode mode)
     break;
   case BoundaryCopy6:
     expected = num_field_components;
+    break;
+  case BoundaryCopy1:
+    expected = 1;
     break;
   default:
     throw std::invalid_argument("invalid rank-4 Hybrid boundary mode");
@@ -413,8 +431,6 @@ void HybridChunk::setup(nix::json& config)
   num_species     = config.value("Ns", 0);
   light_speed     = config["cc"].get<float64>();
   adiabatic_index = config["gamma"].get<float64>();
-  // cold electrons unless the example sets the entropy of its initial state
-  electron_entropy = 0;
   if (num_species < 0) {
     throw std::invalid_argument("Hybrid setup requires a nonnegative number of species");
   }
@@ -476,6 +492,13 @@ HaloRequest HybridChunk::halo_field_staggered()
   return {"field_staggered", BoundaryCopy6,
           HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.field_staggered; }},
           MirrorPolicy::StaggeredMagnetic};
+}
+
+HaloRequest HybridChunk::halo_electron_entropy()
+{
+  return {"electron_entropy", BoundaryCopy1,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.electron_entropy; }},
+          MirrorPolicy::Cell};
 }
 
 HaloRequest HybridChunk::halo_moment()

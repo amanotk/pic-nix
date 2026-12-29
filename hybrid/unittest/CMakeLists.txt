@@ -30,6 +30,10 @@ add_executable(test_hybrid_fluid test_hybrid_fluid.cpp)
 target_link_libraries(test_hybrid_fluid PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_fluid COMMAND test_hybrid_fluid)
 
+add_executable(test_hybrid_entropy test_hybrid_entropy.cpp)
+target_link_libraries(test_hybrid_entropy PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_entropy COMMAND test_hybrid_entropy)
+
 add_executable(test_hybrid_field test_hybrid_field.cpp)
 target_link_libraries(test_hybrid_field PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_field COMMAND test_hybrid_field)
@@ -825,6 +829,12 @@ if(TARGET hybrid_vortex)
   # time step 2.5e-3
   add_hybrid_fluid_example_tests(qntf vortex 0.0501 0.0251)
 endif()
+
+# test problem of the electron entropy: a variation in space, carried by the flow
+add_executable(hybrid_entropy_wave hybrid_entropy_wave.cpp)
+target_link_libraries(hybrid_entropy_wave PRIVATE hybrid)
+# time step 2.5e-3
+add_hybrid_fluid_example_tests(qntf entropy_wave 0.0501 0.0251)
 
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
