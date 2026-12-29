@@ -233,6 +233,9 @@ TEST_CASE("HybridCfgParser rejects invalid model parameters")
   REQUIRE_FALSE(validates({{"di", -1.0}}));
   REQUIRE_FALSE(validates({{"lp", 0.0}}));
   REQUIRE_FALSE(validates({{"mie", 0.0}}));
+  REQUIRE(validates({{"resistivity", 0.0}}));
+  REQUIRE_FALSE(validates({{"resistivity", -0.1}}));
+  REQUIRE_FALSE(validates({{"resistivity", "0.1"}}));
   REQUIRE_FALSE(validates({{"cc", 0.0}}));
   REQUIRE_FALSE(validates({{"gamma", 1.0}}));
 }

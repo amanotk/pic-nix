@@ -1,0 +1,45 @@
+# Resistive decay with cold kinetic ions for the CTest suite (see hybrid/unittest/hybrid_resistive_decay.cpp)
+#
+# The tight Ohm tolerance makes the result insensitive to round-off in the iteration count.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[parameter]
+  Nx = 32
+  Ny = 1
+  Nz = 1
+  Cx = 4
+  Cy = 1
+  Cz = 1
+  Ns = 1
+  Npc = 16
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.005
+  delh = 0.2
+  cfl_max = 0.5
+  ohm_max_iterations = 1000
+  ohm_tolerance = 1.0e-10
+  mie = 100.0
+  resistivity = 0.2
+  bw = 0.1
+  pe = 0.5

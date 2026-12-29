@@ -94,6 +94,9 @@ protected:
 
   void restore_accepted_halos();
 
+  /// std::invalid_argument if delt is too large for the explicit resistive term
+  void check_resistive_time_step() const;
+
   /// entropy of the electron fluid from the initial state of the chunks
   void initialize_electron_entropy();
 

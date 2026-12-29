@@ -836,6 +836,13 @@ target_link_libraries(hybrid_entropy_wave PRIVATE hybrid)
 # time step 2.5e-3
 add_hybrid_fluid_example_tests(qntf entropy_wave 0.0501 0.0251)
 
+# test problem of the resistivity, with a fluid and with kinetic ions
+add_executable(hybrid_resistive_decay hybrid_resistive_decay.cpp)
+target_link_libraries(hybrid_resistive_decay PRIVATE hybrid)
+# time step 5.0e-3
+add_hybrid_fluid_example_tests(qntf resistive_decay 0.1001 0.0501)
+add_hybrid_fluid_example_tests(hybrid resistive_decay_kinetic 0.1001 0.0501 resistive_decay)
+
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid anisotropy 0.1001 0.0501)

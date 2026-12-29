@@ -6,6 +6,7 @@
 #include "engine/filter.hpp"
 #include "engine/moment.hpp"
 #include "engine/particle.hpp"
+#include "engine/resistivity.hpp"
 
 #include <array>
 #include <stdexcept>
@@ -35,6 +36,29 @@ void compute_current(HybridChunk& chunk)
 {
   auto data = chunk.state();
   engine::derive_current(data.particles, data.moment_kinetic, data.current_kinetic);
+}
+
+/// field that accelerates the particles of a resistive run, E - eta J, in the interior cells
+void compute_push_field(HybridChunk& chunk, StageWorkspace& w, const PushParameters& param)
+{
+  const auto    range       = chunk.cell_range();
+  const auto    stride      = chunk.get_stride();
+  const float64 light_speed = chunk.state().light_speed;
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
+        float64 electric[num_vector_components];
+        engine::resistive_electric(w.work_field_cell, iz, iy, ix, stride, param.spacing,
+                                   light_speed, param.eta, electric);
+        for (int c = 0; c < num_field_components; ++c) {
+          w.push_field(iz, iy, ix, c) = w.work_field_cell(iz, iy, ix, c);
+        }
+        for (int c = 0; c < num_vector_components; ++c) {
+          w.push_field(iz, iy, ix, c) -= electric[c];
+        }
+      }
+    }
+  }
 }
 
 /// add the periodic halo of the kinetic moments in place (single chunk on a single rank)
@@ -147,12 +171,20 @@ void update_kinetic_moments(SchemeServices& services, int num_kinetic_species)
 void advance_particles(SchemeServices& services, const PushParameters& param,
                        int num_kinetic_species, bool rollback)
 {
-  // push with the averaged work field
+  // push with the averaged work field, without its resistive part
+  const bool resistive = param.eta > 0;
+  if (resistive) {
+    for (auto& chunk : services.chunks()) {
+      compute_push_field(chunk, chunk.workspace<StageWorkspace>(), param);
+    }
+    services.exchange_halo({StageWorkspace::halo_push_field()});
+  }
   {
     StageProfile::Scope scope(services.profile(), "particle_push");
     for (auto& chunk : services.chunks()) {
-      auto data = chunk.state();
-      engine::push_particles(data.particles, chunk.workspace<StageWorkspace>().work_field_cell,
+      auto  data = chunk.state();
+      auto& w    = chunk.workspace<StageWorkspace>();
+      engine::push_particles(data.particles, resistive ? w.push_field : w.work_field_cell,
                              param.delt, data.light_speed);
     }
   }

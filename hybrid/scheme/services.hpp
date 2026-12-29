@@ -27,6 +27,7 @@ struct PushParameters {
   engine::FluidParameters fluid;
   engine::GridSpacing     spacing;
   float64                 cfl_limit; ///< largest Courant number of the phase speeds
+  float64                 eta;       ///< resistivity of Ohm's law, E = eta J (0: none)
 };
 
 ///

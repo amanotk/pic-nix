@@ -4,6 +4,7 @@
 #include "workspace.hpp"
 
 #include "engine/filter.hpp"
+#include "engine/resistivity.hpp"
 #include "ohm/hybrid_ohm.hpp"
 
 #include <iostream>
@@ -29,6 +30,31 @@ void compute_ohm_source(HybridChunk& chunk, StageWorkspace& w, const engine::Gri
 {
   w.ohm.compute_source(w.work_field_cell, chunk.state().light_speed, spacing.x, spacing.y,
                        spacing.z);
+}
+
+///
+/// add eta q J to the source, with the charge moment q: the collisions drive the current as an
+/// electric field -eta J, so that E = eta J where the electron inertia is negligible
+///
+void add_resistive_source(HybridChunk& chunk, StageWorkspace& w, const PushParameters& param)
+{
+  const auto    range       = chunk.cell_range();
+  const auto    stride      = chunk.get_stride();
+  const float64 light_speed = chunk.state().light_speed;
+  auto&         source      = w.ohm.source;
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
+        float64 electric[num_vector_components];
+        engine::resistive_electric(w.work_field_cell, iz, iy, ix, stride, param.spacing,
+                                   light_speed, param.eta, electric);
+        const float64 charge = source(iz, iy, ix, current_component::charge);
+        for (int c = 0; c < num_vector_components; ++c) {
+          source(iz, iy, ix, current_component::current_x + c) += charge * electric[c];
+        }
+      }
+    }
+  }
 }
 
 /// one pass of the electric field filter (needs the work_field_cell halo)
@@ -94,7 +120,11 @@ void solve_ohm(SchemeServices& services, const PushParameters& param, int step, 
   }
   services.exchange_halo({StageWorkspace::halo_ohm_moment()});
   for (auto& chunk : services.chunks()) {
-    compute_ohm_source(chunk, chunk.workspace<StageWorkspace>(), param.spacing);
+    auto& w = chunk.workspace<StageWorkspace>();
+    compute_ohm_source(chunk, w, param.spacing);
+    if (param.eta > 0) {
+      add_resistive_source(chunk, w, param);
+    }
   }
 
   // global solve for the electric field

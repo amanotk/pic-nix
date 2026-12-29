@@ -331,12 +331,36 @@ void HybridApplication::read_push_configuration()
   if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
     throw std::invalid_argument("Hybrid cfl_max must be positive and finite");
   }
+  check_resistive_time_step();
   create_ohm_solver();
   if (parameter.contains("ohm_petsc")) {
     if (!parameter["ohm_petsc"].is_object() ||
         ohm_solver_->set_option(parameter["ohm_petsc"]) != 0) {
       throw std::invalid_argument("Hybrid ohm_petsc must be a table of valid PETSc options");
     }
+  }
+}
+
+void HybridApplication::check_resistive_time_step() const
+{
+  // the explicit diffusion of the magnetic field limits resistivity delt sum_d 1 / delta_d^2 to 1/2
+  auto&   chunk = *chunkvec.front();
+  float64 sum   = 0;
+  if (ndims[2] > 1) {
+    sum += 1 / (chunk.get_delx() * chunk.get_delx());
+  }
+  if (ndims[1] > 1) {
+    sum += 1 / (chunk.get_dely() * chunk.get_dely());
+  }
+  if (ndims[0] > 1) {
+    sum += 1 / (chunk.get_delz() * chunk.get_delz());
+  }
+  const float64 number = model_.resistivity * cfgparser->get_delt() * sum;
+  if (number > 0.5) {
+    throw std::invalid_argument(fmt::format(
+        "Hybrid `resistivity` = {} needs a smaller `delt`: resistivity * delt * sum(1 / delta^2) "
+        "= {} exceeds 0.5",
+        model_.resistivity, number));
   }
 }
 

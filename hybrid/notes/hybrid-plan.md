@@ -49,7 +49,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 
 - Field output decimation.  
 - The other `picnix` tools (such as `picnix-hdf5-convert`) with Hybrid output.  
-- Electron heating: resistivity and hyper-resistivity with their heating as a source of the electron entropy. The kinetic ions must not feel the resistive field, and numerical dissipation does not heat the electrons.  
+- Electron heating: hyper-resistivity (electron viscosity) with its heating; the constant resistivity is in place. Numerical dissipation does not heat the electrons.  
 - Kinetic magnetic reconnection example (`mrx`); the electron entropy may now vary across the current sheet.  
 - More generalized-hybrid examples, such as the energetic-particle problems of the legacy code (`cosmicray`, `drift`).  
 - The nightly ADIOS2 job runs on `main`, so the Hybrid ADIOS2 tests first run in CI after a release merge (or by hand on `develop`).  
