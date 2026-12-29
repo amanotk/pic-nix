@@ -1,21 +1,21 @@
 # Hybrid regression reference
 
 This directory holds the output that the `test_hybrid_*_regression_*` tests compare against.  
-Each subdirectory is step 20 of a run: the `field` and `fluid` diagnostics, each as `<diag>/<step>.json` plus its raw `<diag>/<step>.data`:
+Each subdirectory `<model>/<name>/` is step 20 of a run: the `field` and `fluid` diagnostics, each as `<diag>/<step>.json` plus its raw `<diag>/<step>.data`:
 
 | Directory | Configuration |
 |---|---|
-| `anisotropy/` | `hybrid/unittest/config/hybrid/anisotropy.toml` |
-| `beam/` | `hybrid/unittest/config/hybrid/beam.toml` |
-| `beam_np4/` | `hybrid/unittest/config/hybrid/beam_np4.toml` |
-| `beam_fluid/` | `hybrid/unittest/config/hybrid/beam_fluid.toml` |
-| `circular/` | `hybrid/unittest/config/qntf/circular.toml` |
-| `entropy_wave/` | `hybrid/unittest/config/qntf/entropy_wave.toml` |
-| `mrx/` | `hybrid/unittest/config/qntf/mrx.toml` |
-| `resistive_decay/` | `hybrid/unittest/config/qntf/resistive_decay.toml` |
-| `resistive_decay_kinetic/` | `hybrid/unittest/config/hybrid/resistive_decay_kinetic.toml` |
-| `riemann1d/` | `hybrid/unittest/config/qntf/riemann1d.toml` |
-| `vortex/` | `hybrid/unittest/config/qntf/vortex.toml` |
+| `hybrid/anisotropy/` | `hybrid/unittest/config/hybrid/anisotropy.toml` |
+| `hybrid/beam/` | `hybrid/unittest/config/hybrid/beam.toml` |
+| `hybrid/beam_np4/` | `hybrid/unittest/config/hybrid/beam_np4.toml` |
+| `hybrid/beam_fluid/` | `hybrid/unittest/config/hybrid/beam_fluid.toml` |
+| `qntf/circular/` | `hybrid/unittest/config/qntf/circular.toml` |
+| `qntf/entropy_wave/` | `hybrid/unittest/config/qntf/entropy_wave.toml` |
+| `qntf/mrx/` | `hybrid/unittest/config/qntf/mrx.toml` |
+| `qntf/resistive_decay/` | `hybrid/unittest/config/qntf/resistive_decay.toml` |
+| `hybrid/resistive_decay_kinetic/` | `hybrid/unittest/config/hybrid/resistive_decay_kinetic.toml` |
+| `qntf/riemann1d/` | `hybrid/unittest/config/qntf/riemann1d.toml` |
+| `qntf/vortex/` | `hybrid/unittest/config/qntf/vortex.toml` |
 
 The tests compare every dataset of both diagnostics with `hybrid_compare_output`.  
 Each element must satisfy $`|a - b| \le r_{tol} \max |a|`$, where the maximum runs over the dataset and $`r_{tol}`$ is `HYBRID_REFERENCE_RTOL` (`1.0e-12`) in `hybrid/unittest/CMakeLists.txt`.  
@@ -44,19 +44,19 @@ From a build directory configured with `-DPICNIX_BUILD_HYBRID=ON`:
 mkdir -p run && cd run
 mpiexec -n 1 <build>/example/hybrid/beam/main.out -c <src>/hybrid/unittest/config/hybrid/beam.toml -t 0.205
 for diag in field fluid; do
-  mkdir -p <src>/hybrid/unittest/reference/beam/$diag
-  command cp -f data/$diag/00000020.json data/$diag/00000020.data <src>/hybrid/unittest/reference/beam/$diag/
+  mkdir -p <src>/hybrid/unittest/reference/hybrid/beam/$diag
+  command cp -f data/$diag/00000020.json data/$diag/00000020.data <src>/hybrid/unittest/reference/hybrid/beam/$diag/
 done
 ```
 
-Repeat with `config/hybrid/beam_np4.toml` for `beam_np4/`, and with `config/hybrid/beam_fluid.toml` and `-t 0.2001` for `beam_fluid/`.  
+Repeat with `config/hybrid/beam_np4.toml` for `hybrid/beam_np4/`, and with `config/hybrid/beam_fluid.toml` and `-t 0.2001` for `hybrid/beam_fluid/`.  
 Diagnostics run before each push, so `-t 0.205` writes steps 0 to 20.
 
-For `circular/`, run `<build>/example/qntf/circular/main.out -c <src>/hybrid/unittest/config/qntf/circular.toml -t 0.68` and copy the same files.  
-For `riemann1d/`, do the same with `<build>/example/qntf/riemann1d/main.out -c <src>/hybrid/unittest/config/qntf/riemann1d.toml -t 0.0196`.  
-For `vortex/`, do the same with `<build>/example/qntf/vortex/main.out -c <src>/hybrid/unittest/config/qntf/vortex.toml -t 0.0501`.  
-For `mrx/`, do the same with `<build>/example/qntf/mrx/main.out -c <src>/hybrid/unittest/config/qntf/mrx.toml -t 0.1001`.  
-For `anisotropy/`, do the same with `<build>/example/hybrid/anisotropy/main.out -c <src>/hybrid/unittest/config/hybrid/anisotropy.toml -t 0.1001`.  
-For `entropy_wave/`, a test problem in `hybrid/unittest/`, do the same with `<build>/hybrid/unittest/hybrid_entropy_wave -c <src>/hybrid/unittest/config/qntf/entropy_wave.toml -t 0.0501`.  
-For `resistive_decay/` and `resistive_decay_kinetic/`, do the same with `<build>/hybrid/unittest/hybrid_resistive_decay`, the two configurations above and `-t 0.1001`.  
-The circular, entropy_wave, mrx, resistive_decay, riemann1d and vortex runs have no random initialization, so their references do not depend on the standard library.
+For `qntf/circular/`, run `<build>/example/qntf/circular/main.out -c <src>/hybrid/unittest/config/qntf/circular.toml -t 0.68` and copy the same files.  
+For `qntf/riemann1d/`, do the same with `<build>/example/qntf/riemann1d/main.out -c <src>/hybrid/unittest/config/qntf/riemann1d.toml -t 0.0196`.  
+For `qntf/vortex/`, do the same with `<build>/example/qntf/vortex/main.out -c <src>/hybrid/unittest/config/qntf/vortex.toml -t 0.0501`.  
+For `qntf/mrx/`, do the same with `<build>/example/qntf/mrx/main.out -c <src>/hybrid/unittest/config/qntf/mrx.toml -t 0.1001`.  
+For `hybrid/anisotropy/`, do the same with `<build>/example/hybrid/anisotropy/main.out -c <src>/hybrid/unittest/config/hybrid/anisotropy.toml -t 0.1001`.  
+For `qntf/entropy_wave/`, a test problem in `hybrid/unittest/`, do the same with `<build>/hybrid/unittest/hybrid_entropy_wave -c <src>/hybrid/unittest/config/qntf/entropy_wave.toml -t 0.0501`.  
+For `qntf/resistive_decay/` and `hybrid/resistive_decay_kinetic/`, do the same with `<build>/hybrid/unittest/hybrid_resistive_decay`, the two configurations above and `-t 0.1001`.  
+The two-fluid (`qntf/`) runs have no random initialization, so their references do not depend on the standard library.

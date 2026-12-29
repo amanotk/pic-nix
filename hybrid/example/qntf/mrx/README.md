@@ -36,7 +36,7 @@ mpiexec -n 8 ./main.out -c config.toml -t 40.001
 
 Reconnection becomes fast at $t \approx 22$, with a peak rate of about $`0.12 \, B_0 V_A`$ at $t \approx 25$ ($`V_A`$ of the background), and the reconnected flux saturates at $t \approx 36$.  
 
-On finer grids, set `ohm_solver = "cg"`: the default solver needs more iterations than `ohm_max_iterations` when the cells resolve the electron inertial length.  
+The walls limit the resolution at present: with cells of 0.05, noise grows next to them and stops the run at $t \approx 8$.  
 
 ## Quicklook  
 

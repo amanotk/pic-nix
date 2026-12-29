@@ -33,7 +33,7 @@ The Hybrid module is off by default. Configure the build with
 ```sh
 cmake -S . -B build -C cmake/linux-gcc.cmake -DCMAKE_BUILD_TYPE=Release \
   -DPICNIX_BUILD_HYBRID=ON
-cmake --build build --target hybrid_circular --parallel
+cmake --build build --target qntf_circular --parallel
 ```
 
 Each example builds a `main.out` in `build/example/<model>/<name>`, where

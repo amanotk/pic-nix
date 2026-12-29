@@ -705,7 +705,7 @@ if(TARGET hybrid_beam)
         WORKING_DIRECTORY ${tmpdir}
     )
     add_hybrid_compare_test(${name}_compare
-      ${HYBRID_REFERENCE_DIR}/${reference}
+      ${HYBRID_REFERENCE_DIR}/hybrid/${reference}
       ${tmpdir}/data
       20 ${name}_run ${HYBRID_REFERENCE_RTOL})
   endfunction()
@@ -740,28 +740,38 @@ if(TARGET hybrid_beam)
       WORKING_DIRECTORY ${tmpdir}
   )
   add_hybrid_compare_test(${name}_compare
-    ${HYBRID_REFERENCE_DIR}/beam
+    ${HYBRID_REFERENCE_DIR}/hybrid/beam
     ${tmpdir}/data
     20 ${name}_run ${HYBRID_REFERENCE_RTOL})
 endif()
+
+# prefix of the test names of an example: test_hybrid_<example> for the hybrid model and
+# test_hybrid_qntf_<example> for the two-fluid one, so that the models can share example names
+function(hybrid_test_prefix variable group example)
+  if(group STREQUAL "hybrid")
+    set(${variable} test_hybrid_${example} PARENT_SCOPE)
+  else()
+    set(${variable} test_hybrid_${group}_${example} PARENT_SCOPE)
+  endif()
+endfunction()
 
 #
 # --- Examples with a test configuration ---
 #
 # Each example runs config/<group>/<example>.toml for steps 0 to 20 with outputs every 4 steps on 1, 2 and 4
 # ranks; the restart saves midway at <tsave> and resumes to <tmax>. The runs are compared
-# across the decompositions, with the restart, and with the reference in reference/<example>.
+# across the decompositions, with the restart, and with the reference in reference/<group>/<example>.
 # The configuration fixes the chunk layout, so the result does not depend on the rank count.
 #
-# an optional fifth argument names the executable when it differs from the example (a variant
-# configuration of another example)
+# The target is <group>_<example>; an optional fifth argument names another one (a variant
+# configuration of another example, or a test problem of this directory).
 function(add_hybrid_fluid_example_tests group example tmax tsave)
-  set(target hybrid_${example})
+  set(target ${group}_${example})
   if(ARGC GREATER 4)
-    set(target hybrid_${ARGV4})
+    set(target ${ARGV4})
   endif()
   set(config ${HYBRID_CONFIG_DIR}/${group}/${example}.toml)
-  set(prefix test_hybrid_${example})
+  hybrid_test_prefix(prefix ${group} ${example})
   set(bindir ${CMAKE_CURRENT_BINARY_DIR})
 
   # run <name> on <nproc> ranks in <rundir> after <depends> with the extra arguments ARGN
@@ -811,26 +821,26 @@ function(add_hybrid_fluid_example_tests group example tmax tsave)
     ${bindir}/${prefix}_run_np2/data ${tmpdir}/resume/data 2
     "${prefix}_run_np2;${restart}_resume")
   add_hybrid_compare_test(${prefix}_regression_np1
-    ${HYBRID_REFERENCE_DIR}/${example} ${bindir}/${run_np1}/data 20 ${run_np1}
+    ${HYBRID_REFERENCE_DIR}/${group}/${example} ${bindir}/${run_np1}/data 20 ${run_np1}
     ${HYBRID_REFERENCE_RTOL})
 endfunction()
 
-if(TARGET hybrid_circular)
+if(TARGET qntf_circular)
   # time step 0.03324820682908495
   add_hybrid_fluid_example_tests(qntf circular 0.68 0.34)
 endif()
 
-if(TARGET hybrid_riemann1d)
+if(TARGET qntf_riemann1d)
   # time step 9.765625e-4
   add_hybrid_fluid_example_tests(qntf riemann1d 0.0196 0.0098)
 endif()
 
-if(TARGET hybrid_vortex)
+if(TARGET qntf_vortex)
   # time step 2.5e-3
   add_hybrid_fluid_example_tests(qntf vortex 0.0501 0.0251)
 endif()
 
-if(TARGET hybrid_mrx)
+if(TARGET qntf_mrx)
   # with conducting walls; time step 5.0e-3
   add_hybrid_fluid_example_tests(qntf mrx 0.1001 0.0501)
 endif()
@@ -839,14 +849,14 @@ endif()
 add_executable(hybrid_entropy_wave hybrid_entropy_wave.cpp)
 target_link_libraries(hybrid_entropy_wave PRIVATE hybrid)
 # time step 2.5e-3
-add_hybrid_fluid_example_tests(qntf entropy_wave 0.0501 0.0251)
+add_hybrid_fluid_example_tests(qntf entropy_wave 0.0501 0.0251 hybrid_entropy_wave)
 
 # test problem of the resistivity, with a fluid and with kinetic ions
 add_executable(hybrid_resistive_decay hybrid_resistive_decay.cpp)
 target_link_libraries(hybrid_resistive_decay PRIVATE hybrid)
 # time step 5.0e-3
-add_hybrid_fluid_example_tests(qntf resistive_decay 0.1001 0.0501)
-add_hybrid_fluid_example_tests(hybrid resistive_decay_kinetic 0.1001 0.0501 resistive_decay)
+add_hybrid_fluid_example_tests(qntf resistive_decay 0.1001 0.0501 hybrid_resistive_decay)
+add_hybrid_fluid_example_tests(hybrid resistive_decay_kinetic 0.1001 0.0501 hybrid_resistive_decay)
 
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
@@ -855,7 +865,7 @@ endif()
 
 if(TARGET hybrid_beam)
   # the beam with a fluid core (generalized hybrid); time step 1.0e-2
-  add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 beam)
+  add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 hybrid_beam)
 endif()
 
 #
@@ -866,7 +876,8 @@ endif()
 # solvers stop at different residuals, so the outputs cannot be bitwise identical; --fixed-rtol
 # keeps the tolerance under HYBRID_COMPARE_EXACT=1.
 function(add_hybrid_solver_variant_test group example variant target tmax rtol)
-  set(name test_hybrid_${example}_${variant}_np2)
+  hybrid_test_prefix(prefix ${group} ${example})
+  set(name ${prefix}_${variant}_np2)
   set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
   add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
   add_test(
@@ -886,7 +897,7 @@ function(add_hybrid_solver_variant_test group example variant target tmax rtol)
   add_test(
     NAME ${name}_compare
     COMMAND
-      $<TARGET_FILE:hybrid_compare_output> ${HYBRID_REFERENCE_DIR}/${example} ${tmpdir}/data 20
+      $<TARGET_FILE:hybrid_compare_output> ${HYBRID_REFERENCE_DIR}/${group}/${example} ${tmpdir}/data 20
       --fixed-rtol ${rtol}
   )
   set_tests_properties(${name}_compare PROPERTIES DEPENDS ${name}_run TIMEOUT 60)
@@ -898,14 +909,14 @@ if(TARGET hybrid_beam)
   add_hybrid_solver_variant_test(hybrid beam cg hybrid_beam 0.205 1.0e-5)
 endif()
 
-if(TARGET hybrid_circular)
+if(TARGET qntf_circular)
   # Gauss-Seidel preconditioner in the red-black ordering
-  add_hybrid_solver_variant_test(qntf circular cg hybrid_circular 0.68 1.0e-9)
+  add_hybrid_solver_variant_test(qntf circular cg qntf_circular 0.68 1.0e-9)
 endif()
 
-if(TARGET hybrid_riemann1d)
+if(TARGET qntf_riemann1d)
   # Jacobi preconditioner, with the non-periodic boundary
-  add_hybrid_solver_variant_test(qntf riemann1d cg hybrid_riemann1d 0.0196 1.0e-9)
+  add_hybrid_solver_variant_test(qntf riemann1d cg qntf_riemann1d 0.0196 1.0e-9)
 endif()
 
 # PETSc (CG with GAMG by default)
@@ -914,19 +925,19 @@ if(PICNIX_ENABLE_PETSC)
     add_hybrid_solver_variant_test(hybrid beam petsc hybrid_beam 0.205 1.0e-5)
   endif()
 
-  if(TARGET hybrid_circular)
-    add_hybrid_solver_variant_test(qntf circular petsc hybrid_circular 0.68 1.0e-9)
+  if(TARGET qntf_circular)
+    add_hybrid_solver_variant_test(qntf circular petsc qntf_circular 0.68 1.0e-9)
   endif()
 
-  if(TARGET hybrid_riemann1d)
+  if(TARGET qntf_riemann1d)
     # the PETSc solver rejects the non-periodic domain
-    set(name test_hybrid_riemann1d_petsc_rejected)
+    set(name test_hybrid_qntf_riemann1d_petsc_rejected)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
       COMMAND
-        ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_riemann1d>
+        ${MPIEXEC} -n 1 $<TARGET_FILE:qntf_riemann1d>
         -c ${HYBRID_CONFIG_DIR}/qntf/riemann1d_petsc.toml -t 0.001
     )
     set_tests_properties(${name}

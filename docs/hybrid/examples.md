@@ -6,8 +6,8 @@
 The Hybrid examples live under
 [`hybrid/example/`](https://github.com/amanotk/pic-nix/tree/develop/hybrid/example),
 grouped by model: `hybrid/example/hybrid/<name>` and
-`hybrid/example/qntf/<name>`. Each directory builds the target `hybrid_<name>`
-into `build/example/<model>/<name>/main.out`, and holds one `config.toml` and a
+`hybrid/example/qntf/<name>`. Each directory builds the target `<model>_<name>`
+(e.g. `qntf_mrx`) into `build/example/<model>/<name>/main.out`, and holds one `config.toml` and a
 `quicklook.py` script, both copied to the build directory, and a README with
 the physics, the run command, the quicklook, and the example-specific
 parameters. Build with `-DPICNIX_BUILD_HYBRID=ON`, as in the
