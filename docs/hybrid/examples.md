@@ -18,13 +18,14 @@ these configurations, `hybrid/unittest/config/<model>/<name>.toml`; see
 
 ## Hybrid model
 
-Kinetic ions with the `pcc2` scheme. Both examples are one-dimensional and
-compare the mode growth with linear theory.  
+Kinetic ions with the `pcc2` scheme. The one-dimensional examples `beam` and
+`anisotropy` compare the mode growth with linear theory.  
 
 | Example | Problem |
 | --- | --- |
 | [`beam`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/beam/README.md) | Electromagnetic ion beam instability: a dilute ion beam streaming through the core ions along the magnetic field; the core can be kinetic or a charged fluid (generalized hybrid). |
 | [`anisotropy`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/anisotropy/README.md) | Instabilities driven by the ion temperature anisotropy; the default is the parallel firehose instability. |
+| [`mrx`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/hybrid/mrx/README.md) | Magnetic reconnection in a pair of Harris current sheets in a periodic box. |
 
 ## Quasi-neutral two-fluid model
 

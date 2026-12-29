@@ -1,0 +1,44 @@
+# Small reconnection problem for the CTest suite (see hybrid/example/hybrid/mrx/config.toml)
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  Nx = 32
+  Ny = 32
+  Nz = 1
+  Cx = 4
+  Cy = 4
+  Cz = 1
+  Ns = 1
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.005
+  delh = 0.5
+  mie = 25.0
+  Npc = 8
+  tie = 5.0
+  nbg = 0.2
+  lcs = 1.0
+  da = 0.1
