@@ -2,7 +2,7 @@
 ///
 /// @brief Magnetic reconnection in the quasi-neutral two-fluid model
 ///
-/// A Harris sheet in the x-y plane, periodic in x, between conducting walls in y,
+/// A Harris sheet in the x-y plane, periodic in x, between walls in y,
 ///
 ///     B_x = B0 tanh(y / lcs),   n = sech^2(y / lcs) + nbg,   p_s = n T_s,
 ///
@@ -135,7 +135,8 @@ public:
 
   void set_boundary_halo(const hybrid::HaloRequest& request) override
   {
-    set_conducting_boundary(request);
+    // rotation about x, the direction of the magnetic field at the walls
+    set_rotation_boundary(request, 0);
   }
 };
 
@@ -162,7 +163,7 @@ public:
   std::unique_ptr<nix::ChunkMap> create_chunkmap() override
   {
     auto chunkmap = HybridApplication::create_chunkmap();
-    chunkmap->set_periodicity(1, 0, 1); // conducting walls in y
+    chunkmap->set_periodicity(1, 0, 1); // walls in y
     return chunkmap;
   }
 };

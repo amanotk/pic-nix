@@ -841,7 +841,7 @@ if(TARGET qntf_vortex)
 endif()
 
 if(TARGET qntf_mrx)
-  # with conducting walls; time step 5.0e-3
+  # with walls; time step 5.0e-3
   add_hybrid_fluid_example_tests(qntf mrx 0.1001 0.0501)
 endif()
 

@@ -133,11 +133,12 @@ The maximum relative difference stays below $2 \times 10^{-9}$ up to $t = 1$ (32
 The legacy code has a single electron entropy, which cannot represent the warm electrons of a Harris sheet, and its driver leaves it at zero.  
 The comparison therefore uses the limit of cold electrons, `tie = 1.0e30` in both codes.  
 The legacy drift speeds also lack the factor `1 / lcs` of the Harris sheet.  
-The legacy conducting wall reverses the whole electric field, while the port mirrors its component normal to the wall; reversing it makes the plasma at the wall unstable on finer grids.  
-In `bc/conducting.hpp`, mirror $`E_y`$ instead:  
+The walls differ too: the legacy code has a conducting wall, which is unstable with warm electrons, while the port rotates the state by 180 degrees about $x$.  
+In `bc/conducting.hpp`, do the same:  
 
-- in `set_efield_y`, reverse only the components `k = 0` and `k = 2`;  
-- in `set_fluid_y`, set `B[6] = { -1.0, +1.0, -1.0, +1.0, -1.0, +1.0}`.  
+- in `set_efield_y`, reverse only the components `k = 1` and `k = 2`;  
+- in `set_bfield_y`, reverse the components `4` and `5`;  
+- in `set_fluid_y`, set the elements 3 and 8 of `A[10]` (the $z$ velocities) to `-1.0`, and `B[6] = { +1.0, -1.0, -1.0, +1.0, -1.0, -1.0}`.  
 
 Patch `fluid/mrx.cpp` as follows:  
 

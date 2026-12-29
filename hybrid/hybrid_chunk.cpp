@@ -626,11 +626,19 @@ void HybridChunk::set_mirror_boundary(const HaloRequest& request)
   });
 }
 
-void HybridChunk::set_conducting_boundary(const HaloRequest& request)
+void HybridChunk::set_rotation_boundary(const HaloRequest& request, int axis)
 {
   const std::string_view name = request.name;
   if (name == "moment" || name == "moment_accum") {
-    throw std::logic_error("the Hybrid conducting wall does not support kinetic species");
+    throw std::logic_error("the Hybrid rotation wall does not support kinetic species");
+  }
+  if (axis < 0 || axis >= num_vector_components) {
+    throw std::invalid_argument("the axis of the Hybrid rotation wall must be 0, 1 or 2");
+  }
+  for (int dir = 0; dir < 3; ++dir) {
+    if (2 - dir == axis && (is_physical_boundary(dir, -1) || is_physical_boundary(dir, +1))) {
+      throw std::invalid_argument("the axis of the Hybrid rotation wall must lie in the wall");
+    }
   }
   set_mirror_boundary(request);
 
@@ -649,51 +657,66 @@ void HybridChunk::set_conducting_boundary(const HaloRequest& request)
         for (int k = 1; k <= boundary_margin; ++k) {
           const int layer = side < 0 ? lower[dir] - k : upper[dir] + k;
 
-          const auto negate = [&](int component) {
-            auto slice   = make_layer_slice(dir, layer);
+          const auto negate = [&](int position, int component) {
+            auto slice   = make_layer_slice(dir, position);
             slice.back() = component;
             auto view    = xt::strided_view(array, slice);
             view *= -1.0;
           };
-
-          if (name == "fluid" || name == "work_fluid") {
-            negate(fluid_component::electron_velocity_x + normal);
-            negate(fluid_component::ion_velocity_x + normal);
-          } else if (name == "field_cell" || name == "work_field_cell" || name == "push_field") {
-            // the tangential electric field and the normal magnetic field vanish at the wall
+          // reverse the components perpendicular to the axis of the vector starting at first
+          const auto rotate = [&](int first) {
             for (int component = 0; component < num_vector_components; ++component) {
-              if (component != normal) {
-                negate(field_component::electric_x + component);
+              if (component != axis) {
+                negate(layer, first + component);
               }
             }
-            negate(field_component::magnetic_x + normal);
+          };
+
+          if (name == "fluid" || name == "work_fluid") {
+            rotate(fluid_component::electron_velocity_x);
+            rotate(fluid_component::ion_velocity_x);
+          } else if (name == "field_cell" || name == "work_field_cell" || name == "push_field") {
+            rotate(field_component::electric_x);
+            rotate(field_component::magnetic_x);
           } else if (request.mirror == MirrorPolicy::StaggeredMagnetic) {
-            // the lower wall is the face lower - 1, so the ghost faces start one layer further out
+            // the normal component is on the faces: the lower wall is the face lower - 1, so the
+            // ghost faces start one layer further out
             const int face = side < 0 ? layer - 1 : layer;
             if (face >= 0) {
-              auto slice   = make_layer_slice(dir, face);
-              slice.back() = field_component::magnetic_x + normal;
-              auto view    = xt::strided_view(array, slice);
-              view *= -1.0;
+              negate(face, field_component::magnetic_x + normal);
             }
+            // the other component perpendicular to the axis
+            negate(layer, field_component::magnetic_x + (3 - axis - normal));
           } else if (name == "ohm_moment") {
-            negate(moment_component::momentum_x + normal);
-            // the off-diagonal stresses with the normal direction
-            negate(normal == 2 ? moment_component::stress_zx : moment_component::stress_xy);
-            negate(normal == 0 ? moment_component::stress_zx : moment_component::stress_yz);
+            rotate(moment_component::momentum_x);
+            // the off-diagonal stresses with the direction of the axis
+            if (axis != 2) {
+              negate(layer, moment_component::stress_xy);
+            }
+            if (axis != 0) {
+              negate(layer, moment_component::stress_yz);
+            }
+            if (axis != 1) {
+              negate(layer, moment_component::stress_zx);
+            }
           } else if (name == "phase_cell") {
-            // the speeds towards the positive and negative normal directions swap
-            auto slice   = make_layer_slice(dir, layer);
-            slice.back() = normal;
-            auto forward = slice;
-            forward.push_back(0);
-            auto backward = slice;
-            backward.push_back(1);
-            auto       towards_positive = xt::strided_view(array, forward);
-            auto       towards_negative = xt::strided_view(array, backward);
-            const auto positive         = xt::eval(towards_positive);
-            towards_positive            = towards_negative;
-            towards_negative            = positive;
+            // the speeds towards the positive and negative directions swap
+            for (int direction = 0; direction < num_vector_components; ++direction) {
+              if (direction == axis) {
+                continue;
+              }
+              auto slice   = make_layer_slice(dir, layer);
+              slice.back() = direction;
+              auto forward = slice;
+              forward.push_back(0);
+              auto backward = slice;
+              backward.push_back(1);
+              auto       towards_positive = xt::strided_view(array, forward);
+              auto       towards_negative = xt::strided_view(array, backward);
+              const auto positive         = xt::eval(towards_positive);
+              towards_positive            = towards_negative;
+              towards_negative            = positive;
+            }
           }
         }
       }

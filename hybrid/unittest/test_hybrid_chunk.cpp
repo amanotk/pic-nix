@@ -280,7 +280,7 @@ public:
   using hybrid::HybridChunk::fill_inactive_halo;
   using hybrid::HybridChunk::HybridChunk;
   using hybrid::HybridChunk::is_physical_boundary;
-  using hybrid::HybridChunk::set_conducting_boundary;
+  using hybrid::HybridChunk::set_rotation_boundary;
   using hybrid::HybridChunk::set_mirror_boundary;
 };
 
@@ -330,9 +330,9 @@ TEST_CASE("HybridChunk without kinetic species has a zero kinetic current")
   REQUIRE(array_is_zero(data.moment_kinetic));
 }
 
-TEST_CASE("HybridChunk conducting wall reverses the odd components of the mirrored state")
+TEST_CASE("HybridChunk rotation wall reverses the components perpendicular to the axis")
 {
-  // the x faces are walls, so that x is the normal direction
+  // the x faces are walls, with the axis along y
   auto      chunk = make_boundary_chunk();
   auto      data  = hybrid_test::chunk_data(*chunk);
   const int lbx   = data.Lbx;
@@ -345,7 +345,7 @@ TEST_CASE("HybridChunk conducting wall reverses the odd components of the mirror
     chunk->set_mirror_boundary(request);
     const auto mirrored = nix::Array4D<float64>(array);
     fill_sequence(array, 1000);
-    chunk->set_conducting_boundary(request);
+    chunk->set_rotation_boundary(request, 1);
 
     for (int iz = 0; iz < static_cast<int>(array.shape()[0]); ++iz) {
       for (int iy = 0; iy < static_cast<int>(array.shape()[1]); ++iy) {
@@ -365,63 +365,72 @@ TEST_CASE("HybridChunk conducting wall reverses the odd components of the mirror
   namespace ec = hybrid::field_component;
   namespace mc = hybrid::moment_component;
 
-  SECTION("normal velocities of the fluid")
+  SECTION("velocities of the fluid")
   {
-    check(data.fluid, hybrid::HybridChunk::halo_fluid(),
-          {fc::electron_velocity_x, fc::ion_velocity_x});
+    check(
+        data.fluid, hybrid::HybridChunk::halo_fluid(),
+        {fc::electron_velocity_x, fc::electron_velocity_z, fc::ion_velocity_x, fc::ion_velocity_z});
   }
-  SECTION("the tangential electric and the normal magnetic field")
+  SECTION("the electric and the magnetic field")
   {
     check(data.field_cell, hybrid::HybridChunk::halo_field_cell(),
-          {ec::electric_y, ec::electric_z, ec::magnetic_x});
+          {ec::electric_x, ec::electric_z, ec::magnetic_x, ec::magnetic_z});
   }
-  SECTION("the normal component of the staggered magnetic field, except on the wall itself")
+  SECTION("the staggered magnetic field, except its normal component on the wall itself")
   {
     const auto request = hybrid::HybridChunk::halo_field_staggered();
     fill_sequence(data.field_staggered, 1000);
     chunk->set_mirror_boundary(request);
     const auto mirrored = nix::Array4D<float64>(data.field_staggered);
     fill_sequence(data.field_staggered, 1000);
-    chunk->set_conducting_boundary(request);
+    chunk->set_rotation_boundary(request, 1);
     for (int ix = 0; ix < static_cast<int>(mirrored.shape()[2]); ++ix) {
       for (int c = 0; c < static_cast<int>(mirrored.shape()[3]); ++c) {
-        const bool    flip  = c == ec::magnetic_x && (ix < lbx - 1 || ix > ubx);
+        const bool flip = (c == ec::magnetic_x && (ix < lbx - 1 || ix > ubx)) ||
+                          (c == ec::magnetic_z && (ix < lbx || ix > ubx));
         const float64 value = mirrored(data.Lbz, data.Lby, ix, c);
         REQUIRE(data.field_staggered(data.Lbz, data.Lby, ix, c) == (flip ? -value : value));
       }
     }
   }
-  SECTION("the moments of the reflected flow")
+  SECTION("the moments of the rotated flow")
   {
     check(data.ohm.moment, hybrid::StageWorkspace::halo_ohm_moment(),
-          {mc::momentum_x, mc::stress_xy, mc::stress_zx});
+          {mc::momentum_x, mc::momentum_z, mc::stress_xy, mc::stress_yz});
   }
   SECTION("the electron entropy is only mirrored")
   {
     check(data.electron_entropy, hybrid::HybridChunk::halo_electron_entropy(), {});
   }
-  SECTION("the normal phase speeds of the reflected flow")
+  SECTION("the phase speeds of the rotated flow")
   {
     const auto request = hybrid::StageWorkspace::halo_phase_cell();
     fill_sequence(data.phase_cell, 1000);
     chunk->set_mirror_boundary(request);
     const auto mirrored = nix::Array5D<float64>(data.phase_cell);
     fill_sequence(data.phase_cell, 1000);
-    chunk->set_conducting_boundary(request);
+    chunk->set_rotation_boundary(request, 1);
     for (int ix = 0; ix < static_cast<int>(mirrored.shape()[2]); ++ix) {
       const bool ghost = ix < lbx || ix > ubx;
       for (int dir = 0; dir < hybrid::num_phase_directions; ++dir) {
         for (int branch = 0; branch < hybrid::num_phase_branches; ++branch) {
-          const int source = ghost && dir == 0 && branch < 2 ? 1 - branch : branch;
+          const int source = ghost && dir != 1 && branch < 2 ? 1 - branch : branch;
           REQUIRE(data.phase_cell(data.Lbz, data.Lby, ix, dir, branch) ==
                   mirrored(data.Lbz, data.Lby, ix, dir, source));
         }
       }
     }
   }
+  SECTION("the axis must lie in the wall")
+  {
+    REQUIRE_THROWS_AS(chunk->set_rotation_boundary(hybrid::HybridChunk::halo_fluid(), 0),
+                      std::invalid_argument);
+    REQUIRE_THROWS_AS(chunk->set_rotation_boundary(hybrid::HybridChunk::halo_fluid(), 3),
+                      std::invalid_argument);
+  }
   SECTION("kinetic species are not supported")
   {
-    REQUIRE_THROWS_AS(chunk->set_conducting_boundary(hybrid::HybridChunk::halo_moment()),
+    REQUIRE_THROWS_AS(chunk->set_rotation_boundary(hybrid::HybridChunk::halo_moment(), 1),
                       std::logic_error);
   }
 }
