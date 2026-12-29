@@ -11,6 +11,8 @@ Each subdirectory is step 20 of a run: the `field` and `fluid` diagnostics, each
 | `beam_fluid/` | `hybrid/unittest/config/hybrid/beam_fluid.toml` |
 | `circular/` | `hybrid/unittest/config/qntf/circular.toml` |
 | `entropy_wave/` | `hybrid/unittest/config/qntf/entropy_wave.toml` |
+| `resistive_decay/` | `hybrid/unittest/config/qntf/resistive_decay.toml` |
+| `resistive_decay_kinetic/` | `hybrid/unittest/config/hybrid/resistive_decay_kinetic.toml` |
 | `riemann1d/` | `hybrid/unittest/config/qntf/riemann1d.toml` |
 | `vortex/` | `hybrid/unittest/config/qntf/vortex.toml` |
 
@@ -54,4 +56,5 @@ For `riemann1d/`, do the same with `<build>/example/qntf/riemann1d/main.out -c <
 For `vortex/`, do the same with `<build>/example/qntf/vortex/main.out -c <src>/hybrid/unittest/config/qntf/vortex.toml -t 0.0501`.  
 For `anisotropy/`, do the same with `<build>/example/hybrid/anisotropy/main.out -c <src>/hybrid/unittest/config/hybrid/anisotropy.toml -t 0.1001`.  
 For `entropy_wave/`, a test problem in `hybrid/unittest/`, do the same with `<build>/hybrid/unittest/hybrid_entropy_wave -c <src>/hybrid/unittest/config/qntf/entropy_wave.toml -t 0.0501`.  
-The circular, entropy_wave, riemann1d and vortex runs have no random initialization, so their references do not depend on the standard library.
+For `resistive_decay/` and `resistive_decay_kinetic/`, do the same with `<build>/hybrid/unittest/hybrid_resistive_decay`, the two configurations above and `-t 0.1001`.  
+The circular, entropy_wave, resistive_decay, riemann1d and vortex runs have no random initialization, so their references do not depend on the standard library.

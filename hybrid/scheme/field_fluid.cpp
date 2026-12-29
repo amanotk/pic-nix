@@ -5,6 +5,10 @@
 
 #include "engine/entropy.hpp"
 #include "engine/mc2.hpp"
+#include "engine/resistivity.hpp"
+
+#include <algorithm>
+#include <cmath>
 
 namespace hybrid::component
 {
@@ -55,6 +59,53 @@ void compute_entropy_increment(HybridChunk& chunk, StageWorkspace& w, const Push
   }
 }
 
+///
+/// eta J of the work state and the Ohmic heating of the electrons, eta J^2, added to the change of
+/// their entropy; it must run before the magnetic field of the stage is overwritten
+///
+void compute_resistive_terms(HybridChunk& chunk, StageWorkspace& w, const PushParameters& param)
+{
+  const auto    range       = chunk.cell_range();
+  const auto    stride      = chunk.get_stride();
+  const float64 light_speed = chunk.state().light_speed;
+  const float64 gamma       = param.fluid.adiabatic_index;
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
+        float64* electric = &w.resistive_field(iz, iy, ix, 0);
+        engine::resistive_electric(w.work_field_cell, iz, iy, ix, stride, param.spacing,
+                                   light_speed, param.eta, electric);
+        const float64 squared =
+            electric[0] * electric[0] + electric[1] * electric[1] + electric[2] * electric[2];
+        const float64 heating = squared / param.eta; // eta J^2
+        const float64 density = w.work_fluid(iz, iy, ix, fluid_component::electron_density);
+        w.entropy_increment(iz, iy, ix) +=
+            param.delt * (gamma - 1) * heating / std::pow(density, gamma);
+      }
+    }
+  }
+}
+
+///
+/// Lorentz force and work of the kinetic species on the fluid, times the time step: their reaction
+/// to the field that accelerates the particles, which is E - eta J in a resistive run
+///
+void kinetic_rhs(const StageWorkspace& w, int iz, int iy, int ix, const float64* field,
+                 const float64* current, const PushParameters& param,
+                 float64 rhs[num_conserved_components])
+{
+  if (param.eta == 0) {
+    engine::fluid_rhs(param.delt, field, current, param.fluid, rhs);
+    return;
+  }
+  float64 accelerating[num_field_components];
+  std::copy_n(field, num_field_components, accelerating);
+  for (int c = 0; c < num_vector_components; ++c) {
+    accelerating[c] -= w.resistive_field(iz, iy, ix, c);
+  }
+  engine::fluid_rhs(param.delt, accelerating, current, param.fluid, rhs);
+}
+
 /// interpolate the staggered magnetic field to cell centers (needs its halo)
 void magnetic_face_to_cell(HybridChunk& chunk, StageWorkspace& w)
 {
@@ -82,12 +133,13 @@ void magnetic_face_to_cell(HybridChunk& chunk, StageWorkspace& w)
 }
 
 /// advance the fluid from the accepted state with the MC2 fluxes
-void advance_fluid(HybridChunk& chunk, StageWorkspace& w, float64 delt,
-                   const engine::FluidParameters& parameters, const engine::GridSpacing& spacing)
+void advance_fluid(HybridChunk& chunk, StageWorkspace& w, const PushParameters& param)
 {
-  auto       data   = chunk.state();
-  const auto range  = chunk.cell_range();
-  const auto stride = chunk.get_stride();
+  const auto& parameters = param.fluid;
+  const auto& spacing    = param.spacing;
+  auto        data       = chunk.state();
+  const auto  range      = chunk.cell_range();
+  const auto  stride     = chunk.get_stride();
   compute_curl_b(range, w, spacing, data.light_speed, stride);
 
   // conservative update from the accepted state, then recover primitive variables
@@ -102,7 +154,7 @@ void advance_fluid(HybridChunk& chunk, StageWorkspace& w, float64 delt,
         float64        vc[num_conserved_components];
         engine::conservative(&data.fluid(iz, iy, ix, 0), &data.field_cell(iz, iy, ix, 0),
                              parameters, uc);
-        engine::fluid_rhs(delt, field, current, parameters, rh);
+        kinetic_rhs(w, iz, iy, ix, field, current, param, rh);
         engine::advance_conserved_fluid(
             uc, &flux(iz, iy, ix - stride[2], 0, 0), &flux(iz, iy, ix, 0, 0),
             &flux(iz, iy - stride[1], ix, 1, 0), &flux(iz, iy, ix, 1, 0),
@@ -118,15 +170,15 @@ void advance_fluid(HybridChunk& chunk, StageWorkspace& w, float64 delt,
 
 /// RK3 stage of the conservative fluid update into work_conserved; it uses the cell-centered
 /// field of the stage, so it must run before magnetic_face_to_cell()
-void advance_conserved_rk3(HybridChunk& chunk, Rk3Workspace& w, float64 delt,
-                           const engine::Rk3Coefficients& coefficients,
-                           const engine::FluidParameters& parameters,
-                           const engine::GridSpacing&     spacing)
+void advance_conserved_rk3(HybridChunk& chunk, Rk3Workspace& w,
+                           const engine::Rk3Coefficients& coefficients, const PushParameters& param)
 {
-  auto       data   = chunk.state();
-  const auto range  = chunk.cell_range();
-  auto&      flux   = w.mc2.fluid_flux;
-  const auto stride = chunk.get_stride();
+  const auto& parameters = param.fluid;
+  const auto& spacing    = param.spacing;
+  auto        data       = chunk.state();
+  const auto  range      = chunk.cell_range();
+  auto&       flux       = w.mc2.fluid_flux;
+  const auto  stride     = chunk.get_stride();
   for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
     for (int iy = range.Lby; iy <= range.Uby; ++iy) {
       for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
@@ -137,7 +189,7 @@ void advance_conserved_rk3(HybridChunk& chunk, Rk3Workspace& w, float64 delt,
         engine::conservative(&data.fluid(iz, iy, ix, 0), &data.field_cell(iz, iy, ix, 0),
                              parameters, u0);
         engine::conservative(&w.work_fluid(iz, iy, ix, 0), stage_field, parameters, u1);
-        engine::fluid_rhs(delt, stage_field, &data.current_kinetic(iz, iy, ix, 0), parameters, rh);
+        kinetic_rhs(w, iz, iy, ix, stage_field, &data.current_kinetic(iz, iy, ix, 0), param, rh);
         engine::advance_conserved_fluid_rk3(
             u0, u1, &flux(iz, iy, ix - stride[2], 0, 0), &flux(iz, iy, ix, 0, 0),
             &flux(iz, iy - stride[1], ix, 1, 0), &flux(iz, iy, ix, 1, 0),
@@ -182,6 +234,9 @@ void advance_field_fluid(SchemeServices& services, const PushParameters& param)
     auto& w = chunk.workspace<StageWorkspace>();
     compute_mc2_flux(w, chunk.state().light_speed, param);
     compute_entropy_increment(chunk, w, param);
+    if (param.eta > 0) {
+      compute_resistive_terms(chunk, w, param);
+    }
   }
   services.exchange_halo({StageWorkspace::halo_edge_electric()});
 
@@ -198,7 +253,7 @@ void advance_field_fluid(SchemeServices& services, const PushParameters& param)
   for (auto& chunk : services.chunks()) {
     auto& w = chunk.workspace<StageWorkspace>();
     magnetic_face_to_cell(chunk, w);
-    advance_fluid(chunk, w, param.delt, param.fluid, param.spacing);
+    advance_fluid(chunk, w, param);
   }
   services.exchange_halo({StageWorkspace::halo_work_fluid(), StageWorkspace::halo_work_field_cell(),
                           StageWorkspace::halo_work_entropy()});
@@ -213,6 +268,9 @@ void advance_field_fluid_rk3(SchemeServices& services, const PushParameters& par
     auto& w = chunk.workspace<Rk3Workspace>();
     compute_mc2_flux(w, chunk.state().light_speed, param);
     compute_entropy_increment(chunk, w, param);
+    if (param.eta > 0) {
+      compute_resistive_terms(chunk, w, param);
+    }
   }
   services.exchange_halo({StageWorkspace::halo_edge_electric()});
 
@@ -229,7 +287,7 @@ void advance_field_fluid_rk3(SchemeServices& services, const PushParameters& par
   // field is interpolated to the cells
   for (auto& chunk : services.chunks()) {
     auto& w = chunk.workspace<Rk3Workspace>();
-    advance_conserved_rk3(chunk, w, param.delt, coefficients, param.fluid, param.spacing);
+    advance_conserved_rk3(chunk, w, coefficients, param);
     magnetic_face_to_cell(chunk, w);
     recover_primitive(chunk, w, param.fluid, param.spacing);
   }

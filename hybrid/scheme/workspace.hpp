@@ -28,6 +28,8 @@ struct StageWorkspace : Workspace {
   nix::Array4D<float64> work_field_staggered; ///< staggered field of the stage
   nix::Array4D<float64> work_entropy;         ///< electron entropy of the stage
   nix::Array3D<float64> entropy_increment;    ///< change of the entropy over the time step
+  nix::Array4D<float64> resistive_field;      ///< eta J of the stage (resistive runs)
+  nix::Array4D<float64> push_field;           ///< field that accelerates the particles
   nix::Array3D<float64> filter_scratch;       ///< one filtered component
   engine::Mc2Solver     mc2; ///< MC2 fluxes and magnetic update with their work arrays
   engine::OhmSystem     ohm; ///< Ohm moments and source term with their work arrays
@@ -51,6 +53,8 @@ struct StageWorkspace : Workspace {
     filter_scratch.resize({nz, ny, nx});
     work_entropy.resize({nz, ny, nx, 1});
     entropy_increment.resize({nz, ny, nx});
+    resistive_field.resize({nz, ny, nx, num_vector_components});
+    push_field.resize({nz, ny, nx, num_field_components});
 
     phase_cell.fill(0);
     curl_b.fill(0);
@@ -60,6 +64,8 @@ struct StageWorkspace : Workspace {
     filter_scratch.fill(0);
     work_entropy.fill(0);
     entropy_increment.fill(0);
+    resistive_field.fill(0);
+    push_field.fill(0);
 
     mc2.allocate(d, nb, has);
     ohm.allocate(d, nb);
@@ -75,6 +81,7 @@ struct StageWorkspace : Workspace {
   static HaloRequest halo_work_fluid();           ///< work_fluid (BoundaryCopy10)
   static HaloRequest halo_work_field_cell();      ///< work_field_cell (BoundaryCopy6)
   static HaloRequest halo_work_entropy();         ///< work_entropy (BoundaryCopy1)
+  static HaloRequest halo_push_field();           ///< push_field (BoundaryCopy6)
   static HaloRequest halo_work_field_staggered(); ///< work_field_staggered (BoundaryCopy6)
 };
 

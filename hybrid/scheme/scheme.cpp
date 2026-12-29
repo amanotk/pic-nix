@@ -25,10 +25,8 @@ PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, floa
   const float64 qme = model.units.electron_charge_to_mass();
 
   return {
-      delt,
-      {light_speed, adiabatic_index, qme, qmi},
-      {delx, dely, delz},
-      cfl_limit,
+      delt,      {light_speed, adiabatic_index, qme, qmi},        {delx, dely, delz},
+      cfl_limit, model.resistivity / (light_speed * light_speed),
   };
 }
 
