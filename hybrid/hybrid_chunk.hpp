@@ -76,10 +76,10 @@ public:
     int                    num_species;
     float64                light_speed;
     float64                adiabatic_index;
-    float64                electron_entropy;
     nix::Array4D<float64>& fluid;
     nix::Array4D<float64>& field_cell;
     nix::Array4D<float64>& field_staggered;
+    nix::Array4D<float64>& electron_entropy;
     nix::Array5D<float64>& moment_kinetic;
     nix::Array4D<float64>& current_kinetic;
     ParticleVec&           particles;
@@ -90,11 +90,11 @@ protected:
   int     num_species;
   float64 light_speed;
   float64 adiabatic_index;
-  float64 electron_entropy; ///< constant p/rho^gamma of the adiabatic electron fluid
 
   nix::Array4D<float64> fluid;
   nix::Array4D<float64> field_cell;
   nix::Array4D<float64> field_staggered;
+  nix::Array4D<float64> electron_entropy; ///< p/n^gamma of the electron fluid [z, y, x, 1]
   nix::Array5D<float64> moment_kinetic;
   nix::Array4D<float64> current_kinetic;
   ParticleVec           particles;
@@ -129,7 +129,9 @@ public:
 
   int get_num_species() const;
 
-  float64 get_electron_entropy() const;
+  /// electron entropy of the interior cells from the density and pressure of the electron fluid;
+  /// false if a cell has no positive density or no finite nonnegative entropy
+  bool initialize_electron_entropy();
 
   int64_t get_size_byte() const override;
 
@@ -218,11 +220,12 @@ public:
   // Halo requests of the chunk arrays
   //
 
-  static HaloRequest halo_fluid();           ///< fluid (BoundaryCopy10)
-  static HaloRequest halo_field_cell();      ///< field_cell (BoundaryCopy6)
-  static HaloRequest halo_field_staggered(); ///< field_staggered (BoundaryCopy6)
-  static HaloRequest halo_moment();          ///< moment_kinetic (BoundaryMomentCopy)
-  static HaloRequest halo_moment_accum();    ///< moment_kinetic (BoundaryMomentAccum)
+  static HaloRequest halo_fluid();            ///< fluid (BoundaryCopy10)
+  static HaloRequest halo_field_cell();       ///< field_cell (BoundaryCopy6)
+  static HaloRequest halo_field_staggered();  ///< field_staggered (BoundaryCopy6)
+  static HaloRequest halo_electron_entropy(); ///< electron_entropy (BoundaryCopy1)
+  static HaloRequest halo_moment();           ///< moment_kinetic (BoundaryMomentCopy)
+  static HaloRequest halo_moment_accum();     ///< moment_kinetic (BoundaryMomentAccum)
 
   ParticleDisplacement get_max_particle_displacement() const;
 

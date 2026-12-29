@@ -7,7 +7,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 | Part | Role |
 |---|---|
 | `hybrid_application.*` | common work only: configuration, model checks, chunk setup and rebalance, halo exchange, particle migration, diagnostics; `push()` builds the step parameters and calls the scheme |
-| `hybrid_chunk.*` | accepted state (fluid, fields, kinetic moments, particles), serialization, halo exchange of a `HaloRequest`, physical boundaries; it owns a `Workspace` but does not know its type |
+| `hybrid_chunk.*` | accepted state (fluid, fields, electron entropy, kinetic moments, particles), serialization, halo exchange of a `HaloRequest`, physical boundaries; it owns a `Workspace` but does not know its type |
 | `hybrid_model.hpp` | `Units` (`cc`, `di`, `mie`, `gamma`), `Model` (`qntf` or `hybrid`, kinetic species, charged ion fluid, `scheme`), and the normalization of the configuration |
 | `hybrid_cfgparser.hpp` | configuration checks, and the parameters an example fixes (`delh` from the domain length, `Ns` from the species count) |
 | `scheme/scheme.hpp` | the `Scheme` interface (create the workspace of a chunk, initialize, step) and `make_scheme()`; `QntfRk3Scheme` (`rk3.*`) and `HybridPcc2Scheme` (`pcc2.*`) |
@@ -15,7 +15,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 | `scheme/services.hpp` | `SchemeServices`, the narrow interface through which schemes and components reach the application |
 | `scheme/{phase_speed,field_fluid,ohm,kinetic}.*` | the components a scheme calls |
 | `ohm/` | the Ohm's law solver behind `elliptic::Solver`, as PIC's Poisson solver: `HybridOhm` (an `elliptic::SolverInterface`) and its `Accessor`, the backends (`HybridOhmGs`, `HybridOhmCg`, `HybridOhmPetsc`), and `make_ohm_solver()` (`ohm_solver`) |
-| `engine/` | the numerical kernels: MC2 (`engine::Mc2Solver`), the Ohm moments and source term, phase speeds, fluid primitives, particle push and moments |
+| `engine/` | the numerical kernels: MC2 (`engine::Mc2Solver`), the Ohm moments and source term, phase speeds, fluid primitives, electron entropy advection, particle push and moments |
 | `diag/` | the `history`, `field`, `fluid` and `particle` diagnostics, in the `mpiio`, `posix` and `adios` I/O modes |
 
 ## Done (December 2026)
@@ -49,7 +49,8 @@ The Hybrid module is experimental. This note lists what has been done since the 
 
 - Field output decimation.  
 - The other `picnix` tools (such as `picnix-hdf5-convert`) with Hybrid output.  
-- Kinetic magnetic reconnection example (`mrx`), parked on the choice of the electron entropy.  
+- Electron heating: resistivity and hyper-resistivity with their heating as a source of the electron entropy. The kinetic ions must not feel the resistive field, and numerical dissipation does not heat the electrons.  
+- Kinetic magnetic reconnection example (`mrx`); the electron entropy may now vary across the current sheet.  
 - More generalized-hybrid examples, such as the energetic-particle problems of the legacy code (`cosmicray`, `drift`).  
 - The nightly ADIOS2 job runs on `main`, so the Hybrid ADIOS2 tests first run in CI after a release merge (or by hand on `develop`).  
 

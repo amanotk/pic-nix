@@ -9,7 +9,7 @@
 namespace hybrid
 {
 PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, float64 delt,
-                                    float64 electron_entropy, float64 cfl_limit)
+                                    float64 cfl_limit)
 {
   auto          data            = chunk.state();
   const float64 light_speed     = data.light_speed;
@@ -26,7 +26,7 @@ PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, floa
 
   return {
       delt,
-      {light_speed, adiabatic_index, qme, qmi, electron_entropy},
+      {light_speed, adiabatic_index, qme, qmi},
       {delx, dely, delz},
       cfl_limit,
   };

@@ -15,8 +15,17 @@ density follows from Ampère's law,
 ```
 
 The electrons are a fluid with the finite mass `1 / mie` relative to the ion
-mass. Their pressure follows the adiabatic law with the constant entropy
-$`p_e / \rho_e^{\gamma}`$ of the initial state. The electric field is the
+mass. Their pressure follows the adiabatic law along their flow: the entropy function
+$`K_e = p_e / \rho_e^{\gamma}`$ varies in space and is carried with the electron
+velocity $`\boldsymbol{u}_e`$,  
+
+```math
+\frac{\partial K_e}{\partial t} + \boldsymbol{u}_e \cdot \nabla K_e = 0 .
+```
+
+The initial $`K_e`$ is that of the electron density and pressure of the initial
+state in every cell, so an example may set any nonnegative pressure; a uniform
+$`K_e`$ stays uniform. No process heats the electrons yet. The electric field is the
 solution of a generalized Ohm's law that includes the electron inertia; it is
 an elliptic equation, solved at every step with the solver that `ohm_solver`
 selects (the Gauss-Seidel iteration by default). The

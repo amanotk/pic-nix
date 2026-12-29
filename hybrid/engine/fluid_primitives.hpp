@@ -20,6 +20,7 @@ namespace hybrid::engine
 ///   field[num_field_components]          electric and magnetic fields
 ///   conserved[num_conserved_components]  total density, momentum and energy
 ///   current[num_current_components]      kinetic charge and current densities
+///   electron_entropy                     p / n^gamma of the electron fluid in the cell
 ///
 /// Inputs come first and outputs last; an output must not overlap any input.
 ///
@@ -28,7 +29,6 @@ struct FluidParameters {
   float64 adiabatic_index;
   float64 electron_charge_to_mass;
   float64 ion_charge_to_mass;
-  float64 electron_entropy;
 };
 
 /// grid spacing along x, y and z
@@ -58,10 +58,10 @@ inline void conservative(const float64          fluid[num_fluid_components],
                  (ion[4] + electron[4]) / (parameters.adiabatic_index - 1.0) + magnetic;
 }
 
-inline void primitive(const float64          conserved[num_conserved_components],
-                      const float64          field[num_field_components],
-                      const float64          curl_b[num_vector_components],
-                      const float64          current[num_current_components],
+inline void primitive(const float64 conserved[num_conserved_components],
+                      const float64 field[num_field_components],
+                      const float64 curl_b[num_vector_components],
+                      const float64 current[num_current_components], float64 electron_entropy,
                       const FluidParameters& parameters, float64 fluid[num_fluid_components])
 {
   constexpr float64 epsilon = 1.0e-32;
@@ -89,7 +89,7 @@ inline void primitive(const float64          conserved[num_conserved_components]
   const float64 magnetic = 0.5 * (field[3] * field[3] + field[4] * field[4] + field[5] * field[5]);
   const float64 pressure = (conserved[4] - ion_kinetic - electron_kinetic - magnetic) *
                            (parameters.adiabatic_index - 1.0);
-  electron[4] = parameters.electron_entropy * std::pow(electron[0], parameters.adiabatic_index);
+  electron[4] = electron_entropy * std::pow(electron[0], parameters.adiabatic_index);
   ion[4]      = pressure - electron[4];
 }
 

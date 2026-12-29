@@ -88,9 +88,6 @@ public:
     const float64 vi1 = bw / kk * w0 / (w0 + 1.0);
     const float64 ve1 = -bw / kk * w0 / (w0 - mie) * mie;
 
-    // adiabatic electrons with the initial pressure and density
-    electron_entropy = pre / std::pow(roe, adiabatic_index);
-
     const auto rotate = [&](const Vector& v) {
       return Vector{ev1[0] * v[0] + ev2[0] * v[1] + ev3[0] * v[2],
                     ev1[1] * v[0] + ev2[1] * v[1] + ev3[1] * v[2],

@@ -97,9 +97,6 @@ public:
     // kinetic ions have the charge-to-mass ratio of the units, c / di
     const float64 qmk = hybrid::make_units(config).ion_charge_to_mass();
 
-    // adiabatic electrons with the initial pressure and density
-    electron_entropy = pre / std::pow(roe, adiabatic_index);
-
     // the core and the beam; zero net current: (1 - nb) * (-nb * vbeam) + nb * (1 - nb) * vbeam = 0
     const std::array<float64, 2> species_mass  = {roi / Npc, rob / Npc};
     const std::array<float64, 2> species_drift = {-nb * vbeam, (1 - nb) * vbeam};

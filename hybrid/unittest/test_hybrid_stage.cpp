@@ -67,10 +67,10 @@ TEST_CASE("local field and fluid stage recovers primitive variables")
   const auto    curl_b  = hybrid_test::scaled(gaussian_curl_b, charge_scale);
   const auto    current = hybrid_test::scaled(gaussian_current, charge_scale);
   const hybrid::engine::FluidParameters parameters = {20.0, 5.0 / 3.0, -2.0 * charge_scale,
-                                                      1.0 * charge_scale, 0.7};
+                                                      1.0 * charge_scale};
 
   float64 primitive[hybrid::num_fluid_components];
-  hybrid::engine::primitive(updated, field, curl_b, current, parameters, primitive);
+  hybrid::engine::primitive(updated, field, curl_b, current, 0.7, parameters, primitive);
   const float64 expected[hybrid::num_fluid_components] = {
       1.1508333333333332,  0.07328023171614774, -0.0957277335264301,  0.2309920347574221,
       0.8846784076348351,  0.9016666666666666,  0.020702402957486182, 0.2879852125693161,
