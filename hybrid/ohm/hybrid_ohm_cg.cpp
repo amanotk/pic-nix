@@ -35,6 +35,19 @@ void for_each_interior_reverse(const engine::OhmSystemView& system, Operation&& 
   }
 }
 
+/// call operation(iz, iy, ix) for each interior cell of system and its first layer of ghost cells
+template <typename Operation>
+void for_each_with_ghost(const engine::OhmSystemView& system, Operation&& operation)
+{
+  for (int iz = system.Lbz - 1; iz <= system.Ubz + 1; ++iz) {
+    for (int iy = system.Lby - 1; iy <= system.Uby + 1; ++iy) {
+      for (int ix = system.Lbx - 1; ix <= system.Ubx + 1; ++ix) {
+        operation(iz, iy, ix);
+      }
+    }
+  }
+}
+
 /// the diagonal of the operator in a cell
 float64 diagonal(const engine::OhmSystemView& system, const OhmCoefficients& coeff, int iz, int iy,
                  int ix)
@@ -132,7 +145,7 @@ void HybridOhmCg::allocate(const Accessor& accessor)
   for (int i = 0; i < accessor.get_num_chunks(); ++i) {
     const auto& shape = accessor.get_system(i).electric_field.shape();
     for (auto vector : {&ChunkWork::x, &ChunkWork::r, &ChunkWork::z, &ChunkWork::w, &ChunkWork::p,
-                        &ChunkWork::s}) {
+                        &ChunkWork::s, &ChunkWork::g}) {
       auto& v = work[i].*vector;
       if (v.shape(0) != shape[0] || v.shape(1) != shape[1] || v.shape(2) != shape[2]) {
         v.resize({shape[0], shape[1], shape[2], 3});
@@ -142,7 +155,31 @@ void HybridOhmCg::allocate(const Accessor& accessor)
   }
 }
 
-void HybridOhmCg::exchange(Accessor& accessor, Vector vector)
+void HybridOhmCg::compute_boundary_value(Accessor& accessor)
+{
+  for (int i = 0; i < accessor.get_num_chunks(); ++i) {
+    auto& w        = work[i];
+    w.has_boundary = accessor.has_boundary(i);
+    if (!w.has_boundary) {
+      continue;
+    }
+    const auto system = accessor.get_system(i);
+    auto&      e      = system.electric_field;
+    for_each_with_ghost(system, [&](int iz, int iy, int ix) {
+      for (int c = 0; c < 3; ++c) {
+        e(iz, iy, ix, c) = 0;
+      }
+    });
+    accessor.set_boundary_electric(i);
+    for_each_with_ghost(system, [&](int iz, int iy, int ix) {
+      for (int c = 0; c < 3; ++c) {
+        w.g(iz, iy, ix, c) = e(iz, iy, ix, c);
+      }
+    });
+  }
+}
+
+void HybridOhmCg::exchange(Accessor& accessor, Vector vector, bool homogeneous)
 {
   const int num_chunks = accessor.get_num_chunks();
   for (int i = 0; i < num_chunks; ++i) {
@@ -158,12 +195,16 @@ void HybridOhmCg::exchange(Accessor& accessor, Vector vector)
 
   // the first layer of ghost cells, which the stencil reads
   for (int i = 0; i < num_chunks; ++i) {
-    const auto system = accessor.get_system(i);
-    auto&      v      = work[i].*vector;
-    auto&      e      = system.electric_field;
-    const auto copy   = [&](int iz, int iy, int ix) {
+    const auto system   = accessor.get_system(i);
+    auto&      v        = work[i].*vector;
+    auto&      e        = system.electric_field;
+    const bool subtract = homogeneous && work[i].has_boundary;
+    const auto copy     = [&](int iz, int iy, int ix) {
       for (int c = 0; c < 3; ++c) {
         v(iz, iy, ix, c) = e(iz, iy, ix, c);
+        if (subtract) {
+          v(iz, iy, ix, c) -= work[i].g(iz, iy, ix, c);
+        }
       }
     };
     for (int iz = system.Lbz - 1; iz <= system.Ubz + 1; ++iz) {
@@ -259,9 +300,9 @@ void HybridOhmCg::apply_preconditioner(Accessor& accessor)
     }
   };
   half_sweep(0, true);
-  exchange(accessor, &ChunkWork::z);
+  exchange(accessor, &ChunkWork::z, true);
   half_sweep(1, false);
-  exchange(accessor, &ChunkWork::z);
+  exchange(accessor, &ChunkWork::z, true);
   half_sweep(0, false);
 }
 
@@ -321,7 +362,7 @@ int HybridOhmCg::solve(elliptic::ChunkAccessor& accessor)
   // z = M^-1 r and w = A z
   const auto precondition = [&]() {
     apply_preconditioner(systems);
-    exchange(systems, &ChunkWork::z);
+    exchange(systems, &ChunkWork::z, true);
     apply_operator(systems, &ChunkWork::z, &ChunkWork::w);
   };
 
@@ -337,7 +378,8 @@ int HybridOhmCg::solve(elliptic::ChunkAccessor& accessor)
       w.x(iz, iy, ix, c) = system.electric_field(iz, iy, ix, c);
     }
   });
-  exchange(systems, &ChunkWork::x);
+  compute_boundary_value(systems);
+  exchange(systems, &ChunkWork::x, false);
   apply_operator(systems, &ChunkWork::x, &ChunkWork::w);
   float64 local_bb = 0;
   for_each_cell([&](const engine::OhmSystemView& system, ChunkWork& w, int iz, int iy, int ix) {

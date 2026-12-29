@@ -868,6 +868,11 @@ if(TARGET hybrid_mrx)
   add_hybrid_fluid_example_tests(hybrid mrx 0.1001 0.0501)
 endif()
 
+if(TARGET hybrid_shock)
+  # time step 5.0e-3
+  add_hybrid_fluid_example_tests(hybrid shock 0.1001 0.0501)
+endif()
+
 if(TARGET hybrid_beam)
   # the beam with a fluid core (generalized hybrid); time step 1.0e-2
   add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 hybrid_beam)
