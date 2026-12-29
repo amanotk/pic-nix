@@ -2,16 +2,15 @@
 ///
 /// @brief Magnetic reconnection in the quasi-neutral two-fluid model
 ///
-/// A current sheet in the x-y plane, periodic in x, between conducting walls in y,
+/// A Harris sheet in the x-y plane, periodic in x, between conducting walls in y,
 ///
-///     B_x = B0 tanh(y / lcs),   n = sech^2(y / lcs) + nbg,
+///     B_x = B0 tanh(y / lcs),   n = sech^2(y / lcs) + nbg,   p_s = n T_s,
 ///
-/// with the perturbation A_z = dA cos(2 pi x / Lx) cos(pi y / Ly) that starts an X-line at x = 0
-/// (the coordinates are measured from the center of the domain). The ion fluid carries
-/// -tie / (1 + tie) of the drift along z and has all of the pressure, n B0^2 / 2; the electrons
-/// are cold.
-///
-/// The drift speed does not scale with 1 / lcs, so the sheet is not an exact equilibrium.
+/// with uniform temperatures, T_i + T_e = B0^2 / 2 and T_i / T_e = tie. The plasma of the sheet
+/// drifts along z with the diamagnetic velocities, v_i / v_e = -tie, and the background is at rest,
+/// so that each fluid is in force balance with E = 0. The perturbation
+/// A_z = da cos(2 pi x / Lx) cos(pi y / Ly) starts an X-line at x = 0 (the coordinates are measured
+/// from the center of the domain); the electrons carry its current.
 ///
 #include "hybrid/hybrid_application.hpp"
 #include "hybrid/hybrid_chunk.hpp"
@@ -58,8 +57,11 @@ public:
     const float64 me = mi / mie;
     const float64 b0 = 1.0;
     const float64 di = hybrid::make_units(config).di;
-    const float64 vi = -di * tie / (1 + tie);
-    const float64 ve = +di / (1 + tie);
+    // temperatures and diamagnetic drift velocities of the sheet
+    const float64 ti = 0.5 * b0 * b0 * tie / (1 + tie);
+    const float64 te = 0.5 * b0 * b0 / (1 + tie);
+    const float64 vi = -2 * ti / b0 * di / lcs;
+    const float64 ve = +2 * te / b0 * di / lcs;
 
     const float64 xcenter = gxlim[0] + 0.5 * gxlim[2];
     const float64 ycenter = gylim[0] + 0.5 * gylim[2];
@@ -83,17 +85,19 @@ public:
           const float64 bx =
               b0 * std::tanh(y / lcs) - da * ky * std::cos(kx * x) * std::sin(ky * y);
           const float64 by = da * kx * std::sin(kx * x) * std::cos(ky * y);
+          // curl of the perturbation
+          const float64 jz = da * (kx * kx + ky * ky) * std::cos(kx * x) * std::cos(ky * y);
 
           fluid(iz, iy, ix, fc::electron_density)    = n * me;
           fluid(iz, iy, ix, fc::electron_velocity_x) = 0;
           fluid(iz, iy, ix, fc::electron_velocity_y) = 0;
-          fluid(iz, iy, ix, fc::electron_velocity_z) = ve * ncs / n;
-          fluid(iz, iy, ix, fc::electron_pressure)   = 0;
+          fluid(iz, iy, ix, fc::electron_velocity_z) = (ve * ncs - di * jz) / n;
+          fluid(iz, iy, ix, fc::electron_pressure)   = n * te;
           fluid(iz, iy, ix, fc::ion_density)         = n * mi;
           fluid(iz, iy, ix, fc::ion_velocity_x)      = 0;
           fluid(iz, iy, ix, fc::ion_velocity_y)      = 0;
           fluid(iz, iy, ix, fc::ion_velocity_z)      = vi * ncs / n;
-          fluid(iz, iy, ix, fc::ion_pressure)        = 0.5 * b0 * b0 * n;
+          fluid(iz, iy, ix, fc::ion_pressure)        = n * ti;
 
           field_cell(iz, iy, ix, ec::electric_x) = 0;
           field_cell(iz, iy, ix, ec::electric_y) = 0;

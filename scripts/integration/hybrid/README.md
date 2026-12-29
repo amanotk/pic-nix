@@ -130,11 +130,20 @@ The maximum relative difference stays below $2 \times 10^{-9}$ up to $t = 1$ (32
 
 #### Magnetic Reconnection  
 
-The legacy driver leaves the electron entropy at zero, so its electrons lose their initial pressure in the first step.  
-The port starts with cold electrons and gives all of the pressure to the ions.  
+The legacy code has a single electron entropy, which cannot represent the warm electrons of a Harris sheet, and its driver leaves it at zero.  
+The comparison therefore uses the limit of cold electrons, `tie = 1.0e30` in both codes.  
+The legacy drift speeds also lack the factor `1 / lcs` of the Harris sheet.  
+The legacy conducting wall reverses the whole electric field, while the port mirrors its component normal to the wall; reversing it makes the plasma at the wall unstable on finer grids.  
+In `bc/conducting.hpp`, mirror $`E_y`$ instead:  
+
+- in `set_efield_y`, reverse only the components `k = 0` and `k = 2`;  
+- in `set_fluid_y`, set `B[6] = { -1.0, +1.0, -1.0, +1.0, -1.0, +1.0}`.  
+
 Patch `fluid/mrx.cpp` as follows:  
 
 - in the initial state, set the electron pressure `ufp(iz,iy,ix,4)` to `0.0` and the ion pressure `ufp(iz,iy,ix,9)` to `(Ti + Te) * (ncs + nbg)`;  
+- divide the drift speeds `ui` and `ue` by `lcs`;  
+- add the current of the perturbation to the electron velocity: set `ufp(iz,iy,ix,kn+1)` to `(ue * ncs - 2*dA*dk*dk*cos(dk*xx)*cos(dk*yy)) / (ncs + nbg)`;  
 - set `entropy = 0.0;` just before `int_c2f<2>(ebc, ebh)`;  
 - in `main()`, replace `global.update_delt(pscalc, cfl, global.delt);` with `global.delt = 0.015625;`;  
 - construct the Ohm solver with a tight tolerance, `T_ohm ohm(global, 1000, 1.0e-10);`.  
@@ -142,11 +151,11 @@ Patch `fluid/mrx.cpp` as follows:
 The tight tolerance makes the full grid slow in the legacy code (about 6 s per step on one core), so a coarse grid is used for the whole evolution:  
 
 ```bash
-# legacy, with Ng = 32, Nt = 80 and tmax = 40.0 in fluid/mrx.cfg (writes mrx.h5)
+# legacy, with Ng = 32, Nt = 80, tmax = 40.0 and tie = 1.0e30 in fluid/mrx.cfg (writes mrx.h5)
 mpiexec -n 4 /path/to/hybrid3d-build/fluid/mrx -c mrx.cfg --xdomain 4
 
 # port, in a copy of hybrid/example/qntf/mrx/config.toml with Nx = 64, Ny = 32, Cx = Cy = 2,
-# delh = 0.4, delt = 0.015625, ohm_max_iterations = 1000, ohm_tolerance = 1.0e-10
+# delh = 0.4, delt = 0.015625, tie = 1.0e30, ohm_max_iterations = 1000, ohm_tolerance = 1.0e-10
 # and the diagnostics every 32 steps
 mpiexec -n 2 <build>/example/qntf/mrx/main.out -c config.toml -t 40.001
 

@@ -113,9 +113,11 @@ protected:
   /// non-periodic domain boundary of the chunk, following its MirrorPolicy
   void set_mirror_boundary(const HaloRequest& request);
 
-  /// conducting wall at every non-periodic domain boundary of the chunk, as in the legacy code:
-  /// the mirror boundary, with the electric field and the velocity normal to the wall reversed,
-  /// and the Ohm moments and phase speeds of the reflected flow; the magnetic field is mirrored.
+  /// perfectly conducting wall at every non-periodic domain boundary of the chunk: the mirror
+  /// boundary, with the tangential electric field, the normal magnetic field and the normal
+  /// velocity reversed, and the Ohm moments and phase speeds of the reflected flow. The normal
+  /// electric field is mirrored: reversing it as well makes the plasma at the wall unstable.
+  /// No magnetic flux may cross the wall initially.
   /// Fluid plasmas only: particles and their moments are not reflected.
   void set_conducting_boundary(const HaloRequest& request);
 

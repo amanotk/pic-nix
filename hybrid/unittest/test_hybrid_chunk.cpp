@@ -370,11 +370,26 @@ TEST_CASE("HybridChunk conducting wall reverses the odd components of the mirror
     check(data.fluid, hybrid::HybridChunk::halo_fluid(),
           {fc::electron_velocity_x, fc::ion_velocity_x});
   }
-  SECTION("the electric but not the magnetic field")
+  SECTION("the tangential electric and the normal magnetic field")
   {
     check(data.field_cell, hybrid::HybridChunk::halo_field_cell(),
-          {ec::electric_x, ec::electric_y, ec::electric_z});
-    check(data.field_staggered, hybrid::HybridChunk::halo_field_staggered(), {});
+          {ec::electric_y, ec::electric_z, ec::magnetic_x});
+  }
+  SECTION("the normal component of the staggered magnetic field, except on the wall itself")
+  {
+    const auto request = hybrid::HybridChunk::halo_field_staggered();
+    fill_sequence(data.field_staggered, 1000);
+    chunk->set_mirror_boundary(request);
+    const auto mirrored = nix::Array4D<float64>(data.field_staggered);
+    fill_sequence(data.field_staggered, 1000);
+    chunk->set_conducting_boundary(request);
+    for (int ix = 0; ix < static_cast<int>(mirrored.shape()[2]); ++ix) {
+      for (int c = 0; c < static_cast<int>(mirrored.shape()[3]); ++c) {
+        const bool    flip  = c == ec::magnetic_x && (ix < lbx - 1 || ix > ubx);
+        const float64 value = mirrored(data.Lbz, data.Lby, ix, c);
+        REQUIRE(data.field_staggered(data.Lbz, data.Lby, ix, c) == (flip ? -value : value));
+      }
+    }
   }
   SECTION("the moments of the reflected flow")
   {

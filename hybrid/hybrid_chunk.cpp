@@ -660,9 +660,22 @@ void HybridChunk::set_conducting_boundary(const HaloRequest& request)
             negate(fluid_component::electron_velocity_x + normal);
             negate(fluid_component::ion_velocity_x + normal);
           } else if (name == "field_cell" || name == "work_field_cell" || name == "push_field") {
-            negate(field_component::electric_x);
-            negate(field_component::electric_y);
-            negate(field_component::electric_z);
+            // the tangential electric field and the normal magnetic field vanish at the wall
+            for (int component = 0; component < num_vector_components; ++component) {
+              if (component != normal) {
+                negate(field_component::electric_x + component);
+              }
+            }
+            negate(field_component::magnetic_x + normal);
+          } else if (request.mirror == MirrorPolicy::StaggeredMagnetic) {
+            // the lower wall is the face lower - 1, so the ghost faces start one layer further out
+            const int face = side < 0 ? layer - 1 : layer;
+            if (face >= 0) {
+              auto slice   = make_layer_slice(dir, face);
+              slice.back() = field_component::magnetic_x + normal;
+              auto view    = xt::strided_view(array, slice);
+              view *= -1.0;
+            }
           } else if (name == "ohm_moment") {
             negate(moment_component::momentum_x + normal);
             // the off-diagonal stresses with the normal direction
