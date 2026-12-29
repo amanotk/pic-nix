@@ -33,5 +33,6 @@ Fluid ions and electrons with the `rk3` scheme.
 | Example | Problem |
 | --- | --- |
 | [`circular`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/circular/README.md) | Finite-amplitude circularly polarized wave, compared with the analytic solution. |
+| [`mrx`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/mrx/README.md) | Magnetic reconnection in a current sheet between conducting walls. |
 | [`riemann1d`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/riemann1d/README.md) | Brio-Wu shock tube in one dimension, close to the ideal-MHD limit. |
 | [`vortex`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/vortex/README.md) | Orszag-Tang vortex in two dimensions, with the Hall effect at small scales. |

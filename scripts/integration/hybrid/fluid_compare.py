@@ -75,6 +75,16 @@ def main() -> int:
             for legacy_name, components, diag, key, factor in groups.values():
                 expected = legacy[legacy_name][index][..., components] * factor
                 actual = port[diag][key]
+                if isinstance(actual, dict):
+                    # density, velocity and pressure of a fluid, in the legacy order
+                    actual = np.concatenate(
+                        [
+                            actual["den"][..., None],
+                            actual["vel"],
+                            actual["pre"][..., None],
+                        ],
+                        axis=-1,
+                    )
                 if expected.shape != actual.shape:
                     print(f"shape differs: {actual.shape} vs {expected.shape}")
                     return 2

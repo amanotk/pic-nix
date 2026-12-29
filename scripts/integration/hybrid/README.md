@@ -128,6 +128,34 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 The legacy run writes 50 outputs, one every 64 steps, and the comparison uses every fifth.  
 The maximum relative difference stays below $2 \times 10^{-9}$ up to $t = 1$ (3200 steps).
 
+#### Magnetic Reconnection  
+
+The legacy driver leaves the electron entropy at zero, so its electrons lose their initial pressure in the first step.  
+The port starts with cold electrons and gives all of the pressure to the ions.  
+Patch `fluid/mrx.cpp` as follows:  
+
+- in the initial state, set the electron pressure `ufp(iz,iy,ix,4)` to `0.0` and the ion pressure `ufp(iz,iy,ix,9)` to `(Ti + Te) * (ncs + nbg)`;  
+- set `entropy = 0.0;` just before `int_c2f<2>(ebc, ebh)`;  
+- in `main()`, replace `global.update_delt(pscalc, cfl, global.delt);` with `global.delt = 0.015625;`;  
+- construct the Ohm solver with a tight tolerance, `T_ohm ohm(global, 1000, 1.0e-10);`.  
+
+The tight tolerance makes the full grid slow in the legacy code (about 6 s per step on one core), so a coarse grid is used for the whole evolution:  
+
+```bash
+# legacy, with Ng = 32, Nt = 80 and tmax = 40.0 in fluid/mrx.cfg (writes mrx.h5)
+mpiexec -n 4 /path/to/hybrid3d-build/fluid/mrx -c mrx.cfg --xdomain 4
+
+# port, in a copy of hybrid/example/qntf/mrx/config.toml with Nx = 64, Ny = 32, Cx = Cy = 2,
+# delh = 0.4, delt = 0.015625, ohm_max_iterations = 1000, ohm_tolerance = 1.0e-10
+# and the diagnostics every 32 steps
+mpiexec -n 2 <build>/example/qntf/mrx/main.out -c config.toml -t 40.001
+
+python3 -I scripts/integration/hybrid/fluid_compare.py \
+  --legacy mrx.h5 --port data --stride 32 --rtol 1e-8
+```
+
+The maximum relative difference stays below $10^{-9}$ up to $t = 40$ (2560 steps), through the onset and the fast phase of the reconnection.  
+
 ### Kinetic Examples  
 
 The particles of the port and the legacy code come from different random sequences, so a kinetic example can only be compared statistically.  

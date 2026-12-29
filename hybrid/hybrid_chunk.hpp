@@ -113,6 +113,12 @@ protected:
   /// non-periodic domain boundary of the chunk, following its MirrorPolicy
   void set_mirror_boundary(const HaloRequest& request);
 
+  /// conducting wall at every non-periodic domain boundary of the chunk, as in the legacy code:
+  /// the mirror boundary, with the electric field and the velocity normal to the wall reversed,
+  /// and the Ohm moments and phase speeds of the reflected flow; the magnetic field is mirrored.
+  /// Fluid plasmas only: particles and their moments are not reflected.
+  void set_conducting_boundary(const HaloRequest& request);
+
 public:
   HybridChunk(Dims3D dims, Bool3D has_dim, int id = 0);
 
