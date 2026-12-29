@@ -79,8 +79,18 @@ class Run(picnix.hybrid.Run):
         x = (np.arange(Nx) + 0.5) * h - 0.5 * Nx * h
         y = (np.arange(Ny) + 0.5) * h - 0.5 * Ny * h
 
-        fig, axs = plt.subplots(3, figsize=(8, 12), sharex=True)
-        fig.subplots_adjust(top=0.96, bottom=0.05, left=0.10, right=0.92, hspace=0.10)
+        # figure height (inches) that fits three panels with the aspect ratio of the box
+        width, left, right, top, bottom, gap = 8.0, 0.8, 1.2, 0.4, 0.6, 0.15
+        panel = (width - left - right) * Ny / Nx
+        height = 3 * panel + 2 * gap + top + bottom
+        fig, axs = plt.subplots(3, figsize=(width, height), sharex=True)
+        fig.subplots_adjust(
+            top=1 - top / height,
+            bottom=bottom / height,
+            left=left / width,
+            right=1 - right / width,
+            hspace=gap / panel,
+        )
 
         panels = (
             (ne, r"$n / n_0$", "viridis", None),
@@ -93,7 +103,7 @@ class Run(picnix.hybrid.Run):
                 x, y, value, shading="nearest", cmap=cmap, vmin=vmin, vmax=vmax
             )
             ax.contour(x, y, az, levels=20, colors="k", linewidths=0.5)
-            fig.colorbar(img, ax=ax, label=title)
+            fig.colorbar(img, cax=ax.inset_axes([1.02, 0, 0.03, 1]), label=title)
             ax.set_ylabel(r"$y / d_i$")
             ax.set_aspect("equal")
         axs[0].set_title(r"$\Omega_{{ci}} t = {:.1f}$".format(self.data["tt"][index]))
