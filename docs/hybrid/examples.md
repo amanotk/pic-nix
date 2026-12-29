@@ -6,8 +6,8 @@
 The Hybrid examples live under
 [`hybrid/example/`](https://github.com/amanotk/pic-nix/tree/develop/hybrid/example),
 grouped by model: `hybrid/example/hybrid/<name>` and
-`hybrid/example/qntf/<name>`. Each directory builds the target `hybrid_<name>`
-into `build/example/<model>/<name>/main.out`, and holds one `config.toml` and a
+`hybrid/example/qntf/<name>`. Each directory builds the target `<model>_<name>`
+(e.g. `qntf_mrx`) into `build/example/<model>/<name>/main.out`, and holds one `config.toml` and a
 `quicklook.py` script, both copied to the build directory, and a README with
 the physics, the run command, the quicklook, and the example-specific
 parameters. Build with `-DPICNIX_BUILD_HYBRID=ON`, as in the
@@ -33,6 +33,6 @@ Fluid ions and electrons with the `rk3` scheme.
 | Example | Problem |
 | --- | --- |
 | [`circular`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/circular/README.md) | Finite-amplitude circularly polarized wave, compared with the analytic solution. |
-| [`mrx`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/mrx/README.md) | Magnetic reconnection in a current sheet between conducting walls. |
+| [`mrx`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/mrx/README.md) | Magnetic reconnection in a Harris current sheet between walls. |
 | [`riemann1d`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/riemann1d/README.md) | Brio-Wu shock tube in one dimension, close to the ideal-MHD limit. |
 | [`vortex`](https://github.com/amanotk/pic-nix/blob/develop/hybrid/example/qntf/vortex/README.md) | Orszag-Tang vortex in two dimensions, with the Hall effect at small scales. |

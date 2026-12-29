@@ -113,11 +113,16 @@ protected:
   /// non-periodic domain boundary of the chunk, following its MirrorPolicy
   void set_mirror_boundary(const HaloRequest& request);
 
-  /// conducting wall at every non-periodic domain boundary of the chunk, as in the legacy code:
-  /// the mirror boundary, with the electric field and the velocity normal to the wall reversed,
-  /// and the Ohm moments and phase speeds of the reflected flow; the magnetic field is mirrored.
+  /// wall at every non-periodic domain boundary of the chunk, on which the ghost layers hold the
+  /// state rotated by 180 degrees about an axis in the wall (0 = x, 1 = y, 2 = z): the mirror
+  /// boundary, with the components of the velocities and of the fields perpendicular to the axis
+  /// reversed. The rotation is a symmetry of the two-fluid equations, so that neither the plasma,
+  /// the current nor the magnetic flux crosses the wall. The axis is that of the magnetic field
+  /// at the wall; no magnetic flux may cross the wall initially.
+  /// Unlike at a perfect conductor, the electric field along the axis is free. Imposing a perfect
+  /// conductor instead lets a current into the wall and is unstable with warm electrons.
   /// Fluid plasmas only: particles and their moments are not reflected.
-  void set_conducting_boundary(const HaloRequest& request);
+  void set_rotation_boundary(const HaloRequest& request, int axis);
 
 public:
   HybridChunk(Dims3D dims, Bool3D has_dim, int id = 0);
