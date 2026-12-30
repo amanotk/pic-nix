@@ -27,12 +27,16 @@ The Hybrid module is experimental. This note lists what has been done since the 
 - Configuration: `Ny`, `Nz`, `Cy` and `Cz` default to 1 (#122); the examples set `Ns`, and the beam and anisotropy examples take plasma betas (#123).  
 - Generalized hybrid model, with a charged ion fluid next to the kinetic species; the beam example runs it with `core = "fluid"` (#124).  
 - The fluid energies in `history.txt`.  
+- Electron pressure as an independent variable, with the electron entropy of each cell (#145), and a constant resistivity with electron heating (#146).  
+- Magnetic reconnection examples of both models, `qntf/mrx` between walls (#147, #148) and `hybrid/mrx` with two current sheets in a periodic box (#150).  
+- Collisionless shock example `hybrid/shock`, with particle reflection and injection at the domain boundaries (#151).  
 
 ## Open items
 
 ### Numerics
 
-- **HLL phase speed (numerical cooling).** The phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber, several Alfvén speeds in kinetic runs. The dissipation damps the particle noise too strongly and cools the ions: the total energy drops by about 3 % (firehose example, Npc 256) to 9 % (Npc 128), and by 0.4 % in the beam example (t = 100, Npc 512). The loss shrinks with more particles and barely changes with a finer grid. With a fluid bulk plasma (generalized hybrid) it matters more. The choice of phase speed for kinetic runs needs experiments; `history.txt` now gives the total energy directly.  
+- **HLL phase speed (numerical cooling).** The phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber, several Alfvén speeds in kinetic runs. The dissipation damps the particle noise too strongly and cools the ions: the total energy drops by about 3 % (firehose example, Npc 256) to 9 % (Npc 128), and by 0.4 % in the beam example (t = 100, Npc 512). The loss shrinks with more particles and barely changes with a finer grid. With a fluid bulk plasma (generalized hybrid) it matters more. The choice of phase speed for kinetic runs needs experiments; `history.txt` now gives the total energy directly. Further baselines: `hybrid/mrx` loses 2.4 % of its total energy by t = 40, and the default `hybrid/shock` 3.5 % of the energy inflow by t = 20 (8.3 % with cells of 0.5 and 0.9 % with cells of 0.125).  
+- **Negative ion pressure.** The ion pressure of the two-fluid model is what remains of the total energy, and it can become negative where the magnetic energy dominates. `qntf/mrx` on 512 x 256 cells stops at t = 30 without resistivity; with `resistivity` of 0.003 or 0.01 it reaches t = 40, although the pressure still dips slightly below zero at times.  
 
 ### Elliptic solver
 
@@ -50,7 +54,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 - Field output decimation.  
 - The other `picnix` tools (such as `picnix-hdf5-convert`) with Hybrid output.  
 - Electron heating: hyper-resistivity (electron viscosity) with its heating; the constant resistivity is in place. Numerical dissipation does not heat the electrons.  
-- Kinetic magnetic reconnection example (`mrx`); the electron entropy may now vary across the current sheet.  
+- `hybrid/mrx` with a single current sheet between walls, and a generalized-hybrid version of the shock (both optional).  
 - More generalized-hybrid examples, such as the energetic-particle problems of the legacy code (`cosmicray`, `drift`).  
 - The nightly ADIOS2 job runs on `main`, so the Hybrid ADIOS2 tests first run in CI after a release merge (or by hand on `develop`).  
 
