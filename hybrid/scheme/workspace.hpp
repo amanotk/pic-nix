@@ -18,7 +18,7 @@ namespace hybrid
 ///
 /// Scratch storage of the MC2, constrained-transport and Ohm stages, shared by the schemes:
 /// the work state of a stage, the phase speeds, the filter scratch and the MC2 and Ohm work
-/// arrays. Zero-filled on allocation. The PCC2 scheme uses it as it is.
+/// arrays. Zero-filled on allocation. The PCC2 scheme uses it as it is, and AB3 extends it.
 ///
 struct StageWorkspace : Workspace {
   nix::Array5D<float64> phase_cell;           ///< phase speeds at cell centers

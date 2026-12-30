@@ -276,8 +276,11 @@ void HybridOhmCg::apply_preconditioner(Accessor& accessor)
   }
 
   // red, black, red: symmetric Gauss-Seidel from zero in the red-black ordering (a second black
-  // half-sweep would repeat the first). The first red half-sweep sees zero black neighbors, and
-  // each later half-sweep reads only cells of the other color, so z needs no zero fill.
+  // half-sweep would repeat the first). The zero fill is for the walls: a ghost cell there mirrors
+  // the black cell next to it, which the black half-sweep would otherwise read from the last call.
+  for (int i = 0; i < num_chunks; ++i) {
+    work[i].z.fill(0);
+  }
   const auto half_sweep = [&](int target, bool first) {
     for (int i = 0; i < num_chunks; ++i) {
       const auto system = accessor.get_system(i);

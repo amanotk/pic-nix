@@ -123,7 +123,88 @@ struct PeriodicSystem {
     return ohm->get_stats();
   }
 };
+
+///
+/// The system of PeriodicSystem between two boundaries in x: the ghost cells mirror the x component
+/// and average the others to a prescribed value on the boundary, as at a wall or an inflow
+///
+struct BoundedSystem : PeriodicSystem {
+  static constexpr float64 boundary_value[3] = {0.0, 0.3, -0.2};
+
+  struct Accessor : hybrid_test::OhmTestAccessor {
+    std::function<void()> set_boundary;
+
+    bool has_boundary(int) const override
+    {
+      return true;
+    }
+
+    void set_boundary_electric(int) override
+    {
+      set_boundary();
+    }
+  };
+
+  BoundedSystem(int ny, int nx, float64 light_speed) : PeriodicSystem(1, ny, nx, light_speed)
+  {
+    fill_boundary(exact);
+    for (int iy = 1; iy <= ny; ++iy) {
+      for (int ix = 1; ix <= nx; ++ix) {
+        const float64 d = source(1, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
+        for (int c = 0; c < 3; ++c) {
+          source(1, iy, ix, c + 1) =
+              d * exact(1, iy, ix, c) -
+              coeff.laplacian_x * (exact(1, iy, ix - 1, c) + exact(1, iy, ix + 1, c)) -
+              coeff.laplacian_y * (exact(1, iy - 1, ix, c) + exact(1, iy + 1, ix, c));
+        }
+      }
+    }
+  }
+
+  /// ghost cells of an array beyond the boundaries in x
+  void fill_boundary(nix::Array4D<float64>& a) const
+  {
+    for (int iz = 0; iz <= nz + 1; ++iz) {
+      for (int iy = 0; iy <= ny + 1; ++iy) {
+        a(iz, iy, 0, 0)      = a(iz, iy, 1, 0);
+        a(iz, iy, nx + 1, 0) = a(iz, iy, nx, 0);
+        for (int c = 1; c < 3; ++c) {
+          a(iz, iy, 0, c)      = 2 * boundary_value[c] - a(iz, iy, 1, c);
+          a(iz, iy, nx + 1, c) = 2 * boundary_value[c] - a(iz, iy, nx, c);
+        }
+      }
+    }
+  }
+
+  hybrid::OhmSolveStats solve(const hybrid::OhmSolverConfig& config)
+  {
+    Accessor acc;
+    acc.systems.push_back({field, source, 1, nx, 1, ny, 1, nz, {0, 0, 0}});
+    acc.set_boundary = [this]() { fill_boundary(field); };
+    acc.exchange     = [this]() {
+      fill_periodic(field);
+      fill_boundary(field);
+    };
+    auto             ohm = hybrid::make_ohm_solver({nz, ny, nx}, coeff, config);
+    elliptic::Solver solver(ohm);
+    REQUIRE(solver.solve(acc) == 0);
+    return ohm->get_stats();
+  }
+};
 } // namespace
+
+TEST_CASE("CG solves a system between two boundaries with every preconditioner")
+{
+  for (const auto& preconditioner : hybrid::HybridOhmCg::preconditioner_names()) {
+    DYNAMIC_SECTION(preconditioner)
+    {
+      BoundedSystem system(6, 8, 1.0);
+      const auto    stats = system.solve({"cg", 100, 1.0e-12, preconditioner});
+      REQUIRE(stats.converged);
+      REQUIRE(system.error() < 1.0e-10);
+    }
+  }
+}
 
 TEST_CASE("CG solves manufactured periodic systems with every preconditioner")
 {

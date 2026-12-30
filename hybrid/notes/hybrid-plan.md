@@ -31,14 +31,14 @@ The Hybrid module is experimental. This note lists what has been done since the 
 - Magnetic reconnection examples of both models, `qntf/mrx` between walls (#147, #148) and `hybrid/mrx` with two current sheets in a periodic box (#150).  
 - Collisionless shock example `hybrid/shock`, with particle reflection and injection at the domain boundaries (#151).  
 - The 1-2-1 filter in `nix`, for PIC as well (#153), and the operators of the magnetic field at the cell corners (#154).  
-- The `ab3` scheme of the standard hybrid model: one particle push and one solution of Ohm's law per step, finite differences instead of HLL (#155), with walls and inflow in the `shock` example.  
+- The `ab3` scheme of the standard hybrid model: one particle push and one solution of Ohm's law per step, finite differences instead of HLL (#155), with walls and inflow in the `shock` example (#156) and a time step check of its own (#157).  
 
 ## Open items
 
 ### Numerics
 
 - **HLL phase speed (numerical cooling).** The phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber, several Alfvén speeds in kinetic runs. The dissipation damps the particle noise too strongly and cools the ions: the total energy drops by about 3 % (firehose example, Npc 256) to 9 % (Npc 128), and by 0.4 % in the beam example (t = 100, Npc 512). The loss shrinks with more particles and barely changes with a finer grid. With a fluid bulk plasma (generalized hybrid) it matters more. The choice of phase speed for kinetic runs needs experiments; `history.txt` now gives the total energy directly. Further baselines: `hybrid/mrx` loses 2.4 % of its total energy by t = 40, and the default `hybrid/shock` 3.8 % of the energy inflow by t = 20 (8.3 % with cells of 0.5 and 0.9 % with cells of 0.125). The `ab3` scheme has no HLL dissipation.  
-- **`ab3` scheme.** The default of the hybrid model; `pcc2` remains for an ion fluid. Left to do: a scaling test on a cluster. The Adams-Bashforth step limits the advection of the electron entropy to 3/11 of a cell per step, the strictest limit in reconnection (only a warning now); a one-step upwind scheme with the velocity at the half step would allow one cell. Later: an ion fluid, with which `pcc2` could go. Baseline: a small `hybrid/mrx` (128 x 128 cells of 0.2, t = 25) loses 7.1 % of the released magnetic energy.  
+- **`ab3` scheme.** The default of the hybrid model; `pcc2` remains for an ion fluid. Left to do: a scaling test on a cluster. The Adams-Bashforth step limits the advection of the electron entropy to 3/11 of a cell per step, the strictest limit in reconnection (only a warning now); a one-step upwind scheme with the velocity at the half step would allow one cell. Later: an ion fluid, with which `pcc2` could go; a prototype works where the cells resolve the ion scale but fails at strong fluid shocks on coarser grids (#160). The reasons for the magnetic field at the cell corners are in #161. Baseline: a small `hybrid/mrx` (128 x 128 cells of 0.2, t = 25) loses 7.1 % of the released magnetic energy.  
 - **Negative ion pressure.** The ion pressure of the two-fluid model is what remains of the total energy, and it can become negative where the magnetic energy dominates. `qntf/mrx` on 512 x 256 cells stops at t = 30 without resistivity; with `resistivity` of 0.003 or 0.01 it reaches t = 40, although the pressure still dips slightly below zero at times.  
 
 ### Elliptic solver
@@ -63,7 +63,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 
 ### Long term
 
-- A kinetic model with the full Maxwell equations (with the displacement current).  
+- A kinetic model with the full Maxwell equations (with the displacement current) and a reduced speed of light, on the grid of `ab3`, where its implicit field solve is local; first tests are in #161.  
 
 ## Not planned
 
