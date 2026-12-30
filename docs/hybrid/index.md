@@ -18,7 +18,7 @@ and to `qntf` otherwise:
 
 | Model | Ions | Integrator | Typical use |
 | --- | --- | --- | --- |
-| Hybrid | Kinetic particles (`Ns > 0`) | Predictor-corrector, `pcc2`, or Adams-Bashforth, `ab3` | Ion-scale instabilities and waves |
+| Hybrid | Kinetic particles (`Ns > 0`) | Adams-Bashforth, `ab3`, or predictor-corrector, `pcc2` | Ion-scale instabilities and waves |
 | Quasi-neutral two-fluid | Fluid (`Ns = 0`) | Third-order Runge-Kutta, `rk3` | Fluid problems with the Hall effect and electron inertia |
 
 In both models the electrons are a fluid with a finite mass, and the electric

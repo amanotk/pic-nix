@@ -28,6 +28,7 @@
     random_seed = 42
 
 [parameter]
+  scheme = "pcc2"
   core = 'fluid'
   Nx = 8
   Ny = 4

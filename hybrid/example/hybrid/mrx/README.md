@@ -23,7 +23,7 @@ in units of the Alfvén speed (upper sign for the lower sheet), and the backgrou
 The run starts from the perturbation $`A_z = -\delta A \cos(2 \pi x / L_x) \sin(2 \pi y / L_y)`$, which makes an X-line at $x = 0$ on each sheet; the electrons carry its current.  
 Each half of the box is the setup of the two-fluid example [`qntf/mrx`](../../qntf/mrx/README.md), so the two runs can be compared.  
 
-There is no resistivity by default: the electron inertia and the numerical dissipation break the field lines.  
+There is no resistivity by default: the electron inertia breaks the field lines, together with the numerical dissipation of the scheme.  
 
 ## Running  
 

@@ -82,7 +82,7 @@ inline const char* model_name(ModelKind kind)
 inline std::vector<std::string> model_schemes(ModelKind kind)
 {
   return kind == ModelKind::Qntf ? std::vector<std::string>{"rk3"}
-                                 : std::vector<std::string>{"pcc2", "ab3"};
+                                 : std::vector<std::string>{"ab3", "pcc2"};
 }
 
 /// units from the configuration parameters (`cc` and `gamma` are required, `di` defaults to 1 and

@@ -66,14 +66,17 @@ serves as a starting guess.
 
 ## Schemes of the hybrid model
 
-| | `scheme = "pcc2"` (default) | `scheme = "ab3"` |
+| | `scheme = "ab3"` (default) | `scheme = "pcc2"` |
 | --- | --- | --- |
-| Time integration | Predictor and two correctors | $`\boldsymbol{E}`$ at the half step extrapolated from the last three steps (Adams-Bashforth) |
-| Particle pushes per step | 2 | 1 |
-| Solutions of Ohm's law per step | 3 | 1 |
-| Magnetic field | At the cell faces | At the cell corners |
-| Faraday's law | HLL, with numerical dissipation | Finite differences, without dissipation |
-| Ion fluid (generalized hybrid) | Yes | No |
+| Time integration | $`\boldsymbol{E}`$ at the half step extrapolated from the last three steps (Adams-Bashforth) | Predictor and two correctors |
+| Particle pushes per step | 1 | 2 |
+| Solutions of Ohm's law per step | 1 | 3 |
+| Magnetic field | At the cell corners | At the cell faces |
+| Faraday's law | Finite differences, without dissipation | HLL, with numerical dissipation |
+| Ion fluid (generalized hybrid) | No | Yes |
+
+With an ion fluid, `scheme = "pcc2"` must be given: a run with the default scheme stops
+at the start.  
 
 With `ab3`, everything but the magnetic field is at the cell centers. A
 derivative is the difference across one cell, averaged over the neighbors in the
@@ -168,9 +171,9 @@ The Hybrid module reads these `[parameter]` keys:
 | --- | --- | --- |
 | `Ns` | `0` | Number of kinetic ion species. An example that fixes it fills it in, and then rejects another value. |
 | `model` | `"hybrid"` if `Ns > 0`, else `"qntf"` | Model: `"qntf"` requires `Ns = 0`, `"hybrid"` requires `Ns > 0`. |
-| `scheme` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; `"pcc2"` or [`"ab3"`](#schemes-of-the-hybrid-model) for `hybrid`, `"rk3"` for `qntf`. The former name `integrator` is still accepted, but not together with `scheme`. |
+| `scheme` | `"ab3"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; [`"ab3"` or `"pcc2"`](#schemes-of-the-hybrid-model) for `hybrid`, `"rk3"` for `qntf`. The former name `integrator` is still accepted, but not together with `scheme`. |
 | `moment_filter` | `2` | Passes of the 1-2-1 filter on the ion moments; `hybrid` model only. |
-| `electric_filter` | `2` for `pcc2`, `1` for `ab3` | Passes of the 1-2-1 filter on the electric field; `hybrid` model only. |
+| `electric_filter` | `1` for `ab3`, `2` for `pcc2` | Passes of the 1-2-1 filter on the electric field; `hybrid` model only. |
 | `cc` | Required | Speed of light; positive. |
 | `gamma` | Required | Adiabatic index; above one. |
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |

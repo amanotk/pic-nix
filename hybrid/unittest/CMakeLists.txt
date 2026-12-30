@@ -892,12 +892,11 @@ if(TARGET hybrid_beam)
   # the beam with a fluid core (generalized hybrid); time step 1.0e-2
   add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 hybrid_beam)
 
-  # the ab3 scheme rejects the fluid core
+  # the default scheme, ab3, rejects the fluid core
   file(READ ${HYBRID_CONFIG_DIR}/hybrid/beam_fluid.toml beam_fluid_toml)
-  string(REPLACE "[parameter]\n" "[parameter]\n  scheme = 'ab3'\n" beam_fluid_ab3_toml
-    "${beam_fluid_toml}")
+  string(REPLACE "  scheme = \"pcc2\"\n" "" beam_fluid_ab3_toml "${beam_fluid_toml}")
   if(beam_fluid_ab3_toml STREQUAL beam_fluid_toml)
-    message(FATAL_ERROR "beam_fluid.toml has no [parameter] table for the ab3 test")
+    message(FATAL_ERROR "beam_fluid.toml does not set the scheme pcc2 for the ab3 test")
   endif()
   set(HYBRID_BEAM_FLUID_AB3_CONFIG ${CMAKE_CURRENT_BINARY_DIR}/config/beam_fluid_ab3.toml)
   file(WRITE ${HYBRID_BEAM_FLUID_AB3_CONFIG} "${beam_fluid_ab3_toml}")

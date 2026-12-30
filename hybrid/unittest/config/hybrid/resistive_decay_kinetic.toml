@@ -24,6 +24,7 @@
     interval = 1000
 
 [parameter]
+  scheme = "pcc2"
   Nx = 32
   Ny = 1
   Nz = 1
