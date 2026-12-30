@@ -18,7 +18,8 @@ these configurations, `hybrid/unittest/config/<model>/<name>.toml`; see
 
 ## Hybrid model
 
-Kinetic ions with the `pcc2` scheme. The one-dimensional examples `beam` and
+Kinetic ions with the `pcc2` scheme by default; `beam` with kinetic core ions,
+`anisotropy` and `mrx` also run with `scheme = "ab3"`. The one-dimensional examples `beam` and
 `anisotropy` compare the mode growth with linear theory.  
 
 | Example | Problem |

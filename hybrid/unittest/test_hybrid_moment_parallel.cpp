@@ -215,7 +215,8 @@ public:
 
   void update()
   {
-    hybrid::component::update_kinetic_moments(*this, model_.num_kinetic_species);
+    hybrid::component::update_kinetic_moments(*this, model_.num_kinetic_species,
+                                              model_.moment_filter);
   }
 
   const ChunkVec& chunk_vector() const

@@ -59,8 +59,10 @@ struct Model {
   Units       units               = {};
   bool        ion_fluid           = false; ///< the ion fluid carries charge
   int         num_kinetic_species = 0;
-  std::string scheme;          ///< time integration scheme (`scheme` key)
-  float64     resistivity = 0; ///< eta of E = (eta / c) curl B (`resistivity` key)
+  std::string scheme;              ///< time integration scheme (`scheme` key)
+  float64     resistivity     = 0; ///< eta of E = (eta / c) curl B (`resistivity` key)
+  int         moment_filter   = 2; ///< filter passes on the kinetic moments (`moment_filter` key)
+  int         electric_filter = 2; ///< filter passes on E after Ohm's law (`electric_filter` key)
 
   /// charge-to-mass ratio of the ion fluid: zero without a charged ion fluid (standard hybrid).
   /// Kinetic charges use units.ion_charge_to_mass() instead.
@@ -80,7 +82,7 @@ inline const char* model_name(ModelKind kind)
 inline std::vector<std::string> model_schemes(ModelKind kind)
 {
   return kind == ModelKind::Qntf ? std::vector<std::string>{"rk3"}
-                                 : std::vector<std::string>{"pcc2"};
+                                 : std::vector<std::string>{"pcc2", "ab3"};
 }
 
 /// units from the configuration parameters (`cc` and `gamma` are required, `di` defaults to 1 and
@@ -98,8 +100,9 @@ inline Units make_units(const nix::json& parameter)
 /// `model` to `qntf` for `Ns = 0` and `hybrid` otherwise. A `qntf` model needs `Ns = 0`, a
 /// `hybrid` model `Ns > 0`. `scheme` defaults to the first scheme of the model and must be one of
 /// them; `integrator` is accepted as its former name and renamed to `scheme`, and giving both is
-/// an error. `lp` is likewise the former name of `di`. `cc`, `di` and `mie` must be positive and
-/// finite, and `gamma` finite and above one, where given.
+/// an error. `moment_filter` and `electric_filter` of a `hybrid` model default to the filter
+/// passes of the scheme. `lp` is likewise the former name of `di`. `cc`, `di` and `mie` must be
+/// positive and finite, and `gamma` finite and above one, where given.
 ///
 /// @return false after writing the reason to error if the parameters are invalid
 ///
@@ -164,6 +167,27 @@ inline bool normalize_parameters(nix::json& parameter, std::ostream& error)
     return false;
   }
 
+  // passes of the 1-2-1 filter
+  const bool ab3 = parameter["scheme"] == "ab3";
+  for (const auto& [name, passes] :
+       {std::pair<const char*, int>{"moment_filter", 2}, {"electric_filter", ab3 ? 1 : 2}}) {
+    if (kind == ModelKind::Qntf) {
+      if (parameter.contains(name)) {
+        error << "Hybrid `" << name << "` applies only to the model \"hybrid\"\n";
+        return false;
+      }
+      continue;
+    }
+    if (!parameter.contains(name)) {
+      parameter[name] = passes;
+    }
+    if (!parameter[name].is_number_integer() || parameter[name].get<int>() < 0) {
+      error << "Hybrid `" << name << "` (the number of filter passes) must be a nonnegative "
+            << "integer\n";
+      return false;
+    }
+  }
+
   // ion inertial length; `lp` is its former name
   if (parameter.contains("lp")) {
     if (parameter.contains("di")) {
@@ -217,6 +241,8 @@ inline Model make_model(const nix::json& parameter)
   model.ion_fluid           = model.kind == ModelKind::Qntf;
   model.scheme              = parameter.at("scheme").get<std::string>();
   model.resistivity         = parameter.value("resistivity", 0.0);
+  model.moment_filter       = parameter.value("moment_filter", model.moment_filter);
+  model.electric_filter     = parameter.value("electric_filter", model.electric_filter);
   return model;
 }
 } // namespace hybrid

@@ -3,6 +3,9 @@
 
 #include "hybrid_halo.hpp"
 
+#include "engine/corner.hpp"
+#include "engine/interpolation.hpp"
+
 #include "nix/xtensor/xtensor_halo3d.hpp"
 
 #include <xtensor/xstrided_view.hpp>
@@ -21,7 +24,7 @@ namespace hybrid
 {
 HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
     : base_type(dims, has_dim, id), order(particle_order), num_species(0), light_speed(0),
-      adiabatic_index(0)
+      adiabatic_index(0), magnetic_grid(MagneticGrid::Face), history_count(0)
 {
   load.resize(NumLoadModes);
   mpibufvec.resize(NumBoundaryModes);
@@ -62,7 +65,10 @@ HybridChunk::StateView HybridChunk::state()
           electron_entropy,
           moment_kinetic,
           current_kinetic,
-          particles};
+          particles,
+          magnetic_grid,
+          history,
+          history_count};
   // clang-format on
 }
 
@@ -110,6 +116,8 @@ int HybridChunk::pack(void* buffer, int address)
   count += nix::memcpy_count(buffer, &num_species, sizeof(num_species), count, 0);
   count += nix::memcpy_count(buffer, &light_speed, sizeof(light_speed), count, 0);
   count += nix::memcpy_count(buffer, &adiabatic_index, sizeof(adiabatic_index), count, 0);
+  count += nix::memcpy_count(buffer, &magnetic_grid, sizeof(magnetic_grid), count, 0);
+  count += nix::memcpy_count(buffer, &history_count, sizeof(history_count), count, 0);
 
   auto pack_array = [&](auto& array) {
     using value_type = typename std::decay_t<decltype(array)>::value_type;
@@ -122,6 +130,7 @@ int HybridChunk::pack(void* buffer, int address)
   pack_array(electron_entropy);
   pack_array(moment_kinetic);
   pack_array(current_kinetic);
+  pack_array(history);
 
   for (auto& particle : particles) {
     count = particle->pack(buffer, count);
@@ -138,8 +147,13 @@ int HybridChunk::unpack(void* buffer, int address)
   count += nix::memcpy_count(&num_species, buffer, sizeof(num_species), 0, count);
   count += nix::memcpy_count(&light_speed, buffer, sizeof(light_speed), 0, count);
   count += nix::memcpy_count(&adiabatic_index, buffer, sizeof(adiabatic_index), 0, count);
+  count += nix::memcpy_count(&magnetic_grid, buffer, sizeof(magnetic_grid), 0, count);
+  // allocate() resets the number of steps in the history
+  int steps = 0;
+  count += nix::memcpy_count(&steps, buffer, sizeof(steps), 0, count);
 
   allocate();
+  history_count = steps;
 
   auto unpack_array = [&](auto& array) {
     using value_type = typename std::decay_t<decltype(array)>::value_type;
@@ -152,6 +166,7 @@ int HybridChunk::unpack(void* buffer, int address)
   unpack_array(electron_entropy);
   unpack_array(moment_kinetic);
   unpack_array(current_kinetic);
+  unpack_array(history);
 
   particles.resize(num_species);
   for (auto& particle : particles) {
@@ -182,6 +197,14 @@ void HybridChunk::allocate()
   electron_entropy.fill(0);
   moment_kinetic.fill(0);
   current_kinetic.fill(0);
+
+  if (magnetic_grid == MagneticGrid::Corner) {
+    history.resize({nz, ny, nx, num_history_components});
+  } else {
+    history.resize({0, 0, 0, 0});
+  }
+  history.fill(0);
+  history_count = 0;
 
   // the state is new: a previous workspace would hold scratch of another chunk state
   workspace_.reset();
@@ -434,6 +457,8 @@ void HybridChunk::setup(nix::json& config)
   num_species     = config.value("Ns", 0);
   light_speed     = config["cc"].get<float64>();
   adiabatic_index = config["gamma"].get<float64>();
+  magnetic_grid =
+      config.value("scheme", std::string()) == "ab3" ? MagneticGrid::Corner : MagneticGrid::Face;
   if (num_species < 0) {
     throw std::invalid_argument("Hybrid setup requires a nonnegative number of species");
   }
@@ -461,6 +486,29 @@ void HybridChunk::setup(nix::json& config)
 
   allocate_mpi_buffers();
   reset_load();
+}
+
+void HybridChunk::add_corner_magnetic(const nix::Array4D<float64>& potential)
+{
+  if (magnetic_grid != MagneticGrid::Corner) {
+    throw std::logic_error("HybridChunk has no magnetic field at the cell corners");
+  }
+  const engine::GridSpacing spacing = {delx, dely, delz};
+  engine::dispatch_dimensions(has_zdim(), has_ydim(), has_xdim(), [&](auto z, auto y, auto x) {
+    using Operator =
+        engine::CornerOperator<decltype(z)::value, decltype(y)::value, decltype(x)::value>;
+    for (int iz = 0; iz < static_cast<int>(potential.shape()[0]) - Operator::nz; ++iz) {
+      for (int iy = 0; iy < static_cast<int>(potential.shape()[1]) - Operator::ny; ++iy) {
+        for (int ix = 0; ix < static_cast<int>(potential.shape()[2]) - Operator::nx; ++ix) {
+          float64 curl[num_vector_components];
+          Operator::curl_at_corner(potential, iz, iy, ix, 0, spacing, curl);
+          for (int c = 0; c < num_vector_components; ++c) {
+            field_staggered(iz, iy, ix, field_component::magnetic_x + c) += curl[c];
+          }
+        }
+      }
+    }
+  });
 }
 
 namespace

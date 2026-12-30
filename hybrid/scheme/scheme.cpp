@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "scheme.hpp"
 
+#include "ab3.hpp"
 #include "pcc2.hpp"
 #include "rk3.hpp"
 
@@ -40,6 +41,9 @@ std::unique_ptr<Scheme> make_scheme(const Model& model)
   }
   if (model.kind == ModelKind::Hybrid && name == "pcc2") {
     return std::make_unique<HybridPcc2Scheme>();
+  }
+  if (model.kind == ModelKind::Hybrid && name == "ab3") {
+    return std::make_unique<HybridAb3Scheme>();
   }
   throw std::invalid_argument("Hybrid model \"" + std::string(model_name(model.kind)) +
                               "\" has no scheme \"" + name + "\"");

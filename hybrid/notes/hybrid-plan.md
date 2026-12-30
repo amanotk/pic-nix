@@ -10,12 +10,12 @@ The Hybrid module is experimental. This note lists what has been done since the 
 | `hybrid_chunk.*` | accepted state (fluid, fields, electron entropy, kinetic moments, particles), serialization, halo exchange of a `HaloRequest`, physical boundaries; it owns a `Workspace` but does not know its type |
 | `hybrid_model.hpp` | `Units` (`cc`, `di`, `mie`, `gamma`), `Model` (`qntf` or `hybrid`, kinetic species, charged ion fluid, `scheme`), and the normalization of the configuration |
 | `hybrid_cfgparser.hpp` | configuration checks, and the parameters an example fixes (`delh` from the domain length, `Ns` from the species count) |
-| `scheme/scheme.hpp` | the `Scheme` interface (create the workspace of a chunk, initialize, step) and `make_scheme()`; `QntfRk3Scheme` (`rk3.*`) and `HybridPcc2Scheme` (`pcc2.*`) |
-| `scheme/workspace.*` | `StageWorkspace` (PCC2) and `Rk3Workspace`, the scratch arrays of a step and their halo requests |
+| `scheme/scheme.hpp` | the `Scheme` interface (create the workspace of a chunk, initialize, step) and `make_scheme()`; `QntfRk3Scheme` (`rk3.*`), `HybridPcc2Scheme` (`pcc2.*`) and `HybridAb3Scheme` (`ab3.*`) |
+| `scheme/workspace.*` | `StageWorkspace` (PCC2 and AB3) and `Rk3Workspace`, the scratch arrays of a step and their halo requests |
 | `scheme/services.hpp` | `SchemeServices`, the narrow interface through which schemes and components reach the application |
 | `scheme/{phase_speed,field_fluid,ohm,kinetic}.*` | the components a scheme calls |
 | `ohm/` | the Ohm's law solver behind `elliptic::Solver`, as PIC's Poisson solver: `HybridOhm` (an `elliptic::SolverInterface`) and its `Accessor`, the backends (`HybridOhmGs`, `HybridOhmCg`, `HybridOhmPetsc`), and `make_ohm_solver()` (`ohm_solver`) |
-| `engine/` | the numerical kernels: MC2 (`engine::Mc2Solver`), the Ohm moments and source term, phase speeds, fluid primitives, electron entropy advection, particle push and moments |
+| `engine/` | the numerical kernels: MC2 (`engine::Mc2Solver`), the operators of the corner magnetic field (`corner.hpp`), the Ohm moments and source term, phase speeds, fluid primitives, electron entropy advection, particle push and moments |
 | `diag/` | the `history`, `field`, `fluid` and `particle` diagnostics, in the `mpiio`, `posix` and `adios` I/O modes |
 
 ## Done (December 2026)
@@ -30,12 +30,15 @@ The Hybrid module is experimental. This note lists what has been done since the 
 - Electron pressure as an independent variable, with the electron entropy of each cell (#145), and a constant resistivity with electron heating (#146).  
 - Magnetic reconnection examples of both models, `qntf/mrx` between walls (#147, #148) and `hybrid/mrx` with two current sheets in a periodic box (#150).  
 - Collisionless shock example `hybrid/shock`, with particle reflection and injection at the domain boundaries (#151).  
+- The 1-2-1 filter in `nix`, for PIC as well (#153), and the operators of the magnetic field at the cell corners (#154).  
+- The `ab3` scheme of the standard hybrid model for periodic domains: one particle push and one solution of Ohm's law per step, finite differences instead of HLL.  
 
 ## Open items
 
 ### Numerics
 
-- **HLL phase speed (numerical cooling).** The phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber, several Alfvén speeds in kinetic runs. The dissipation damps the particle noise too strongly and cools the ions: the total energy drops by about 3 % (firehose example, Npc 256) to 9 % (Npc 128), and by 0.4 % in the beam example (t = 100, Npc 512). The loss shrinks with more particles and barely changes with a finer grid. With a fluid bulk plasma (generalized hybrid) it matters more. The choice of phase speed for kinetic runs needs experiments; `history.txt` now gives the total energy directly. Further baselines: `hybrid/mrx` loses 2.4 % of its total energy by t = 40, and the default `hybrid/shock` 3.5 % of the energy inflow by t = 20 (8.3 % with cells of 0.5 and 0.9 % with cells of 0.125).  
+- **HLL phase speed (numerical cooling).** The phase speed is the two-fluid fast/whistler speed at the grid Nyquist wavenumber, several Alfvén speeds in kinetic runs. The dissipation damps the particle noise too strongly and cools the ions: the total energy drops by about 3 % (firehose example, Npc 256) to 9 % (Npc 128), and by 0.4 % in the beam example (t = 100, Npc 512). The loss shrinks with more particles and barely changes with a finer grid. With a fluid bulk plasma (generalized hybrid) it matters more. The choice of phase speed for kinetic runs needs experiments; `history.txt` now gives the total energy directly. Further baselines: `hybrid/mrx` loses 2.4 % of its total energy by t = 40, and the default `hybrid/shock` 3.8 % of the energy inflow by t = 20 (8.3 % with cells of 0.5 and 0.9 % with cells of 0.125). The `ab3` scheme has no HLL dissipation.  
+- **`ab3` scheme.** Left to do: the domain boundaries (with the `shock` example), a time step check for this scheme (it now uses the one of `pcc2`), a scaling test, and the choice of the default. Later: an ion fluid, with which `pcc2` could go. Baseline: a small `hybrid/mrx` (128 x 128 cells of 0.2, t = 25) loses 7.1 % of the released magnetic energy.  
 - **Negative ion pressure.** The ion pressure of the two-fluid model is what remains of the total energy, and it can become negative where the magnetic energy dominates. `qntf/mrx` on 512 x 256 cells stops at t = 30 without resistivity; with `resistivity` of 0.003 or 0.01 it reaches t = 40, although the pressure still dips slightly below zero at times.  
 
 ### Elliptic solver

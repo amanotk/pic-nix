@@ -103,6 +103,12 @@ inline constexpr int current_y = 2;
 inline constexpr int current_z = 3;
 } // namespace current_component
 
+/// where the magnetic field `field_staggered` of a chunk is
+enum class MagneticGrid : int {
+  Face,   ///< each component at the cell face normal to it (HLL schemes)
+  Corner, ///< every component at the cell corner (ab3)
+};
+
 enum LoadMode {
   LoadCell,
   LoadParticle,

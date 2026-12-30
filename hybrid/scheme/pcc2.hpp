@@ -9,7 +9,7 @@ namespace hybrid
 ///
 /// Second-order predictor-corrector-corrector scheme for kinetic ions and fluid electrons
 /// (Kunz et al., J. Comput. Phys., 2014): three field and fluid advances, each followed by Ohm's
-/// law with two filter passes; the particles are pushed in the correctors.
+/// law with filter passes; the particles are pushed in the correctors.
 ///
 class HybridPcc2Scheme final : public Scheme
 {

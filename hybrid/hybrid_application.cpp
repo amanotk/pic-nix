@@ -382,6 +382,14 @@ void HybridApplication::check_chunk_model() const
                       chunk_ptr->get_id(), data.light_speed, data.adiabatic_index, model_.units.cc,
                       model_.units.gamma));
     }
+    const auto grid = model_.scheme == "ab3" ? MagneticGrid::Corner : MagneticGrid::Face;
+    if (data.magnetic_grid != grid) {
+      throw std::invalid_argument(
+          fmt::format("Hybrid chunk {} does not have the magnetic field on the grid of scheme = "
+                      "\"{}\": a checkpoint of \"ab3\" can only be restarted with \"ab3\", and "
+                      "one of another scheme not with it",
+                      chunk_ptr->get_id(), model_.scheme));
+    }
     for (int species = 0; species < num_species; ++species) {
       const auto& particle = *data.particles[species];
       if (!std::isfinite(particle.m) || particle.m <= 0 || !std::isfinite(particle.q)) {

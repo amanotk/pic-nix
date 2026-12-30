@@ -29,6 +29,7 @@ add_library(hybrid STATIC
   ohm/hybrid_ohm_factory.cpp
   ohm/hybrid_ohm_gs.cpp
   $<$<BOOL:${PICNIX_ENABLE_PETSC}>:ohm/hybrid_ohm_petsc.cpp>
+  scheme/ab3.cpp
   scheme/field_fluid.cpp
   scheme/kinetic.cpp
   scheme/ohm.cpp
