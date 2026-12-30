@@ -193,8 +193,8 @@ TEST_CASE("HybridCfgParser fills in the scheme and accepts its former name")
   REQUIRE(qntf["parameter"]["scheme"] == "rk3");
   auto kinetic = model_configuration({{"Ns", 1}});
   REQUIRE(normalizes(kinetic));
-  REQUIRE(kinetic["parameter"]["scheme"] == "pcc2");
-  REQUIRE(hybrid::make_model(kinetic["parameter"]).scheme == "pcc2");
+  REQUIRE(kinetic["parameter"]["scheme"] == "ab3");
+  REQUIRE(hybrid::make_model(kinetic["parameter"]).scheme == "ab3");
 
   // `integrator` is renamed to `scheme`
   auto former = model_configuration({{"integrator", "rk3"}});
@@ -218,7 +218,8 @@ TEST_CASE("HybridCfgParser fills in the filter passes of the scheme")
     const auto model = hybrid::make_model(object["parameter"]);
     return std::pair<int, int>{model.moment_filter, model.electric_filter};
   };
-  REQUIRE(passes({{"Ns", 1}}) == std::pair{2, 2});
+  REQUIRE(passes({{"Ns", 1}}) == std::pair{2, 1});
+  REQUIRE(passes({{"Ns", 1}, {"scheme", "pcc2"}}) == std::pair{2, 2});
   REQUIRE(passes({{"Ns", 1}, {"scheme", "ab3"}}) == std::pair{2, 1});
   REQUIRE(passes({{"Ns", 1}, {"scheme", "ab3"}, {"moment_filter", 3}, {"electric_filter", 0}}) ==
           std::pair{3, 0});
@@ -296,7 +297,7 @@ TEST_CASE("Hybrid models choose their scheme")
 
   hybrid::Model kinetic;
   kinetic.kind = hybrid::ModelKind::Hybrid;
-  REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "pcc2");
+  REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "ab3");
 
   // a scheme named for the model, and one the model does not have
   kinetic.scheme = "pcc2";

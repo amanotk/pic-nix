@@ -25,6 +25,7 @@
     random_seed = 42
 
 [parameter]
+  scheme = "pcc2"
   Nx = 16
   Ny = 16
   Nz = 1
