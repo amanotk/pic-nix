@@ -109,6 +109,40 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   REQUIRE(chunk.load[hybrid::LoadParticle] == 0.0);
 }
 
+TEST_CASE("HybridChunk serialization preserves the time history of the ab3 scheme")
+{
+  // only a chunk of the ab3 scheme has a history
+  REQUIRE(make_chunk().state().magnetic_grid == hybrid::MagneticGrid::Face);
+  REQUIRE(make_chunk().state().history.size() == 0);
+
+  const Dims3D dims{2, 3, 4};
+  const Bool3D has_dim{true, true, true};
+  const int    offset[3] = {0, 0, 0};
+  const int    global[3] = {2, 3, 4};
+  nix::json    config    = {
+      {"Ns", 1}, {"cc", 20.0}, {"gamma", 5.0 / 3.0}, {"delh", 1.0}, {"scheme", "ab3"}};
+  TestChunk source(dims, has_dim);
+  source.set_global_context(offset, global);
+  source.setup(config);
+
+  auto src = source.state();
+  REQUIRE(src.magnetic_grid == hybrid::MagneticGrid::Corner);
+  REQUIRE(src.history.shape() == std::array<size_t, 4>{6, 7, 8, 8});
+  REQUIRE(src.history_count == 0);
+  fill_sequence(src.history, 80);
+  src.history_count = 2;
+
+  std::vector<uint8_t> buffer(source.pack(nullptr, 0));
+  source.pack(buffer.data(), 0);
+  TestChunk restored(dims, has_dim);
+  REQUIRE(restored.unpack(buffer.data(), 0) == static_cast<int>(buffer.size()));
+
+  auto dst = restored.state();
+  REQUIRE(dst.magnetic_grid == hybrid::MagneticGrid::Corner);
+  REQUIRE(dst.history_count == 2);
+  REQUIRE(arrays_equal(dst.history, src.history));
+}
+
 TEST_CASE("HybridChunk serialization preserves accepted state only")
 {
   auto source = make_chunk();
@@ -328,6 +362,19 @@ TEST_CASE("HybridChunk without kinetic species has a zero kinetic current")
   REQUIRE(data.current_kinetic.shape() == std::array<size_t, 4>{5, 7, 8, 4});
   REQUIRE(array_is_zero(data.current_kinetic));
   REQUIRE(array_is_zero(data.moment_kinetic));
+}
+
+TEST_CASE("HybridChunk rejects the mirror boundary for the corner magnetic field")
+{
+  const int     offset[3] = {0, 0, 0};
+  const int     global[3] = {1, 1, 8};
+  BoundaryChunk chunk({1, 1, 8}, {false, false, true}, 1);
+  nix::json     config = {
+      {"Ns", 1}, {"cc", 1.0e+4}, {"gamma", 5.0 / 3.0}, {"delh", 0.25}, {"scheme", "ab3"}};
+  chunk.set_global_context(offset, global);
+  chunk.setup(config);
+  REQUIRE_THROWS_AS(chunk.set_mirror_boundary(hybrid::HybridChunk::halo_field_staggered()),
+                    std::logic_error);
 }
 
 TEST_CASE("HybridChunk rotation wall reverses the components perpendicular to the axis")

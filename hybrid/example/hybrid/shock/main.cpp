@@ -87,6 +87,7 @@ public:
         {"u0", u0},
         {"vti", vti},
         {"field", {0.0, -u0 * bz / light_speed, u0 * by / light_speed, bx, by, bz}},
+        {"stress", hybrid::make_units(config).ion_charge_to_mass() * (vti * vti - mie * pre)},
         {"entropy", pre / std::pow(roe, adiabatic_index)},
         {"random_seed", option.value("random_seed", 42)},
         {"random_count", 0},
@@ -313,9 +314,19 @@ private:
         set_component(array, ix, mirror, fc::magnetic_y, +1);
         set_component(array, ix, mirror, fc::magnetic_z, +1);
       }
-    } else if (name == "field_staggered" || name == "work_field_staggered") {
+    } else if (name == "faraday_electric") {
+      // tangential E zero on the wall as above, but the normal one mirrored
       for (int ix = 0; ix <= last; ++ix) {
         const int mirror = 2 * last + 1 - ix;
+        set_component(array, ix, mirror, fc::electric_x, +1);
+        set_component(array, ix, mirror, fc::electric_y, -1);
+        set_component(array, ix, mirror, fc::electric_z, -1);
+      }
+    } else if (name == "field_staggered" || name == "work_field_staggered") {
+      // the corners of index last are on the wall and follow from Faraday's law
+      const int corner = magnetic_grid == hybrid::MagneticGrid::Corner ? 1 : 0;
+      for (int ix = 0; ix <= last - corner; ++ix) {
+        const int mirror = 2 * last + 1 - corner - ix;
         xt::view(array, xt::all(), xt::all(), ix, static_cast<int>(fc::magnetic_x)) = bx;
         set_component(array, ix, mirror, fc::magnetic_y, +1);
         set_component(array, ix, mirror, fc::magnetic_z, +1);
@@ -333,8 +344,15 @@ private:
     const int  end      = static_cast<int>(array.shape()[2]);
     const auto upstream = option["boundary"]["field"].template get<std::array<float64, 6>>();
 
+    const bool corner = magnetic_grid == hybrid::MagneticGrid::Corner;
+
     const auto fill = [&](int ix, int c, float64 value) {
       xt::view(array, xt::all(), xt::all(), ix, c) = value;
+    };
+    // the mean of the cells on both sides of the boundary is the given value
+    const auto reflect = [&](int ix, int c, float64 value) {
+      set_component(array, ix, 2 * last + 1 - ix, c, -1);
+      xt::view(array, xt::all(), xt::all(), ix, c) += 2 * value;
     };
 
     if (name == "edge_electric") {
@@ -347,9 +365,20 @@ private:
         for (int c = 0; c < hybrid::num_field_components; ++c) {
           fill(ix, c, upstream[c]);
         }
+        if (corner && name != "push_field") {
+          // the tangential E of the upstream plasma on the boundary, also for the curl of E
+          // ("faraday_electric" keeps it), Ohm's law and the filter
+          set_component(array, ix, 2 * last + 1 - ix, fc::electric_x, +1);
+          reflect(ix, fc::electric_y, upstream[fc::electric_y]);
+          reflect(ix, fc::electric_z, upstream[fc::electric_z]);
+        }
       }
+    } else if (name == "faraday_electric") {
+      return;
     } else if (name == "field_staggered" || name == "work_field_staggered") {
-      fill(last, fc::magnetic_x, upstream[fc::magnetic_x]);
+      if (!corner) {
+        fill(last, fc::magnetic_x, upstream[fc::magnetic_x]);
+      }
       for (int ix = last + 1; ix < end; ++ix) {
         for (int c = fc::magnetic_x; c <= fc::magnetic_z; ++c) {
           fill(ix, c, upstream[c]);
@@ -361,6 +390,18 @@ private:
       }
     } else {
       copy_cells(array, last + 1, end - 1, last);
+      if (name == "ohm_moment" && corner) {
+        // the stress of the incoming plasma on the boundary, isotropic without a current. The
+        // electron velocity next to the boundary would grow with a copy from inside, and slowly
+        // with this stress or the upstream E in the layer instead of on the boundary.
+        namespace mc        = hybrid::moment_component;
+        const float64 value = option["boundary"]["stress"].template get<float64>();
+        for (int ix = last + 1; ix < end; ++ix) {
+          for (int c = mc::stress_xx; c <= mc::stress_zx; ++c) {
+            reflect(ix, c, c <= mc::stress_zz ? value : 0);
+          }
+        }
+      }
     }
   }
 };

@@ -66,6 +66,29 @@ TEST_CASE("standard hybrid primitive recovery leaves the ion fluid inactive")
   REQUIRE(fluid[9] == Catch::Approx(1.0759718605778539).epsilon(tolerance));
 }
 
+TEST_CASE("electron fluid without an ion fluid matches the primitive recovery")
+{
+  auto params                                                    = parameters();
+  params.ion_charge_to_mass                                      = 0;
+  const float64 conserved[hybrid::num_conserved_components]      = {3, 1.7, -2.1, 0.9, 5};
+  const float64 field[hybrid::num_field_components]              = {};
+  const float64 gaussian_curl_b[hybrid::num_vector_components]   = {0.08, -0.04, 0.03};
+  const float64 gaussian_current[hybrid::num_current_components] = {4, 0.8, -0.4, 0.2};
+  const auto    curl_b  = scaled(gaussian_curl_b, charge_scale);
+  const auto    current = scaled(gaussian_current, charge_scale);
+
+  float64 expected[hybrid::num_fluid_components];
+  float64 fluid[hybrid::num_fluid_components];
+  hybrid::engine::primitive(conserved, field, curl_b, current, entropy, params, expected);
+  hybrid::engine::electron_fluid(current, curl_b, entropy, params, fluid);
+  for (int component = 0; component < 5; ++component) {
+    REQUIRE(fluid[component] == Catch::Approx(expected[component]).epsilon(tolerance));
+  }
+  for (int component = 5; component < hybrid::num_fluid_components; ++component) {
+    REQUIRE(fluid[component] == 0);
+  }
+}
+
 TEST_CASE("fluid RHS gives the Lorentz force and the electric work")
 {
   const auto    params                                           = parameters();

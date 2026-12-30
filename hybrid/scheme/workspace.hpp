@@ -18,7 +18,7 @@ namespace hybrid
 ///
 /// Scratch storage of the MC2, constrained-transport and Ohm stages, shared by the schemes:
 /// the work state of a stage, the phase speeds, the filter scratch and the MC2 and Ohm work
-/// arrays. Zero-filled on allocation. The PCC2 scheme uses it as it is.
+/// arrays. Zero-filled on allocation. The PCC2 scheme uses it as it is, and AB3 extends it.
 ///
 struct StageWorkspace : Workspace {
   nix::Array5D<float64> phase_cell;           ///< phase speeds at cell centers
@@ -81,6 +81,7 @@ struct StageWorkspace : Workspace {
   static HaloRequest halo_work_fluid();           ///< work_fluid (BoundaryCopy10)
   static HaloRequest halo_work_field_cell();      ///< work_field_cell (BoundaryCopy6)
   static HaloRequest halo_work_entropy();         ///< work_entropy (BoundaryCopy1)
+  static HaloRequest halo_faraday_electric();     ///< work_field_cell, only for the curl of E
   static HaloRequest halo_push_field();           ///< push_field (BoundaryCopy6)
   static HaloRequest halo_work_field_staggered(); ///< work_field_staggered (BoundaryCopy6)
 };

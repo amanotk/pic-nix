@@ -21,6 +21,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -178,10 +179,9 @@ int64 HybridApplication::allreduce_sum(int64 value)
   return global;
 }
 
-float64 HybridApplication::allreduce_max(float64 value)
+void HybridApplication::allreduce_max(float64* values, int count)
 {
-  MPI_Allreduce(MPI_IN_PLACE, &value, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
-  return value;
+  MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
 }
 
 elliptic::Solver& HybridApplication::ohm_solver()
@@ -298,7 +298,7 @@ void HybridApplication::read_push_configuration()
   scheme_ = make_scheme(model_);
 
   // Ohm's law solver and CFL limit
-  ohm_config_.name           = parameter.value("ohm_solver", std::string("gs"));
+  ohm_config_.name           = parameter.value("ohm_solver", std::string("cg"));
   ohm_config_.preconditioner = parameter.value("ohm_preconditioner", std::string("jacobi"));
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
@@ -343,6 +343,9 @@ void HybridApplication::read_push_configuration()
 
 void HybridApplication::check_resistive_time_step() const
 {
+  if (std::string_view(scheme_->name()) == "ab3") {
+    return; // part of its Courant number
+  }
   // the explicit diffusion of the magnetic field limits resistivity delt sum_d 1 / delta_d^2 to 1/2
   auto&   chunk = *chunkvec.front();
   float64 sum   = 0;
@@ -381,6 +384,14 @@ void HybridApplication::check_chunk_model() const
                       "= {} and gamma = {}",
                       chunk_ptr->get_id(), data.light_speed, data.adiabatic_index, model_.units.cc,
                       model_.units.gamma));
+    }
+    const auto grid = model_.scheme == "ab3" ? MagneticGrid::Corner : MagneticGrid::Face;
+    if (data.magnetic_grid != grid) {
+      throw std::invalid_argument(
+          fmt::format("Hybrid chunk {} does not have the magnetic field on the grid of scheme = "
+                      "\"{}\": a checkpoint of \"ab3\" can only be restarted with \"ab3\", and "
+                      "one of another scheme not with it",
+                      chunk_ptr->get_id(), model_.scheme));
     }
     for (int species = 0; species < num_species; ++species) {
       const auto& particle = *data.particles[species];

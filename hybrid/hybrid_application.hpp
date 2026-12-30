@@ -118,7 +118,7 @@ protected:
 
   int64 allreduce_sum(int64 value) override;
 
-  float64 allreduce_max(float64 value) override;
+  void allreduce_max(float64* values, int count) override;
 
   elliptic::Solver& ohm_solver() override;
 

@@ -184,9 +184,10 @@ A reduced two-dimensional problem (64 x 64 cells, 32 particles per cell, $t \le 
 # (writes field.h5 every 0.1)
 mpiexec -n 16 /path/to/hybrid3d-build/kinetic/anisotropy -c anisotropy.cfg -x 4 -y 4 -z 1
 
-# port, in a copy of hybrid/example/hybrid/anisotropy/config.toml with Nx = Ny = 64, Cx = Cy = 4,
-# delh = 0.5, delt = 0.005, mie = 25, Npc = 32, betae = 0.02 (the legacy betae = 0.01 is the electron
-# pressure), betai_para = 1, betai_perp = 4 (the thermal speeds above) and the field diagnostic
+# port, in a copy of hybrid/example/hybrid/anisotropy/config.toml with scheme = "pcc2" (the
+# one of the legacy code), Nx = Ny = 64, Cx = Cy = 4, delh = 0.5, delt = 0.005,
+# mie = 25, Npc = 32, betae = 0.02 (the legacy betae = 0.01 is the electron pressure),
+# betai_para = 1, betai_perp = 4 (the thermal speeds above) and the field diagnostic
 # every 20 steps
 mpiexec -n 16 <build>/example/hybrid/anisotropy/main.out -c config.toml -t 20.001
 

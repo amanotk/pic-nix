@@ -42,9 +42,17 @@ add_executable(test_hybrid_phasespeed test_hybrid_phasespeed.cpp)
 target_link_libraries(test_hybrid_phasespeed PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_phasespeed COMMAND test_hybrid_phasespeed)
 
+add_executable(test_hybrid_ab3_stability test_hybrid_ab3_stability.cpp)
+target_link_libraries(test_hybrid_ab3_stability PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_ab3_stability COMMAND test_hybrid_ab3_stability)
+
 add_executable(test_hybrid_mc2 test_hybrid_mc2.cpp)
 target_link_libraries(test_hybrid_mc2 PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_mc2 COMMAND test_hybrid_mc2)
+
+add_executable(test_hybrid_corner test_hybrid_corner.cpp)
+target_link_libraries(test_hybrid_corner PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_corner COMMAND test_hybrid_corner)
 
 add_executable(test_hybrid_stage test_hybrid_stage.cpp)
 target_link_libraries(test_hybrid_stage PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
@@ -152,20 +160,33 @@ foreach(target IN ITEMS test_hybrid_boundary test_hybrid_particle_transfer test_
   add_hybrid_mpi_test(${target}_np8 ${target} 8)
 endforeach()
 
-set(shared_state_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_shared_state)
-file(MAKE_DIRECTORY ${shared_state_dir})
-add_test(
-  NAME test_hybrid_shared_state_run
-  COMMAND
-    ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_shared_state>
-    -c ${CMAKE_CURRENT_LIST_DIR}/config_shared.toml -t 0.01
-)
-set_tests_properties(test_hybrid_shared_state_run PROPERTIES
-  LABELS MPI
-  PROCESSORS 1
-  TIMEOUT 120
-  WORKING_DIRECTORY ${shared_state_dir}
-)
+# config_shared.toml sets the scheme pcc2; the same run with ab3
+file(READ ${CMAKE_CURRENT_LIST_DIR}/config_shared.toml shared_state_toml)
+string(REPLACE "scheme = \"pcc2\"" "scheme = \"ab3\"" shared_state_ab3_toml "${shared_state_toml}")
+if(shared_state_ab3_toml STREQUAL shared_state_toml)
+  message(FATAL_ERROR "config_shared.toml does not set the scheme pcc2")
+endif()
+foreach(scheme pcc2 ab3)
+  set(shared_state_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_shared_state_${scheme})
+  file(MAKE_DIRECTORY ${shared_state_dir})
+  if(scheme STREQUAL "ab3")
+    file(WRITE ${shared_state_dir}/config.toml "${shared_state_ab3_toml}")
+  else()
+    file(WRITE ${shared_state_dir}/config.toml "${shared_state_toml}")
+  endif()
+  add_test(
+    NAME test_hybrid_shared_state_run_${scheme}
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_shared_state>
+      -c ${shared_state_dir}/config.toml -t 0.01
+  )
+  set_tests_properties(test_hybrid_shared_state_run_${scheme} PROPERTIES
+    LABELS MPI
+    PROCESSORS 1
+    TIMEOUT 120
+    WORKING_DIRECTORY ${shared_state_dir}
+  )
+endforeach()
 
 if(TARGET hybrid_beam)
   function(add_hybrid_zero_step_test name nproc)
@@ -537,7 +558,10 @@ if(TARGET hybrid_beam)
   endfunction()
 
   add_hybrid_rebalance_restart_test(test_hybrid_beam_rebalance_restart_np2 2)
-  set(rebalance_restart_tests test_hybrid_beam_rebalance_restart_np2)
+  # with the time history of the ab3 scheme
+  add_hybrid_rebalance_restart_test(test_hybrid_beam_rebalance_restart_ab3_np2 2 _ab3)
+  set(rebalance_restart_tests test_hybrid_beam_rebalance_restart_np2
+    test_hybrid_beam_rebalance_restart_ab3_np2)
   if(PICNIX_ENABLE_PETSC)
     # the PETSc Ohm's law solver rebuilds its scatter after a migration; its global vectors do
     # not depend on the chunks, so the result does not change either
@@ -857,6 +881,33 @@ target_link_libraries(hybrid_resistive_decay PRIVATE hybrid)
 # time step 5.0e-3
 add_hybrid_fluid_example_tests(qntf resistive_decay 0.1001 0.0501 hybrid_resistive_decay)
 add_hybrid_fluid_example_tests(hybrid resistive_decay_kinetic 0.1001 0.0501 hybrid_resistive_decay)
+add_hybrid_fluid_example_tests(hybrid resistive_decay_ab3 0.1001 0.0501 hybrid_resistive_decay)
+
+# the decay rate eta k^2 / (1 + k^2 d_e^2) = 0.19093 with k = 2 pi / 6.4, eta = 0.2 and d_e = 0.1;
+# the energy of the perturbation is bw^2 / 4 in each of the 32 cells. The grid and the filter of
+# the electric field change the rate by up to 2 %.
+add_executable(hybrid_check_decay hybrid_check_decay.cpp)
+foreach(example IN ITEMS qntf/resistive_decay hybrid/resistive_decay_kinetic hybrid/resistive_decay_ab3)
+  get_filename_component(name ${example} NAME)
+  set(name test_hybrid_${name}_rate)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_resistive_decay>
+      -c ${HYBRID_CONFIG_DIR}/${example}.toml -t 1.0
+  )
+  set_tests_properties(${name}_run PROPERTIES
+    DEPENDS ${name}_prepare
+    LABELS MPI
+    PROCESSORS 1
+    TIMEOUT 120
+    WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(NAME ${name} COMMAND hybrid_check_decay ${tmpdir}/data/history.txt 0.08 0.19093 0.03)
+  set_tests_properties(${name} PROPERTIES DEPENDS ${name}_run)
+endforeach()
 
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
@@ -866,16 +917,45 @@ endif()
 if(TARGET hybrid_mrx)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid mrx 0.1001 0.0501)
+  add_hybrid_fluid_example_tests(hybrid mrx_ab3 0.1001 0.0501 hybrid_mrx)
 endif()
 
 if(TARGET hybrid_shock)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid shock 0.1001 0.0501)
+  # two-dimensional
+  add_hybrid_fluid_example_tests(hybrid shock_ab3 0.1001 0.0501 hybrid_shock)
 endif()
 
 if(TARGET hybrid_beam)
   # the beam with a fluid core (generalized hybrid); time step 1.0e-2
   add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 hybrid_beam)
+
+  # the default scheme, ab3, rejects the fluid core
+  file(READ ${HYBRID_CONFIG_DIR}/hybrid/beam_fluid.toml beam_fluid_toml)
+  string(REPLACE "  scheme = \"pcc2\"\n" "" beam_fluid_ab3_toml "${beam_fluid_toml}")
+  if(beam_fluid_ab3_toml STREQUAL beam_fluid_toml)
+    message(FATAL_ERROR "beam_fluid.toml does not set the scheme pcc2 for the ab3 test")
+  endif()
+  set(HYBRID_BEAM_FLUID_AB3_CONFIG ${CMAKE_CURRENT_BINARY_DIR}/config/beam_fluid_ab3.toml)
+  file(WRITE ${HYBRID_BEAM_FLUID_AB3_CONFIG} "${beam_fluid_ab3_toml}")
+  set(name test_hybrid_beam_fluid_ab3_rejected)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_FLUID_AB3_CONFIG} -t 0.01
+  )
+  set_tests_properties(${name}
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 1
+      TIMEOUT 60
+      PASS_REGULAR_EXPRESSION "\"ab3\" has no ion fluid"
+      WORKING_DIRECTORY ${tmpdir}
+  )
 endif()
 
 #
@@ -928,6 +1008,13 @@ if(TARGET qntf_riemann1d)
   # Jacobi preconditioner, with the non-periodic boundary
   add_hybrid_solver_variant_test(qntf riemann1d cg qntf_riemann1d 0.0196 1.0e-9)
 endif()
+
+# the defaults of the hybrid model, ab3 and CG with the Jacobi preconditioner
+if(TARGET hybrid_shock)
+  # with a wall and an inflow; the default Ohm tolerance 1e-5 sets the agreement
+  add_hybrid_solver_variant_test(hybrid shock_ab3 cg hybrid_shock 0.1001 1.0e-5)
+endif()
+add_hybrid_solver_variant_test(hybrid resistive_decay_ab3 cg hybrid_resistive_decay 0.1001 1.0e-9)
 
 # PETSc (CG with GAMG by default)
 if(PICNIX_ENABLE_PETSC)

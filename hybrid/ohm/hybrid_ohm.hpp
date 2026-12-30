@@ -27,7 +27,7 @@ struct OhmSolveStats {
 
 /// solver of Ohm's law and its stopping criteria
 struct OhmSolverConfig {
-  std::string name           = "gs"; ///< backend (see make_ohm_solver)
+  std::string name           = "cg"; ///< backend (see make_ohm_solver)
   int         max_iterations = 100;
   float64     tolerance      = 1.0e-5;   ///< relative residual at which the solver stops
   std::string preconditioner = "jacobi"; ///< of the "cg" backend (see HybridOhmCg)

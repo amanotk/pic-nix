@@ -10,7 +10,10 @@ Each subdirectory `<model>/<name>/` is step 20 of a run: the `field` and `fluid`
 | `hybrid/beam_np4/` | `hybrid/unittest/config/hybrid/beam_np4.toml` |
 | `hybrid/beam_fluid/` | `hybrid/unittest/config/hybrid/beam_fluid.toml` |
 | `hybrid/mrx/` | `hybrid/unittest/config/hybrid/mrx.toml` |
+| `hybrid/mrx_ab3/` | `hybrid/unittest/config/hybrid/mrx_ab3.toml` |
+| `hybrid/resistive_decay_ab3/` | `hybrid/unittest/config/hybrid/resistive_decay_ab3.toml` |
 | `hybrid/shock/` | `hybrid/unittest/config/hybrid/shock.toml` |
+| `hybrid/shock_ab3/` | `hybrid/unittest/config/hybrid/shock_ab3.toml` |
 | `qntf/circular/` | `hybrid/unittest/config/qntf/circular.toml` |
 | `qntf/entropy_wave/` | `hybrid/unittest/config/qntf/entropy_wave.toml` |
 | `qntf/mrx/` | `hybrid/unittest/config/qntf/mrx.toml` |
@@ -24,7 +27,7 @@ Each element must satisfy $`|a - b| \le r_{tol} \max |a|`$, where the maximum ru
 The tolerance only absorbs round-off from different compilers and flags (e.g. FMA with `-march=native` gives about `1e-15`).  
 Any change to the numerical scheme should show up as a failure.
 
-The beam, anisotropy, shock and `hybrid/mrx` initializations draw particles with the standard library's random distributions (`std::normal_distribution` and friends, through `nix/random.hpp`).  
+The beam, anisotropy, shock and `hybrid/mrx` initializations, with their `ab3` variants, draw particles with the standard library's random distributions (`std::normal_distribution` and friends, through `nix/random.hpp`).  
 These are implementation-defined, so their references are tied to libstdc++ (GCC's standard library).  
 A build against another standard library, such as libc++, generates different particles and is not expected to match.
 
@@ -60,7 +63,9 @@ For `qntf/vortex/`, do the same with `<build>/example/qntf/vortex/main.out -c <s
 For `qntf/mrx/`, do the same with `<build>/example/qntf/mrx/main.out -c <src>/hybrid/unittest/config/qntf/mrx.toml -t 0.1001`.  
 For `hybrid/anisotropy/`, do the same with `<build>/example/hybrid/anisotropy/main.out -c <src>/hybrid/unittest/config/hybrid/anisotropy.toml -t 0.1001`.  
 For `hybrid/mrx/`, do the same with `<build>/example/hybrid/mrx/main.out -c <src>/hybrid/unittest/config/hybrid/mrx.toml -t 0.1001`.  
+For `hybrid/mrx_ab3/`, do the same with `config/hybrid/mrx_ab3.toml`.  
 For `hybrid/shock/`, do the same with `<build>/example/hybrid/shock/main.out -c <src>/hybrid/unittest/config/hybrid/shock.toml -t 0.1001`.  
+For `hybrid/shock_ab3/`, do the same with `config/hybrid/shock_ab3.toml`.  
 For `qntf/entropy_wave/`, a test problem in `hybrid/unittest/`, do the same with `<build>/hybrid/unittest/hybrid_entropy_wave -c <src>/hybrid/unittest/config/qntf/entropy_wave.toml -t 0.0501`.  
-For `qntf/resistive_decay/` and `hybrid/resistive_decay_kinetic/`, do the same with `<build>/hybrid/unittest/hybrid_resistive_decay`, the two configurations above and `-t 0.1001`.  
+For `qntf/resistive_decay/`, `hybrid/resistive_decay_kinetic/` and `hybrid/resistive_decay_ab3/`, do the same with `<build>/hybrid/unittest/hybrid_resistive_decay`, the three configurations above and `-t 0.1001`.  
 The two-fluid (`qntf/`) runs have no random initialization, so their references do not depend on the standard library.

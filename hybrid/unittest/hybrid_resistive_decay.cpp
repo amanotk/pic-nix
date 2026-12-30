@@ -51,11 +51,15 @@ public:
             fluid(iz, iy, ix, fc::ion_pressure) = pe;
           }
 
+          // B_y varies along x only: it is at the cell center, also as the face field, and half a
+          // cell above it on the corner grid
+          const bool corner = magnetic_grid == hybrid::MagneticGrid::Corner;
           for (auto* field : {&field_cell, &field_staggered}) {
+            const float64 shift = corner && field == &field_staggered ? 0.5 * delx : 0;
             for (int c = 0; c < hybrid::num_field_components; ++c) {
               (*field)(iz, iy, ix, c) = 0;
             }
-            (*field)(iz, iy, ix, ec::magnetic_y) = bw * std::sin(k * x);
+            (*field)(iz, iy, ix, ec::magnetic_y) = bw * std::sin(k * (x + shift));
             (*field)(iz, iy, ix, ec::magnetic_z) = 1.0;
           }
         }

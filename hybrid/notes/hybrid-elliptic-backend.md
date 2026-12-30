@@ -14,10 +14,10 @@ Put the solve behind the `elliptic` interface the way PIC does for Poisson's equ
 ## Departure from PIC  
 
 **Run-time choice of the backend.** PIC picks PETSc whenever it is built with it.  
-Hybrid picks the backend at run time (`ohm_solver`), with the GS the default in every build, because:  
+Hybrid picks the backend at run time (`ohm_solver`), with the same native default in every build (first GS, now CG, see below), because:  
 
 - GS needs 1-3 iterations in the usual runs (below), so PETSc would mostly add overhead;  
-- the Hybrid regression tests compare bitwise against GS references, and the CI matrix has a PETSc build, which would otherwise run a different solver and fail them.  
+- the Hybrid regression tests compare bitwise against GS references (their configurations set `ohm_solver = "gs"`), and the CI matrix has a PETSc build, which would otherwise run a different solver and fail them.  
 
 PIC could adopt the same run-time choice later; that is outside this work.  
 
@@ -65,7 +65,7 @@ For each cell and each component c = x, y, z of the electric field E:
 
 ### Native backends  
 
-- **`gs`** (default): the legacy stationary iteration, moved as is (forward sweep, halo exchange, backward sweep, halo exchange, residual), so results stay bitwise.  
+- **`gs`**: the legacy stationary iteration, moved as is (forward sweep, halo exchange, backward sweep, halo exchange, residual), so results stay bitwise.  
 - **`cg`**: preconditioned conjugate gradient on the three components together (one dot product over all of them, so the residual is the joint one of GS). Each iteration costs one halo exchange of the search direction and two reductions. Candidate preconditioners, selected by a key and compared on the `circular` `mie` scan:  
   - **block SSOR**: a forward and a backward sweep inside each chunk with zero ghost values, with no exchange in between. It is symmetric, as CG requires. Within a chunk it is as strong as SSOR with natural ordering, but it weakens as chunks get small compared with d_e. Results depend on the chunk decomposition. (PIC's `PicPoissonBasic` exchanges halos between its two sweeps, which makes that preconditioner slightly non-symmetric.)  
   - **red-black SSOR**: red, black, black, red half-sweeps with a halo exchange after each. It is symmetric, independent of the decomposition, and vectorizes, but costs 4 exchanges per application, and red-black ordering is known to be a weaker preconditioner than natural ordering (Duff and Meurant 1989).  
@@ -88,7 +88,7 @@ For each cell and each component c = x, y, z of the electric field E:
 
 ### Configuration and documentation  
 
-- `ohm_solver = "gs" | "cg" | "petsc"` (default `"gs"`); `ohm_max_iterations` and `ohm_tolerance` apply to all; the CG preconditioner key, for example `ohm_preconditioner`; `[parameter.ohm_petsc]`.  
+- `ohm_solver = "gs" | "cg" | "petsc"` (default `"cg"`, first `"gs"`); `ohm_max_iterations` and `ohm_tolerance` apply to all; the CG preconditioner key, for example `ohm_preconditioner`; `[parameter.ohm_petsc]`.  
 - `docs/hybrid/models.md`: the new keys, and the text that says Ohm's law is "solved with the GS iteration".  
 - `docs/build.md`: PETSc is used by Hybrid only when asked for at run time.  
 - `docs/hybrid/differences.md`: the run-time choice of the backend, unlike PIC.  
@@ -128,7 +128,7 @@ The CG loop is the variant of Chronopoulos and Gear: one global sum of three val
 
 The preconditioners were first named `"ssor"` and `"redblack"`; as both are Gauss-Seidel without over-relaxation (SSOR with omega = 1), they are now `"block_gs"` and `"gs"`. For the same reason the legacy SSOR2 solver is now `ohm_solver = "gs"` (`HybridOhmGs`), and `ohm_log` writes to `<basedir>/ohm/`.  
 
-The default preconditioner is `"jacobi"`: as fast as red-black on the large runs, one halo exchange per iteration (red-black needs three), no constraint on the grid, and independent of the decomposition. GS stays the default solver, so the references stay bitwise. The CG runs of `beam` (block_gs), `circular` (gs) and `riemann1d` (jacobi) are compared with the GS references within a tolerance (`hybrid_compare_output --fixed-rtol`).  
+The default preconditioner is `"jacobi"`: as fast as red-black on the large runs, one halo exchange per iteration (red-black needs three), no constraint on the grid, and independent of the decomposition. CG is now the default solver. In a reconnection run (1024 x 1024 cells, `ab3`) it took 48 iterations instead of 78 and 20, 21 and 26 % less time per step than GS on 1, 2 and 4 nodes, and in a uniform plasma about the same. On the examples with few iterations the run time is within a few percent. The configurations of the regression tests set `ohm_solver = "gs"`, so the references stay bitwise. The CG runs of `beam` (block_gs), `circular` (gs) and `riemann1d` (jacobi) are compared with the GS references within a tolerance (`hybrid_compare_output --fixed-rtol`).  
 
 ### Step 3 results  
 

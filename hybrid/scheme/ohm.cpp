@@ -34,20 +34,29 @@ void compute_ohm_source(HybridChunk& chunk, StageWorkspace& w, const engine::Gri
 
 ///
 /// add eta q J to the source, with the charge moment q: the collisions drive the current as an
-/// electric field -eta J, so that E = eta J where the electron inertia is negligible
+/// electric field -eta J, so that E = eta J where the electron inertia is negligible. With the
+/// magnetic field at the corners it needs c rot B of the work state in curl_b.
 ///
 void add_resistive_source(HybridChunk& chunk, StageWorkspace& w, const PushParameters& param)
 {
   const auto    range       = chunk.cell_range();
   const auto    stride      = chunk.get_stride();
   const float64 light_speed = chunk.state().light_speed;
+  const bool    corner      = chunk.state().magnetic_grid == MagneticGrid::Corner;
   auto&         source      = w.ohm.source;
   for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
     for (int iy = range.Lby; iy <= range.Uby; ++iy) {
       for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
         float64 electric[num_vector_components];
-        engine::resistive_electric(w.work_field_cell, iz, iy, ix, stride, param.spacing,
-                                   light_speed, param.eta, electric);
+        if (corner) {
+          // c rot B of the work state from the corners
+          for (int c = 0; c < num_vector_components; ++c) {
+            electric[c] = param.eta * w.curl_b(iz, iy, ix, c);
+          }
+        } else {
+          engine::resistive_electric(w.work_field_cell, iz, iy, ix, stride, param.spacing,
+                                     light_speed, param.eta, electric);
+        }
         const float64 charge = source(iz, iy, ix, current_component::charge);
         for (int c = 0; c < num_vector_components; ++c) {
           source(iz, iy, ix, current_component::current_x + c) += charge * electric[c];

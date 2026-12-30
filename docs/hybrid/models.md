@@ -38,15 +38,16 @@ magnetic field advances by Faraday's law,
 ```
 
 with a constrained-transport update that keeps $`\nabla \cdot \boldsymbol{B}`$
-at round-off. The fluid equations use the MC2 scheme with HLL fluxes. See
-T. Amano, J. Comput. Phys. 366, 366 (2018) for the model and the scheme.  
+at round-off. The fluid equations use the MC2 scheme with HLL fluxes, except with
+the [`ab3` scheme](#schemes-of-the-hybrid-model). See
+T. Amano, J. Comput. Phys. 366, 366 (2018) for the model and the HLL scheme.  
 
 The `model` key selects the model. When it is omitted, it follows from `Ns`:
 `hybrid` with kinetic species, `qntf` without.  
 
 **Hybrid** (`model = "hybrid"`, `Ns > 0`). The ions are kinetic particles of
 `Ns` species, and their moments (density, momentum, and stress) enter Ohm's
-law and the fluid equations. The predictor-corrector scheme `pcc2` advances
+law and the fluid equations. Two [schemes](#schemes-of-the-hybrid-model) advance
 the particles and the fields together. Usually all ions are kinetic: an
 example sets the initial ion fluid density to zero, and the ion fluid is then
 inactive, with a zero charge-to-mass ratio. An example that gives the ion fluid
@@ -62,6 +63,46 @@ electrons are fluids,
 advanced by the third-order TVD Runge-Kutta scheme `rk3`. Ohm's law is
 solved before the first step, so the initial electric field of an example only
 serves as a starting guess.  
+
+## Schemes of the hybrid model
+
+| | `scheme = "ab3"` (default) | `scheme = "pcc2"` |
+| --- | --- | --- |
+| Time integration | $`\boldsymbol{E}`$ at the half step extrapolated from the last three steps (Adams-Bashforth) | Predictor and two correctors |
+| Particle pushes per step | 1 | 2 |
+| Solutions of Ohm's law per step | 1 | 3 |
+| Magnetic field | At the cell corners | At the cell faces |
+| Faraday's law | Finite differences, without dissipation | HLL, with numerical dissipation |
+| Ion fluid (generalized hybrid) | No | Yes |
+
+With an ion fluid, `scheme = "pcc2"` must be given: a run with the default scheme stops
+at the start.  
+
+With `ab3`, everything but the magnetic field is at the cell centers. A
+derivative is the difference across one cell, averaged over the neighbors in the
+other directions, and $`\nabla \cdot \boldsymbol{B}`$ of this kind at the cell
+centers stays zero to round-off if it is zero initially. An example must
+therefore set `field_staggered` at the cell corners, for instance from a vector
+potential with `add_corner_magnetic()`; all the examples of the model do. The
+initial electric field and electron velocity follow from Ohm's law and Ampère's
+law and need not be set. The first two steps use the first- and second-order
+extrapolations.  
+
+A 1-2-1 filter smooths the ion moments after each deposit (`moment_filter`
+passes) and the electric field after each solution of Ohm's law
+(`electric_filter` passes). The filter of the electric field also slows down
+waves of a few cells. `ab3` relies on it to keep the noise at the grid scale
+low, since it has no other dissipation.  
+
+A checkpoint of `ab3` holds the electric field and the entropy change of the
+last two steps. It can only be restarted with `ab3`, with the same `delt`, and a
+checkpoint of `pcc2` only with `pcc2`. Checkpoints of any Hybrid model written before
+`ab3` was added cannot be restarted.  
+
+An example with walls or an inflow has to prescribe the fields beyond the boundary in
+`set_boundary_halo()`. The rules for `ab3` differ from those of `pcc2`, since the
+boundary lies on cell corners; `hybrid/scheme/ab3.hpp` lists them, and the `shock`
+example follows them.  
 
 ## Resistivity
 
@@ -89,7 +130,8 @@ $`Q = \boldsymbol{E}_{\eta} \cdot \boldsymbol{J}`$.
 
 The resistive term is explicit: a run stops at the start unless
 $`\eta \, \Delta t \sum_d 1 / \Delta x_d^2 \le 0.5`$, summed over the
-dimensions with more than one cell. The heating and the loss of magnetic energy
+dimensions with more than one cell. With `ab3` it is part of the
+[Courant number](#time-step) instead. The heating and the loss of magnetic energy
 agree only to the truncation error of the grid.  
 
 ## Units
@@ -130,14 +172,16 @@ The Hybrid module reads these `[parameter]` keys:
 | --- | --- | --- |
 | `Ns` | `0` | Number of kinetic ion species. An example that fixes it fills it in, and then rejects another value. |
 | `model` | `"hybrid"` if `Ns > 0`, else `"qntf"` | Model: `"qntf"` requires `Ns = 0`, `"hybrid"` requires `Ns > 0`. |
-| `scheme` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; must be one of the model (today each model has one). The former name `integrator` is still accepted, but not together with `scheme`. |
+| `scheme` | `"ab3"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; [`"ab3"` or `"pcc2"`](#schemes-of-the-hybrid-model) for `hybrid`, `"rk3"` for `qntf`. The former name `integrator` is still accepted, but not together with `scheme`. |
+| `moment_filter` | `2` | Passes of the 1-2-1 filter on the ion moments; `hybrid` model only. |
+| `electric_filter` | `1` for `ab3`, `2` for `pcc2` | Passes of the 1-2-1 filter on the electric field; `hybrid` model only. |
 | `cc` | Required | Speed of light; positive. |
 | `gamma` | Required | Adiabatic index; above one. |
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
 | `resistivity` | `0.0` | Constant [resistivity](#resistivity) $`\eta`$; nonnegative. |
 | `di` | `1.0` | Ion inertial length at unit ion mass density; positive. The former name `lp` is still accepted, but not together with `di`. |
-| `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
-| `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), `"cg"`, the preconditioned conjugate gradient method, or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
+| `cfl_max` | `1.0` | Largest allowed [Courant number](#time-step); the run stops at the first step that exceeds it. |
+| `ohm_solver` | `"cg"` | Solver of Ohm's law: `"cg"`, the preconditioned conjugate gradient method, `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
 | `ohm_petsc` | none | Table of PETSc options of the `"petsc"` solver (an error with another solver), without the leading `-`, e.g. `pc_type = "hypre"`. The defaults are `ksp_type = "cg"`, `ksp_norm_type = "unpreconditioned"` and `pc_type = "gamg"`; `ohm_tolerance` and `ohm_max_iterations` set the tolerances. The `PETSC_OPTIONS` environment variable is read as well; the command line is not. |
 | `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"gs"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell), `"block_gs"` (a forward and a backward Gauss-Seidel sweep within each chunk) or `"none"`. |
 | `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
@@ -145,10 +189,10 @@ The Hybrid module reads these `[parameter]` keys:
 | `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
 
 The number of GS iterations grows with the electron inertial length in
-units of the grid spacing, $`d_e / \Delta x`$. Below about one, as in the
-examples, GS converges in a few iterations and is the cheapest choice. When
-the grid resolves the electron scale, GS needs hundreds of iterations or
-more, and `ohm_solver = "cg"` is much faster: at $`d_e / \Delta x \approx 16`$
+units of the grid spacing, $`d_e / \Delta x`$. Below about one, as in most of
+the examples, both solvers converge in a few iterations and take about the same
+time. When the grid resolves the electron scale, GS needs hundreds of
+iterations or more, and CG, the default, is much faster: at $`d_e / \Delta x \approx 16`$
 and `ohm_tolerance = 1.0e-5` it takes about 25 iterations with the Jacobi
 preconditioner where GS takes about 1200, and the Ohm's law solve becomes 30
 times faster. The two solvers stop at different residuals, so their results
@@ -164,15 +208,32 @@ Ohm's law changes with the density. On grids of $`10^5`$ cells this makes it
 slower than CG; it pays off for larger or stiffer problems. With GAMG, a
 restart reproduces the uninterrupted run only to about `ohm_tolerance`.  
 
-The time step is fixed. The Courant number is computed from the fastest signal
-speed of the scheme, including the whistler at the grid scale, and is checked
-at every step; `delt` must be chosen small enough by hand. The `circular`
-example README shows how to choose it from the wave period.  
-
 The remaining `[parameter]` keys define the initial condition and are specific
 to each example; each README lists them. In `[application.option]`, Hybrid
 reads `cell_load` (default `1.0`), and the kinetic examples read `random_seed`
 (default `42`) for the particle sampling.  
+
+### Time step
+
+The time step is fixed, and `delt` must be chosen small enough by hand. The
+Courant number is checked at every step. The `circular` example README shows how
+to choose `delt` from the wave period.  
+
+With `pcc2` and `rk3`, the Courant number is computed from the fastest signal
+speed, including the whistler at the grid scale.  
+
+With `ab3`, it is the ratio of `delt` to the largest stable time step of the
+waves of the scheme, so that `cfl_max = 1` is the limit of stability. The fastest
+wave is usually the whistler at the grid scale, together with the advection by the
+electrons, and `electric_filter` makes it slower. In a plasma at rest with
+$`\Delta x = 0.25 \, d_i`$ and $`m_i / m_e = 100`$, the largest
+$`\Omega_i \Delta t`$ is 0.019, 0.059 and 0.092 with 0, 1 and 2 passes. In a run
+with shocks or reconnection it is much smaller, since it follows the strongest
+magnetic field and the fastest electrons.  
+
+The advection of the electron entropy has a limit of its own,
+$`\Delta t \sum_d |u_{e,d}| / \Delta x_d \le 3 / 11`$. `ab3` prints a warning the
+first time a cell exceeds it, and goes on: fast electrons in a few cells do no harm.  
 
 ## Diagnostics
 

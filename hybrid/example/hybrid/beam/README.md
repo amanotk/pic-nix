@@ -17,7 +17,7 @@ The default setup is for a cold beam with $`n_b = 0.02`$, $`V_{rel} = 10`$, $`\b
 
 With `core = "fluid"` the core ions are the ion fluid of the model, and only the beam is kinetic: the generalized hybrid model of Amano (2018).  
 The fluid core has the density, the drift and the isotropic pressure $`\beta_c / 2`$ of the kinetic core, so both runs start from the same plasma.  
-To run it, add `core = "fluid"` to the `[parameter]` table of a copy of `config.toml`.  
+To run it, add `core = "fluid"` and `scheme = "pcc2"` (the default scheme has no ion fluid) to the `[parameter]` table of a copy of `config.toml`.  
 
 ## Running  
 
