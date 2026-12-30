@@ -96,7 +96,8 @@ low, since it has no other dissipation.
 
 A checkpoint of `ab3` holds the electric field and the entropy change of the
 last two steps. It can only be restarted with `ab3`, with the same `delt`, and a
-checkpoint of `pcc2` only with `pcc2`.  
+checkpoint of `pcc2` only with `pcc2`. Checkpoints of any Hybrid model written before
+`ab3` was added cannot be restarted.  
 
 An example with walls or an inflow has to prescribe the fields beyond the boundary in
 `set_boundary_halo()`. The rules for `ab3` differ from those of `pcc2`, since the

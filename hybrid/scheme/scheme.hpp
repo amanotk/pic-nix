@@ -51,7 +51,7 @@ public:
 PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, float64 delt,
                                     float64 cfl_limit);
 
-/// the scheme of a model (Model::scheme, or the default of the model: RK3 for qntf, PCC2 for
+/// the scheme of a model (Model::scheme, or the default of the model: RK3 for qntf, AB3 for
 /// hybrid)
 std::unique_ptr<Scheme> make_scheme(const Model& model);
 } // namespace hybrid
