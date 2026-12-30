@@ -46,6 +46,10 @@ add_executable(test_hybrid_mc2 test_hybrid_mc2.cpp)
 target_link_libraries(test_hybrid_mc2 PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_mc2 COMMAND test_hybrid_mc2)
 
+add_executable(test_hybrid_corner test_hybrid_corner.cpp)
+target_link_libraries(test_hybrid_corner PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_corner COMMAND test_hybrid_corner)
+
 add_executable(test_hybrid_stage test_hybrid_stage.cpp)
 target_link_libraries(test_hybrid_stage PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_stage COMMAND test_hybrid_stage)
