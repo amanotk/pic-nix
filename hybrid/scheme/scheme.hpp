@@ -33,7 +33,7 @@ class Scheme
 public:
   virtual ~Scheme() = default;
 
-  /// name of the scheme (the `scheme` key: "pcc2", "rk3")
+  /// name of the scheme (the `scheme` key: "pcc2", "ab3", "rk3")
   virtual const char* name() const = 0;
 
   /// zero-filled scratch storage of this scheme for a chunk

@@ -83,7 +83,13 @@ public:
     nix::Array5D<float64>& moment_kinetic;
     nix::Array4D<float64>& current_kinetic;
     ParticleVec&           particles;
+    MagneticGrid           magnetic_grid;
+    nix::Array4D<float64>& history;
+    int&                   history_count;
   };
+
+  /// values of a cell in history: E and the rate of change of the electron entropy of a step
+  static constexpr int num_history_components = 2 * (num_vector_components + 1);
 
 protected:
   int     order;
@@ -98,6 +104,10 @@ protected:
   nix::Array5D<float64> moment_kinetic;
   nix::Array4D<float64> current_kinetic;
   ParticleVec           particles;
+
+  MagneticGrid          magnetic_grid; ///< position of the magnetic field in field_staggered
+  nix::Array4D<float64> history;       ///< values of the last two steps [z, y, x, c] (ab3 only)
+  int                   history_count; ///< number of steps in history
 
   std::unique_ptr<Workspace> workspace_; ///< scratch of the time integration (not serialized)
 
@@ -123,6 +133,11 @@ protected:
   /// conductor instead lets a current into the wall and is unstable with warm electrons.
   /// Fluid plasmas only: particles and their moments are not reflected.
   void set_rotation_boundary(const HaloRequest& request, int axis);
+
+  /// add rot A to the corner magnetic field, for the setup of a divergence-free initial state: the
+  /// vector potential [z, y, x, 3] is given at the centers of all cells and ghost cells. The last
+  /// layer is left for the halo exchange after the setup.
+  void add_corner_magnetic(const nix::Array4D<float64>& potential);
 
 public:
   HybridChunk(Dims3D dims, Bool3D has_dim, int id = 0);

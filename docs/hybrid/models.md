@@ -38,15 +38,16 @@ magnetic field advances by Faraday's law,
 ```
 
 with a constrained-transport update that keeps $`\nabla \cdot \boldsymbol{B}`$
-at round-off. The fluid equations use the MC2 scheme with HLL fluxes. See
-T. Amano, J. Comput. Phys. 366, 366 (2018) for the model and the scheme.  
+at round-off. The fluid equations use the MC2 scheme with HLL fluxes, except with
+the [`ab3` scheme](#schemes-of-the-hybrid-model). See
+T. Amano, J. Comput. Phys. 366, 366 (2018) for the model and the HLL scheme.  
 
 The `model` key selects the model. When it is omitted, it follows from `Ns`:
 `hybrid` with kinetic species, `qntf` without.  
 
 **Hybrid** (`model = "hybrid"`, `Ns > 0`). The ions are kinetic particles of
 `Ns` species, and their moments (density, momentum, and stress) enter Ohm's
-law and the fluid equations. The predictor-corrector scheme `pcc2` advances
+law and the fluid equations. Two [schemes](#schemes-of-the-hybrid-model) advance
 the particles and the fields together. Usually all ions are kinetic: an
 example sets the initial ion fluid density to zero, and the ion fluid is then
 inactive, with a zero charge-to-mass ratio. An example that gives the ion fluid
@@ -62,6 +63,38 @@ electrons are fluids,
 advanced by the third-order TVD Runge-Kutta scheme `rk3`. Ohm's law is
 solved before the first step, so the initial electric field of an example only
 serves as a starting guess.  
+
+## Schemes of the hybrid model
+
+| | `scheme = "pcc2"` (default) | `scheme = "ab3"` |
+| --- | --- | --- |
+| Time integration | Predictor and two correctors | $`\boldsymbol{E}`$ at the half step extrapolated from the last three steps (Adams-Bashforth) |
+| Particle pushes per step | 2 | 1 |
+| Solutions of Ohm's law per step | 3 | 1 |
+| Magnetic field | At the cell faces | At the cell corners |
+| Faraday's law | HLL, with numerical dissipation | Finite differences, without dissipation |
+| Ion fluid (generalized hybrid) | Yes | No |
+| Domain | Any | Periodic |
+
+With `ab3`, everything but the magnetic field is at the cell centers. A
+derivative is the difference across one cell, averaged over the neighbors in the
+other directions, and $`\nabla \cdot \boldsymbol{B}`$ of this kind at the cell
+centers stays zero to round-off if it is zero initially. An example must
+therefore set `field_staggered` at the cell corners, for instance from a vector
+potential with `add_corner_magnetic()`; `beam`, `anisotropy` and `mrx` do. The
+initial electric field and electron velocity follow from Ohm's law and Ampère's
+law and need not be set. The first two steps use the first- and second-order
+extrapolations.  
+
+A 1-2-1 filter smooths the ion moments after each deposit (`moment_filter`
+passes) and the electric field after each solution of Ohm's law
+(`electric_filter` passes). The filter of the electric field also slows down
+waves of a few cells. `ab3` relies on it to keep the noise at the grid scale
+low, since it has no other dissipation.  
+
+A checkpoint of `ab3` holds the electric field and the entropy change of the
+last two steps. It can only be restarted with `ab3`, with the same `delt`, and a
+checkpoint of `pcc2` only with `pcc2`.  
 
 ## Resistivity
 
@@ -130,7 +163,9 @@ The Hybrid module reads these `[parameter]` keys:
 | --- | --- | --- |
 | `Ns` | `0` | Number of kinetic ion species. An example that fixes it fills it in, and then rejects another value. |
 | `model` | `"hybrid"` if `Ns > 0`, else `"qntf"` | Model: `"qntf"` requires `Ns = 0`, `"hybrid"` requires `Ns > 0`. |
-| `scheme` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; must be one of the model (today each model has one). The former name `integrator` is still accepted, but not together with `scheme`. |
+| `scheme` | `"pcc2"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; `"pcc2"` or [`"ab3"`](#schemes-of-the-hybrid-model) for `hybrid`, `"rk3"` for `qntf`. The former name `integrator` is still accepted, but not together with `scheme`. |
+| `moment_filter` | `2` | Passes of the 1-2-1 filter on the ion moments; `hybrid` model only. |
+| `electric_filter` | `2` for `pcc2`, `1` for `ab3` | Passes of the 1-2-1 filter on the electric field; `hybrid` model only. |
 | `cc` | Required | Speed of light; positive. |
 | `gamma` | Required | Adiabatic index; above one. |
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |

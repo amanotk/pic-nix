@@ -45,7 +45,7 @@ empty.
 
 ## Numerics
 
-- The HLL fluxes use the fastest wave speed at the grid scale, the whistler at
+- The HLL fluxes (every scheme but `ab3`) use the fastest wave speed at the grid scale, the whistler at
   the Nyquist wavenumber. In kinetic runs this speed is several Alfvén speeds,
   and the resulting numerical dissipation damps the particle noise strongly
   enough to cool the ions: the anisotropy example loses a few percent of its

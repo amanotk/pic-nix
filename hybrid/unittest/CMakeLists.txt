@@ -541,7 +541,10 @@ if(TARGET hybrid_beam)
   endfunction()
 
   add_hybrid_rebalance_restart_test(test_hybrid_beam_rebalance_restart_np2 2)
-  set(rebalance_restart_tests test_hybrid_beam_rebalance_restart_np2)
+  # with the time history of the ab3 scheme
+  add_hybrid_rebalance_restart_test(test_hybrid_beam_rebalance_restart_ab3_np2 2 _ab3)
+  set(rebalance_restart_tests test_hybrid_beam_rebalance_restart_np2
+    test_hybrid_beam_rebalance_restart_ab3_np2)
   if(PICNIX_ENABLE_PETSC)
     # the PETSc Ohm's law solver rebuilds its scatter after a migration; its global vectors do
     # not depend on the chunks, so the result does not change either
@@ -861,6 +864,7 @@ target_link_libraries(hybrid_resistive_decay PRIVATE hybrid)
 # time step 5.0e-3
 add_hybrid_fluid_example_tests(qntf resistive_decay 0.1001 0.0501 hybrid_resistive_decay)
 add_hybrid_fluid_example_tests(hybrid resistive_decay_kinetic 0.1001 0.0501 hybrid_resistive_decay)
+add_hybrid_fluid_example_tests(hybrid resistive_decay_ab3 0.1001 0.0501 hybrid_resistive_decay)
 
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
@@ -870,6 +874,7 @@ endif()
 if(TARGET hybrid_mrx)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid mrx 0.1001 0.0501)
+  add_hybrid_fluid_example_tests(hybrid mrx_ab3 0.1001 0.0501 hybrid_mrx)
 endif()
 
 if(TARGET hybrid_shock)
@@ -880,6 +885,33 @@ endif()
 if(TARGET hybrid_beam)
   # the beam with a fluid core (generalized hybrid); time step 1.0e-2
   add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 hybrid_beam)
+
+  # the ab3 scheme rejects the fluid core
+  file(READ ${HYBRID_CONFIG_DIR}/hybrid/beam_fluid.toml beam_fluid_toml)
+  string(REPLACE "[parameter]\n" "[parameter]\n  scheme = 'ab3'\n" beam_fluid_ab3_toml
+    "${beam_fluid_toml}")
+  if(beam_fluid_ab3_toml STREQUAL beam_fluid_toml)
+    message(FATAL_ERROR "beam_fluid.toml has no [parameter] table for the ab3 test")
+  endif()
+  set(HYBRID_BEAM_FLUID_AB3_CONFIG ${CMAKE_CURRENT_BINARY_DIR}/config/beam_fluid_ab3.toml)
+  file(WRITE ${HYBRID_BEAM_FLUID_AB3_CONFIG} "${beam_fluid_ab3_toml}")
+  set(name test_hybrid_beam_fluid_ab3_rejected)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_FLUID_AB3_CONFIG} -t 0.01
+  )
+  set_tests_properties(${name}
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 1
+      TIMEOUT 60
+      PASS_REGULAR_EXPRESSION "\"ab3\" has no ion fluid"
+      WORKING_DIRECTORY ${tmpdir}
+  )
 endif()
 
 #

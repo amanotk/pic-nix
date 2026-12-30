@@ -206,6 +206,32 @@ public:
       }
     }
 
+    if (magnetic_grid == hybrid::MagneticGrid::Corner) {
+      // the sheets at the corners and the perturbation from its vector potential
+      nix::Array4D<float64> potential;
+      potential.resize({static_cast<size_t>(nz), static_cast<size_t>(ny), static_cast<size_t>(nx),
+                        hybrid::num_vector_components});
+      potential.fill(0);
+      field_staggered.fill(0);
+      for (int iz = 0; iz < nz; ++iz) {
+        for (int iy = 0; iy < ny; ++iy) {
+          for (int ix = 0; ix < nx; ++ix) {
+            const float64 x = xlim[0] + (ix - Lbx + 0.5) * delx - xcenter;
+            const float64 y = ylim[0] + (iy - Lby + 0.5) * dely - ycenter;
+
+            const float64 y1 = y + 0.5 * dely - sheet_y[0];
+            const float64 y2 = y + 0.5 * dely - sheet_y[1];
+
+            field_staggered(iz, iy, ix, ec::magnetic_x) =
+                b0 * (std::tanh(y1 / lcs) - std::tanh(y2 / lcs) - 1);
+            potential(iz, iy, ix, 2) = -da * std::cos(kx * x) * std::sin(ky * y);
+          }
+        }
+      }
+      add_corner_magnetic(potential);
+      return;
+    }
+
     // staggered magnetic field from the cell values; the last layer of the halo is filled by the
     // halo exchange after the setup
     for (int iz = 0; iz < nz; ++iz) {
