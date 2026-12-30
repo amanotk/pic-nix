@@ -44,7 +44,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 
 ### Performance
 
-- Compile-time 1D/2D versions of the MC2 fluxes, GS sweeps and filters, as in `pic/` (the particle kernels already have them).  
+- Compile-time 1D/2D versions of the MC2 fluxes and GS sweeps, as in `pic/` (the particle kernels and filters already have them).  
 - Particle sorting by cell and SIMD push/deposit, as in PIC; with it, `engine/moment.hpp` harmonized with `pic/`, and the Boris pusher and shape functions of `nix` instead of `engine/particle.hpp` and `engine/interpolation.hpp`. This changes the summation order, so the results are not bitwise identical.  
 - Parallel efficiency (77 % at 16 ranks for anisotropy): fewer and overlapped halo exchanges (today one per GS iteration), particle migration.  
 - Benchmarks: 2D anisotropy (128 x 128, Npc 64, 16 ranks, about 36 ms/step) and 2D vortex (100 x 100, about 2.9 ms/step); per-stage times are in `log.msgpack` (`push.stage`).  

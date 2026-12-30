@@ -52,6 +52,7 @@ set(SERIAL_EXECS
 	test_primitives
 	test_esirkepov
 	test_interp
+	test_filter
 	test_xtensor_particle
 	test_logger
 	test_mpistream
