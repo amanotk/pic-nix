@@ -298,7 +298,7 @@ void HybridApplication::read_push_configuration()
   scheme_ = make_scheme(model_);
 
   // Ohm's law solver and CFL limit
-  ohm_config_.name           = parameter.value("ohm_solver", std::string("gs"));
+  ohm_config_.name           = parameter.value("ohm_solver", std::string("cg"));
   ohm_config_.preconditioner = parameter.value("ohm_preconditioner", std::string("jacobi"));
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);

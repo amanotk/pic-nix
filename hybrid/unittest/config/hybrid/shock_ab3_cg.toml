@@ -1,0 +1,48 @@
+# shock_ab3.toml with the default Ohm's law solver, CG with the "jacobi" preconditioner, for the CTest
+# suite: its output must agree with the GS reference of shock_ab3.toml within a tolerance.
+#
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  scheme = 'ab3'
+  Nx = 64
+  Ny = 8
+  Nz = 1
+  Cx = 4
+  Cy = 2
+  Cz = 1
+  Ns = 1
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.005
+  delh = 0.5
+  Npc = 16
+  mie = 25.0
+  u0 = 5.0
+  theta = 60.0
+  phi = 30.0
+  betae = 1.0
+  betai = 1.0
+  taper = 4.0

@@ -43,7 +43,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 
 ### Elliptic solver
 
-- **Ohm solve through `elliptic/`** (`hybrid-elliptic-backend.md`): GS (default), native CG and PETSc are in place. Open: the default CG preconditioner from multi-node runs, a slimmer halo exchange in CG, PETSc with non-periodic boundaries.  
+- **Ohm solve through `elliptic/`** (`hybrid-elliptic-backend.md`): native CG (default), GS and PETSc are in place. Open: the default CG preconditioner on many nodes, a slimmer halo exchange in CG, PETSc with non-periodic boundaries.  
 
 ### Performance
 

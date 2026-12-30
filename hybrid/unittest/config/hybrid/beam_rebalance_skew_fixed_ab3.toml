@@ -29,6 +29,7 @@
     cell_load_by_chunk = [100.0, 1.0, 1.0, 1.0]
 
 [parameter]
+  ohm_solver = "gs"
   scheme = 'ab3'
   Nx = 8
   Ny = 4

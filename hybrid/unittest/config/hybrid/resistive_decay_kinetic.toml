@@ -24,6 +24,7 @@
     interval = 1000
 
 [parameter]
+  ohm_solver = "gs"
   scheme = "pcc2"
   Nx = 32
   Ny = 1
