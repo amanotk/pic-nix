@@ -146,7 +146,7 @@ void extrapolate(HybridChunk& chunk, StageWorkspace& w)
 }
 
 /// Faraday's law from the accepted to the work state, with the electric field of the work state
-/// (needs its halo)
+/// (needs its halo, and halo_faraday_electric() at a domain boundary)
 void advance_magnetic(HybridChunk& chunk, StageWorkspace& w, const PushParameters& param)
 {
   const auto    range = chunk.cell_range();
@@ -260,13 +260,6 @@ void HybridAb3Scheme::initialize(StepContext& context, bool restart)
     throw std::invalid_argument("Hybrid scheme \"ab3\" has no ion fluid: use scheme = \"pcc2\" for "
                                 "kinetic species with a charged ion fluid");
   }
-  int boundary = 0;
-  for (auto& chunk : services.chunks()) {
-    boundary = std::max(boundary, chunk.has_physical_boundary() ? 1 : 0);
-  }
-  if (services.allreduce_max(boundary) > 0) {
-    throw std::invalid_argument("Hybrid scheme \"ab3\" requires a periodic domain");
-  }
   if (restart) {
     return;
   }
@@ -303,6 +296,9 @@ void HybridAb3Scheme::step(StepContext& context)
       }
       compute_entropy_rate(chunk, w, param);
       extrapolate(chunk, w);
+      // the ghost cells are extrapolated from those of the previous steps; this changes only the
+      // electric field beyond a domain boundary, which is set again before any other use
+      chunk.set_boundary_halo(StageWorkspace::halo_faraday_electric());
       advance_magnetic(chunk, w, param);
     }
     services.exchange_halo({StageWorkspace::halo_work_field_staggered()});

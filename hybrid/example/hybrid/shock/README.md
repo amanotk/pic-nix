@@ -21,6 +21,10 @@ The boundaries in $x$ are those of the PIC shock example. In a layer of two cell
 - **Wall:** the particles are reflected at the edge of the domain with all the velocity components reversed. The electric field changes sign across the inner side of the layer, where its tangential part vanishes, and the tangential magnetic field is mirrored.  
 - **Upstream:** the particles that leave are replaced by new ones, and the mean flow brings in more. The fields are those of the upstream plasma.  
 
+With `scheme = "ab3"` the magnetic field is at the cell corners, and the inner side of the layer lies on them. The magnetic field there follows from Faraday's law with the tangential electric field of the wall or of the upstream plasma, and is not prescribed. At the upstream boundary, the tangential electric field and the stress in Ohm's law beyond it are chosen such that their mean on the boundary is that of the upstream plasma. Prescribing the upstream values in the layer itself lets ripples of the electron flow grow slowly at the boundary.  
+
+The energies in `history.txt` include the layers. The mirrored magnetic field at the wall adds a constant amount that matters only at early times.  
+
 Each chunk needs at least 8 cells along $x$. The `"petsc"` solver of Ohm's law cannot be used, since it needs a periodic domain.  
 
 ## Running  

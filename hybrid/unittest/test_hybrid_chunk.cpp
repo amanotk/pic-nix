@@ -364,6 +364,19 @@ TEST_CASE("HybridChunk without kinetic species has a zero kinetic current")
   REQUIRE(array_is_zero(data.moment_kinetic));
 }
 
+TEST_CASE("HybridChunk rejects the mirror boundary for the corner magnetic field")
+{
+  const int     offset[3] = {0, 0, 0};
+  const int     global[3] = {1, 1, 8};
+  BoundaryChunk chunk({1, 1, 8}, {false, false, true}, 1);
+  nix::json     config = {
+      {"Ns", 1}, {"cc", 1.0e+4}, {"gamma", 5.0 / 3.0}, {"delh", 0.25}, {"scheme", "ab3"}};
+  chunk.set_global_context(offset, global);
+  chunk.setup(config);
+  REQUIRE_THROWS_AS(chunk.set_mirror_boundary(hybrid::HybridChunk::halo_field_staggered()),
+                    std::logic_error);
+}
+
 TEST_CASE("HybridChunk rotation wall reverses the components perpendicular to the axis")
 {
   // the x faces are walls, with the axis along y

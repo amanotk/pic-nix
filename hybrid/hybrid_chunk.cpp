@@ -642,6 +642,9 @@ void HybridChunk::set_mirror_boundary(const HaloRequest& request)
   if (request.mirror == MirrorPolicy::None) {
     return;
   }
+  if (magnetic_grid == MagneticGrid::Corner) {
+    throw std::logic_error("the Hybrid mirror boundary does not support the ab3 scheme");
+  }
   const bool staggered = request.mirror == MirrorPolicy::StaggeredMagnetic;
 
   const int  nb    = boundary_margin;
