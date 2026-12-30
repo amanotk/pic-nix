@@ -42,6 +42,66 @@ static auto to_float(T_int x)
   }
 }
 
+///
+/// @brief load particles from an array of structures to SIMD registers
+///
+/// The components of a particle are contiguous in memory.  The plain loops below let the compiler
+/// use ordinary loads followed by a transpose, which is faster than a gather for each component on
+/// many CPUs.  The velocity, current and moment kernels of PIC load particles here, so that this is
+/// the only place to change for an architecture on which gather is better.
+///
+/// TODO: this has been timed only with AVX2 (AMD EPYC 7402P, GCC 11).  Compare it with
+/// simd_f64::gather and scatter on Fugaku (A64FX, SVE), which has native instructions for both.
+///
+/// @tparam Size   number of components to load
+/// @tparam Stride number of components of a particle in memory
+/// @param[in]  ptr pointer to the first component to load of the first particle
+/// @param[out] x   SIMD registers for each component
+///
+template <int Size, int Stride>
+static void load_particle(const float64* ptr, simd_f64 x[Size])
+{
+  constexpr int width = simd_f64::size;
+
+  alignas(simd_f64::arch_type::alignment()) float64 buffer[Size][width];
+
+  for (int i = 0; i < Size; i++) {
+    for (int k = 0; k < width; k++) {
+      buffer[i][k] = ptr[Stride * k + i];
+    }
+  }
+
+  for (int i = 0; i < Size; i++) {
+    x[i] = simd_f64::load_aligned(buffer[i]);
+  }
+}
+
+///
+/// @brief store SIMD registers to particles in an array of structures; the inverse of load_particle
+///
+/// @tparam Size   number of components to store
+/// @tparam Stride number of components of a particle in memory
+/// @param[out] ptr pointer to the first component to store of the first particle
+/// @param[in]  x   SIMD registers for each component
+///
+template <int Size, int Stride>
+static void store_particle(float64* ptr, const simd_f64 x[Size])
+{
+  constexpr int width = simd_f64::size;
+
+  alignas(simd_f64::arch_type::alignment()) float64 buffer[Size][width];
+
+  for (int i = 0; i < Size; i++) {
+    x[i].store_aligned(buffer[i]);
+  }
+
+  for (int k = 0; k < width; k++) {
+    for (int i = 0; i < Size; i++) {
+      ptr[Stride * k + i] = buffer[i][k];
+    }
+  }
+}
+
 /// digitize for calculating grid index for particles
 template <typename T_float>
 static auto digitize(T_float x, T_float xmin, T_float rdx)
