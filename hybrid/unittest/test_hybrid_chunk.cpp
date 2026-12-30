@@ -117,6 +117,7 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   fill_sequence(src.fluid, 30);
   fill_sequence(src.field_cell, 40);
   fill_sequence(src.field_staggered, 50);
+  fill_sequence(src.electron_entropy, 55);
   fill_sequence(src.moment_kinetic, 60);
   fill_sequence(src.current_kinetic, 70);
 
@@ -181,6 +182,7 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(arrays_equal(dst.fluid, src.fluid));
   REQUIRE(arrays_equal(dst.field_cell, src.field_cell));
   REQUIRE(arrays_equal(dst.field_staggered, src.field_staggered));
+  REQUIRE(arrays_equal(dst.electron_entropy, src.electron_entropy));
   REQUIRE(arrays_equal(dst.moment_kinetic, src.moment_kinetic));
   REQUIRE(arrays_equal(dst.current_kinetic, src.current_kinetic));
 
@@ -278,6 +280,7 @@ public:
   using hybrid::HybridChunk::fill_inactive_halo;
   using hybrid::HybridChunk::HybridChunk;
   using hybrid::HybridChunk::is_physical_boundary;
+  using hybrid::HybridChunk::set_rotation_boundary;
   using hybrid::HybridChunk::set_mirror_boundary;
 };
 
@@ -325,6 +328,111 @@ TEST_CASE("HybridChunk without kinetic species has a zero kinetic current")
   REQUIRE(data.current_kinetic.shape() == std::array<size_t, 4>{5, 7, 8, 4});
   REQUIRE(array_is_zero(data.current_kinetic));
   REQUIRE(array_is_zero(data.moment_kinetic));
+}
+
+TEST_CASE("HybridChunk rotation wall reverses the components perpendicular to the axis")
+{
+  // the x faces are walls, with the axis along y
+  auto      chunk = make_boundary_chunk();
+  auto      data  = hybrid_test::chunk_data(*chunk);
+  const int lbx   = data.Lbx;
+  const int ubx   = data.Ubx;
+
+  // the wall state is the mirrored one with the given components reversed in the ghost layers
+  const auto check = [&](auto& array, const hybrid::HaloRequest& request,
+                         const std::vector<int>& odd) {
+    fill_sequence(array, 1000);
+    chunk->set_mirror_boundary(request);
+    const auto mirrored = nix::Array4D<float64>(array);
+    fill_sequence(array, 1000);
+    chunk->set_rotation_boundary(request, 1);
+
+    for (int iz = 0; iz < static_cast<int>(array.shape()[0]); ++iz) {
+      for (int iy = 0; iy < static_cast<int>(array.shape()[1]); ++iy) {
+        for (int ix = 0; ix < static_cast<int>(array.shape()[2]); ++ix) {
+          for (int c = 0; c < static_cast<int>(array.shape()[3]); ++c) {
+            const bool    ghost = ix < lbx || ix > ubx;
+            const bool    flip  = ghost && std::find(odd.begin(), odd.end(), c) != odd.end();
+            const float64 value = mirrored(iz, iy, ix, c);
+            REQUIRE(array(iz, iy, ix, c) == (flip ? -value : value));
+          }
+        }
+      }
+    }
+  };
+
+  namespace fc = hybrid::fluid_component;
+  namespace ec = hybrid::field_component;
+  namespace mc = hybrid::moment_component;
+
+  SECTION("velocities of the fluid")
+  {
+    check(
+        data.fluid, hybrid::HybridChunk::halo_fluid(),
+        {fc::electron_velocity_x, fc::electron_velocity_z, fc::ion_velocity_x, fc::ion_velocity_z});
+  }
+  SECTION("the electric and the magnetic field")
+  {
+    check(data.field_cell, hybrid::HybridChunk::halo_field_cell(),
+          {ec::electric_x, ec::electric_z, ec::magnetic_x, ec::magnetic_z});
+  }
+  SECTION("the staggered magnetic field, except its normal component on the wall itself")
+  {
+    const auto request = hybrid::HybridChunk::halo_field_staggered();
+    fill_sequence(data.field_staggered, 1000);
+    chunk->set_mirror_boundary(request);
+    const auto mirrored = nix::Array4D<float64>(data.field_staggered);
+    fill_sequence(data.field_staggered, 1000);
+    chunk->set_rotation_boundary(request, 1);
+    for (int ix = 0; ix < static_cast<int>(mirrored.shape()[2]); ++ix) {
+      for (int c = 0; c < static_cast<int>(mirrored.shape()[3]); ++c) {
+        const bool flip = (c == ec::magnetic_x && (ix < lbx - 1 || ix > ubx)) ||
+                          (c == ec::magnetic_z && (ix < lbx || ix > ubx));
+        const float64 value = mirrored(data.Lbz, data.Lby, ix, c);
+        REQUIRE(data.field_staggered(data.Lbz, data.Lby, ix, c) == (flip ? -value : value));
+      }
+    }
+  }
+  SECTION("the moments of the rotated flow")
+  {
+    check(data.ohm.moment, hybrid::StageWorkspace::halo_ohm_moment(),
+          {mc::momentum_x, mc::momentum_z, mc::stress_xy, mc::stress_yz});
+  }
+  SECTION("the electron entropy is only mirrored")
+  {
+    check(data.electron_entropy, hybrid::HybridChunk::halo_electron_entropy(), {});
+  }
+  SECTION("the phase speeds of the rotated flow")
+  {
+    const auto request = hybrid::StageWorkspace::halo_phase_cell();
+    fill_sequence(data.phase_cell, 1000);
+    chunk->set_mirror_boundary(request);
+    const auto mirrored = nix::Array5D<float64>(data.phase_cell);
+    fill_sequence(data.phase_cell, 1000);
+    chunk->set_rotation_boundary(request, 1);
+    for (int ix = 0; ix < static_cast<int>(mirrored.shape()[2]); ++ix) {
+      const bool ghost = ix < lbx || ix > ubx;
+      for (int dir = 0; dir < hybrid::num_phase_directions; ++dir) {
+        for (int branch = 0; branch < hybrid::num_phase_branches; ++branch) {
+          const int source = ghost && dir != 1 && branch < 2 ? 1 - branch : branch;
+          REQUIRE(data.phase_cell(data.Lbz, data.Lby, ix, dir, branch) ==
+                  mirrored(data.Lbz, data.Lby, ix, dir, source));
+        }
+      }
+    }
+  }
+  SECTION("the axis must lie in the wall")
+  {
+    REQUIRE_THROWS_AS(chunk->set_rotation_boundary(hybrid::HybridChunk::halo_fluid(), 0),
+                      std::invalid_argument);
+    REQUIRE_THROWS_AS(chunk->set_rotation_boundary(hybrid::HybridChunk::halo_fluid(), 3),
+                      std::invalid_argument);
+  }
+  SECTION("kinetic species are not supported")
+  {
+    REQUIRE_THROWS_AS(chunk->set_rotation_boundary(hybrid::HybridChunk::halo_moment(), 1),
+                      std::logic_error);
+  }
 }
 
 TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -20,7 +21,7 @@ namespace hybrid
 {
 HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
     : base_type(dims, has_dim, id), order(particle_order), num_species(0), light_speed(0),
-      adiabatic_index(0), electron_entropy(0)
+      adiabatic_index(0)
 {
   load.resize(NumLoadModes);
   mpibufvec.resize(NumBoundaryModes);
@@ -55,10 +56,10 @@ HybridChunk::StateView HybridChunk::state()
           num_species,
           light_speed,
           adiabatic_index,
-          electron_entropy,
           fluid,
           field_cell,
           field_staggered,
+          electron_entropy,
           moment_kinetic,
           current_kinetic,
           particles};
@@ -75,9 +76,21 @@ int HybridChunk::get_num_species() const
   return num_species;
 }
 
-float64 HybridChunk::get_electron_entropy() const
+bool HybridChunk::initialize_electron_entropy()
 {
-  return electron_entropy;
+  bool valid = true;
+  for (int iz = Lbz; iz <= Ubz; ++iz) {
+    for (int iy = Lby; iy <= Uby; ++iy) {
+      for (int ix = Lbx; ix <= Ubx; ++ix) {
+        const float64 density  = fluid(iz, iy, ix, fluid_component::electron_density);
+        const float64 pressure = fluid(iz, iy, ix, fluid_component::electron_pressure);
+        const float64 entropy  = pressure / std::pow(density, adiabatic_index);
+        valid                  = valid && density > 0 && std::isfinite(entropy) && entropy >= 0;
+        electron_entropy(iz, iy, ix, 0) = entropy;
+      }
+    }
+  }
+  return valid;
 }
 
 int64_t HybridChunk::get_size_byte() const
@@ -97,7 +110,6 @@ int HybridChunk::pack(void* buffer, int address)
   count += nix::memcpy_count(buffer, &num_species, sizeof(num_species), count, 0);
   count += nix::memcpy_count(buffer, &light_speed, sizeof(light_speed), count, 0);
   count += nix::memcpy_count(buffer, &adiabatic_index, sizeof(adiabatic_index), count, 0);
-  count += nix::memcpy_count(buffer, &electron_entropy, sizeof(electron_entropy), count, 0);
 
   auto pack_array = [&](auto& array) {
     using value_type = typename std::decay_t<decltype(array)>::value_type;
@@ -107,6 +119,7 @@ int HybridChunk::pack(void* buffer, int address)
   pack_array(fluid);
   pack_array(field_cell);
   pack_array(field_staggered);
+  pack_array(electron_entropy);
   pack_array(moment_kinetic);
   pack_array(current_kinetic);
 
@@ -125,7 +138,6 @@ int HybridChunk::unpack(void* buffer, int address)
   count += nix::memcpy_count(&num_species, buffer, sizeof(num_species), 0, count);
   count += nix::memcpy_count(&light_speed, buffer, sizeof(light_speed), 0, count);
   count += nix::memcpy_count(&adiabatic_index, buffer, sizeof(adiabatic_index), 0, count);
-  count += nix::memcpy_count(&electron_entropy, buffer, sizeof(electron_entropy), 0, count);
 
   allocate();
 
@@ -137,6 +149,7 @@ int HybridChunk::unpack(void* buffer, int address)
   unpack_array(fluid);
   unpack_array(field_cell);
   unpack_array(field_staggered);
+  unpack_array(electron_entropy);
   unpack_array(moment_kinetic);
   unpack_array(current_kinetic);
 
@@ -159,12 +172,14 @@ void HybridChunk::allocate()
   fluid.resize({nz, ny, nx, num_fluid_components});
   field_cell.resize({nz, ny, nx, num_field_components});
   field_staggered.resize({nz, ny, nx, num_field_components});
+  electron_entropy.resize({nz, ny, nx, 1});
   moment_kinetic.resize({nz, ny, nx, ns, num_moment_components});
   current_kinetic.resize({nz, ny, nx, num_current_components});
 
   fluid.fill(0);
   field_cell.fill(0);
   field_staggered.fill(0);
+  electron_entropy.fill(0);
   moment_kinetic.fill(0);
   current_kinetic.fill(0);
 
@@ -176,6 +191,7 @@ void HybridChunk::allocate_mpi_buffers()
 {
   set_mpi_buffer(mpibufvec[BoundaryCopy10], 0, 0, sizeof(float64) * num_fluid_components);
   set_mpi_buffer(mpibufvec[BoundaryCopy6], 0, 0, sizeof(float64) * num_field_components);
+  set_mpi_buffer(mpibufvec[BoundaryCopy1], 0, 0, sizeof(float64));
   set_mpi_buffer(mpibufvec[BoundaryCopy9], 0, 0,
                  sizeof(float64) * num_phase_directions * num_phase_branches);
   set_mpi_buffer(mpibufvec[BoundaryMomentAccum], 0, 0,
@@ -201,6 +217,9 @@ void validate_rank4_mode(const nix::Array4D<float64>& array, BoundaryMode mode)
     break;
   case BoundaryCopy6:
     expected = num_field_components;
+    break;
+  case BoundaryCopy1:
+    expected = 1;
     break;
   default:
     throw std::invalid_argument("invalid rank-4 Hybrid boundary mode");
@@ -374,6 +393,8 @@ HybridChunk::ParticleDisplacement HybridChunk::get_max_particle_displacement() c
 
 void HybridChunk::prepare_particle_migration()
 {
+  set_boundary_particle(particles);
+  inject_particle(particles);
   for (auto& particle : particles) {
     particle->count(0, particle->Np - 1, true, order);
   }
@@ -413,8 +434,6 @@ void HybridChunk::setup(nix::json& config)
   num_species     = config.value("Ns", 0);
   light_speed     = config["cc"].get<float64>();
   adiabatic_index = config["gamma"].get<float64>();
-  // cold electrons unless the example sets the entropy of its initial state
-  electron_entropy = 0;
   if (num_species < 0) {
     throw std::invalid_argument("Hybrid setup requires a nonnegative number of species");
   }
@@ -478,6 +497,13 @@ HaloRequest HybridChunk::halo_field_staggered()
           MirrorPolicy::StaggeredMagnetic};
 }
 
+HaloRequest HybridChunk::halo_electron_entropy()
+{
+  return {"electron_entropy", BoundaryCopy1,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return c.electron_entropy; }},
+          MirrorPolicy::Cell};
+}
+
 HaloRequest HybridChunk::halo_moment()
 {
   return {"moment", BoundaryMomentCopy,
@@ -532,6 +558,24 @@ void HybridChunk::halo_unpack(const HaloRequest& request)
 
 void HybridChunk::set_boundary_halo(const HaloRequest&)
 {
+}
+
+void HybridChunk::set_boundary_particle(ParticleVec&)
+{
+}
+
+void HybridChunk::inject_particle(ParticleVec&)
+{
+}
+
+bool HybridChunk::has_physical_boundary() const
+{
+  for (int dir = 0; dir < 3; ++dir) {
+    if (is_physical_boundary(dir, -1) || is_physical_boundary(dir, +1)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool HybridChunk::is_physical_boundary(int dir, int side) const
@@ -595,6 +639,104 @@ void HybridChunk::set_mirror_boundary(const HaloRequest& request)
             }
           } else {
             copy_layer(dir, upper[dir] + k, upper[dir] - k + 1, -1);
+          }
+        }
+      }
+    }
+  });
+}
+
+void HybridChunk::set_rotation_boundary(const HaloRequest& request, int axis)
+{
+  const std::string_view name = request.name;
+  if (name == "moment" || name == "moment_accum") {
+    throw std::logic_error("the Hybrid rotation wall does not support kinetic species");
+  }
+  if (axis < 0 || axis >= num_vector_components) {
+    throw std::invalid_argument("the axis of the Hybrid rotation wall must be 0, 1 or 2");
+  }
+  for (int dir = 0; dir < 3; ++dir) {
+    if (2 - dir == axis && (is_physical_boundary(dir, -1) || is_physical_boundary(dir, +1))) {
+      throw std::invalid_argument("the axis of the Hybrid rotation wall must lie in the wall");
+    }
+  }
+  set_mirror_boundary(request);
+
+  const auto lower = std::array<int, 3>{Lbz, Lby, Lbx};
+  const auto upper = std::array<int, 3>{Ubz, Uby, Ubx};
+
+  with_halo_array(*this, request, [&](auto& array) {
+    for (int dir = 0; dir < 3; ++dir) {
+      // the direction normal to the wall in the order x, y, z
+      const int normal = 2 - dir;
+
+      for (int side : {-1, +1}) {
+        if (!is_physical_boundary(dir, side)) {
+          continue;
+        }
+        for (int k = 1; k <= boundary_margin; ++k) {
+          const int layer = side < 0 ? lower[dir] - k : upper[dir] + k;
+
+          const auto negate = [&](int position, int component) {
+            auto slice   = make_layer_slice(dir, position);
+            slice.back() = component;
+            auto view    = xt::strided_view(array, slice);
+            view *= -1.0;
+          };
+          // reverse the components perpendicular to the axis of the vector starting at first
+          const auto rotate = [&](int first) {
+            for (int component = 0; component < num_vector_components; ++component) {
+              if (component != axis) {
+                negate(layer, first + component);
+              }
+            }
+          };
+
+          if (name == "fluid" || name == "work_fluid") {
+            rotate(fluid_component::electron_velocity_x);
+            rotate(fluid_component::ion_velocity_x);
+          } else if (name == "field_cell" || name == "work_field_cell" || name == "push_field") {
+            rotate(field_component::electric_x);
+            rotate(field_component::magnetic_x);
+          } else if (request.mirror == MirrorPolicy::StaggeredMagnetic) {
+            // the normal component is on the faces: the lower wall is the face lower - 1, so the
+            // ghost faces start one layer further out
+            const int face = side < 0 ? layer - 1 : layer;
+            if (face >= 0) {
+              negate(face, field_component::magnetic_x + normal);
+            }
+            // the other component perpendicular to the axis
+            negate(layer, field_component::magnetic_x + (3 - axis - normal));
+          } else if (name == "ohm_moment") {
+            rotate(moment_component::momentum_x);
+            // the off-diagonal stresses with the direction of the axis
+            if (axis != 2) {
+              negate(layer, moment_component::stress_xy);
+            }
+            if (axis != 0) {
+              negate(layer, moment_component::stress_yz);
+            }
+            if (axis != 1) {
+              negate(layer, moment_component::stress_zx);
+            }
+          } else if (name == "phase_cell") {
+            // the speeds towards the positive and negative directions swap
+            for (int direction = 0; direction < num_vector_components; ++direction) {
+              if (direction == axis) {
+                continue;
+              }
+              auto slice   = make_layer_slice(dir, layer);
+              slice.back() = direction;
+              auto forward = slice;
+              forward.push_back(0);
+              auto backward = slice;
+              backward.push_back(1);
+              auto       towards_positive = xt::strided_view(array, forward);
+              auto       towards_negative = xt::strided_view(array, backward);
+              const auto positive         = xt::eval(towards_positive);
+              towards_positive            = towards_negative;
+              towards_negative            = positive;
+            }
           }
         }
       }

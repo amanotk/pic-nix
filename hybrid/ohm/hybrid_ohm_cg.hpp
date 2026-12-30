@@ -53,6 +53,8 @@ private:
     nix::Array4D<float64> w; ///< operator applied to z
     nix::Array4D<float64> p; ///< search direction
     nix::Array4D<float64> s; ///< operator applied to p
+    nix::Array4D<float64> g; ///< ghost cells of a zero electric field (boundary chunks only)
+    bool                  has_boundary = false;
   };
   using Vector = nix::Array4D<float64> ChunkWork::*;
 
@@ -60,7 +62,12 @@ private:
   std::vector<ChunkWork> work;
 
   void allocate(const Accessor& accessor);
-  void exchange(Accessor& accessor, Vector vector);
+  /// the ghost cells that the domain boundary prescribes, into g; it overwrites the electric field
+  void compute_boundary_value(Accessor& accessor);
+  /// refresh the ghost cells of a vector. The boundary condition of the solution x may be
+  /// inhomogeneous (a prescribed electric field); that of the residuals and directions is the
+  /// same without the prescribed part, as homogeneous requests.
+  void exchange(Accessor& accessor, Vector vector, bool homogeneous);
   void apply_operator(const Accessor& accessor, Vector source, Vector result);
   void apply_preconditioner(Accessor& accessor);
   /// the local parts of (r, z), (w, z) and (r, r) into products[0..2]

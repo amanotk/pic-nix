@@ -237,6 +237,7 @@ void HybridApplication::restore_accepted_halos()
   exchange_halo({HybridChunk::halo_fluid()});
   exchange_halo({HybridChunk::halo_field_cell()});
   exchange_halo({HybridChunk::halo_field_staggered()});
+  exchange_halo({HybridChunk::halo_electron_entropy()});
   if (model_.num_kinetic_species > 0) {
     exchange_halo({HybridChunk::halo_moment()});
   }
@@ -250,6 +251,10 @@ void HybridApplication::setup_chunks()
   read_push_configuration();
   attach_workspaces();
   set_chunk_communicators();
+  // a restart keeps the loaded entropy
+  if (argparser->get_load() == "") {
+    initialize_electron_entropy();
+  }
   restore_accepted_halos();
   infer_ion_fluid();
   // state derived from the initial one (the kinetic moments for the initial output); a restart
@@ -326,6 +331,7 @@ void HybridApplication::read_push_configuration()
   if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
     throw std::invalid_argument("Hybrid cfl_max must be positive and finite");
   }
+  check_resistive_time_step();
   create_ohm_solver();
   if (parameter.contains("ohm_petsc")) {
     if (!parameter["ohm_petsc"].is_object() ||
@@ -333,21 +339,29 @@ void HybridApplication::read_push_configuration()
       throw std::invalid_argument("Hybrid ohm_petsc must be a table of valid PETSc options");
     }
   }
+}
 
-  // the electron entropy is a constant of the run and must agree on all chunks
-  // entropy = {min(value), -max(value)} over all chunks
-  float64 entropy[2] = {std::numeric_limits<float64>::max(), std::numeric_limits<float64>::max()};
-  for (const auto& chunk_ptr : chunkvec) {
-    const auto value = static_cast<const HybridChunk&>(*chunk_ptr).get_electron_entropy();
-    entropy[0]       = std::min(entropy[0], value);
-    entropy[1]       = std::min(entropy[1], -value);
+void HybridApplication::check_resistive_time_step() const
+{
+  // the explicit diffusion of the magnetic field limits resistivity delt sum_d 1 / delta_d^2 to 1/2
+  auto&   chunk = *chunkvec.front();
+  float64 sum   = 0;
+  if (ndims[2] > 1) {
+    sum += 1 / (chunk.get_delx() * chunk.get_delx());
   }
-  MPI_Allreduce(MPI_IN_PLACE, entropy, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
-  if (entropy[0] != -entropy[1] || !std::isfinite(entropy[0]) || entropy[0] < 0) {
-    throw std::invalid_argument("Hybrid electron entropy must be the same nonnegative finite "
-                                "value on all chunks");
+  if (ndims[1] > 1) {
+    sum += 1 / (chunk.get_dely() * chunk.get_dely());
   }
-  electron_entropy_ = entropy[0];
+  if (ndims[0] > 1) {
+    sum += 1 / (chunk.get_delz() * chunk.get_delz());
+  }
+  const float64 number = model_.resistivity * cfgparser->get_delt() * sum;
+  if (number > 0.5) {
+    throw std::invalid_argument(fmt::format(
+        "Hybrid `resistivity` = {} needs a smaller `delt`: resistivity * delt * sum(1 / delta^2) "
+        "= {} exceeds 0.5",
+        model_.resistivity, number));
+  }
 }
 
 void HybridApplication::check_chunk_model() const
@@ -399,6 +413,21 @@ void HybridApplication::check_chunk_model() const
           "Hybrid kinetic species {} must have the same charge-to-mass ratio on all chunks",
           species));
     }
+  }
+}
+
+void HybridApplication::initialize_electron_entropy()
+{
+  int invalid = 0;
+  for (auto& chunk_ptr : chunkvec) {
+    if (!static_cast<HybridChunk&>(*chunk_ptr).initialize_electron_entropy()) {
+      invalid = 1;
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  if (invalid != 0) {
+    throw std::invalid_argument("Hybrid initial electron fluid needs a positive density and a "
+                                "finite nonnegative pressure in every cell");
   }
 }
 
@@ -506,8 +535,7 @@ void HybridApplication::field_stage_completed(const char*)
 PushParameters HybridApplication::make_push_parameters()
 {
   auto& first_chunk = static_cast<HybridChunk&>(*chunkvec.front());
-  return hybrid::make_push_parameters(model_, first_chunk, cfgparser->get_delt(), electron_entropy_,
-                                      cfl_limit_);
+  return hybrid::make_push_parameters(model_, first_chunk, cfgparser->get_delt(), cfl_limit_);
 }
 
 void HybridApplication::push()

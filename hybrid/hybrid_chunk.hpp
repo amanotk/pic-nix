@@ -76,10 +76,10 @@ public:
     int                    num_species;
     float64                light_speed;
     float64                adiabatic_index;
-    float64                electron_entropy;
     nix::Array4D<float64>& fluid;
     nix::Array4D<float64>& field_cell;
     nix::Array4D<float64>& field_staggered;
+    nix::Array4D<float64>& electron_entropy;
     nix::Array5D<float64>& moment_kinetic;
     nix::Array4D<float64>& current_kinetic;
     ParticleVec&           particles;
@@ -90,11 +90,11 @@ protected:
   int     num_species;
   float64 light_speed;
   float64 adiabatic_index;
-  float64 electron_entropy; ///< constant p/rho^gamma of the adiabatic electron fluid
 
   nix::Array4D<float64> fluid;
   nix::Array4D<float64> field_cell;
   nix::Array4D<float64> field_staggered;
+  nix::Array4D<float64> electron_entropy; ///< p/n^gamma of the electron fluid [z, y, x, 1]
   nix::Array5D<float64> moment_kinetic;
   nix::Array4D<float64> current_kinetic;
   ParticleVec           particles;
@@ -113,6 +113,17 @@ protected:
   /// non-periodic domain boundary of the chunk, following its MirrorPolicy
   void set_mirror_boundary(const HaloRequest& request);
 
+  /// wall at every non-periodic domain boundary of the chunk, on which the ghost layers hold the
+  /// state rotated by 180 degrees about an axis in the wall (0 = x, 1 = y, 2 = z): the mirror
+  /// boundary, with the components of the velocities and of the fields perpendicular to the axis
+  /// reversed. The rotation is a symmetry of the two-fluid equations, so that neither the plasma,
+  /// the current nor the magnetic flux crosses the wall. The axis is that of the magnetic field
+  /// at the wall; no magnetic flux may cross the wall initially.
+  /// Unlike at a perfect conductor, the electric field along the axis is free. Imposing a perfect
+  /// conductor instead lets a current into the wall and is unstable with warm electrons.
+  /// Fluid plasmas only: particles and their moments are not reflected.
+  void set_rotation_boundary(const HaloRequest& request, int axis);
+
 public:
   HybridChunk(Dims3D dims, Bool3D has_dim, int id = 0);
 
@@ -129,7 +140,9 @@ public:
 
   int get_num_species() const;
 
-  float64 get_electron_entropy() const;
+  /// electron entropy of the interior cells from the density and pressure of the electron fluid;
+  /// false if a cell has no positive density or no finite nonnegative entropy
+  bool initialize_electron_entropy();
 
   int64_t get_size_byte() const override;
 
@@ -161,6 +174,19 @@ public:
   CellRange cell_range() const
   {
     return {Lbz, Ubz, Lby, Uby, Lbx, Ubx};
+  }
+
+  /// whether the chunk touches a non-periodic domain boundary on any side
+  bool has_physical_boundary() const;
+
+  ///
+  /// interior cells in which Ohm's law is solved; all by default. A chunk that prescribes the
+  /// electric field of a layer of cells next to a domain boundary (in set_boundary_halo()) must
+  /// leave them out, since they do not satisfy Ohm's law.
+  ///
+  virtual CellRange get_ohm_range() const
+  {
+    return cell_range();
   }
 
   /// neighbor offset along z, y, x: 1, or 0 along a dimension without extent, whose ghost
@@ -214,15 +240,24 @@ public:
   /// the default does nothing (periodic domain)
   virtual void set_boundary_halo(const HaloRequest& request);
 
+  /// boundary condition for the particles that crossed a non-periodic domain boundary, called once
+  /// per step after the final push and before the particles move to other chunks. The particles
+  /// still outside of the domain afterwards are removed; the default does nothing.
+  virtual void set_boundary_particle(ParticleVec& particles);
+
+  /// add new particles, called after set_boundary_particle(); the default does nothing
+  virtual void inject_particle(ParticleVec& particles);
+
   //
   // Halo requests of the chunk arrays
   //
 
-  static HaloRequest halo_fluid();           ///< fluid (BoundaryCopy10)
-  static HaloRequest halo_field_cell();      ///< field_cell (BoundaryCopy6)
-  static HaloRequest halo_field_staggered(); ///< field_staggered (BoundaryCopy6)
-  static HaloRequest halo_moment();          ///< moment_kinetic (BoundaryMomentCopy)
-  static HaloRequest halo_moment_accum();    ///< moment_kinetic (BoundaryMomentAccum)
+  static HaloRequest halo_fluid();            ///< fluid (BoundaryCopy10)
+  static HaloRequest halo_field_cell();       ///< field_cell (BoundaryCopy6)
+  static HaloRequest halo_field_staggered();  ///< field_staggered (BoundaryCopy6)
+  static HaloRequest halo_electron_entropy(); ///< electron_entropy (BoundaryCopy1)
+  static HaloRequest halo_moment();           ///< moment_kinetic (BoundaryMomentCopy)
+  static HaloRequest halo_moment_accum();     ///< moment_kinetic (BoundaryMomentAccum)
 
   ParticleDisplacement get_max_particle_displacement() const;
 

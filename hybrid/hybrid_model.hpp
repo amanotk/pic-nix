@@ -59,7 +59,8 @@ struct Model {
   Units       units               = {};
   bool        ion_fluid           = false; ///< the ion fluid carries charge
   int         num_kinetic_species = 0;
-  std::string scheme; ///< time integration scheme (`scheme` key)
+  std::string scheme;          ///< time integration scheme (`scheme` key)
+  float64     resistivity = 0; ///< eta of E = (eta / c) curl B (`resistivity` key)
 
   /// charge-to-mass ratio of the ion fluid: zero without a charged ion fluid (standard hybrid).
   /// Kinetic charges use units.ion_charge_to_mass() instead.
@@ -173,6 +174,14 @@ inline bool normalize_parameters(nix::json& parameter, std::ostream& error)
     parameter.erase("lp");
   }
 
+  if (parameter.contains("resistivity")) {
+    const auto& value = parameter["resistivity"];
+    if (!value.is_number() || !std::isfinite(value.get<float64>()) || value.get<float64>() < 0) {
+      error << "Hybrid `resistivity` must be nonnegative and finite\n";
+      return false;
+    }
+  }
+
   for (const char* name : {"cc", "di", "mie"}) {
     if (parameter.contains(name)) {
       const auto& value = parameter[name];
@@ -207,6 +216,7 @@ inline Model make_model(const nix::json& parameter)
   model.num_kinetic_species = parameter.at("Ns").get<int>();
   model.ion_fluid           = model.kind == ModelKind::Qntf;
   model.scheme              = parameter.at("scheme").get<std::string>();
+  model.resistivity         = parameter.value("resistivity", 0.0);
   return model;
 }
 } // namespace hybrid

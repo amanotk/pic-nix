@@ -68,9 +68,6 @@ public:
       throw std::invalid_argument("Hybrid riemann1d mie must be positive and finite");
     }
 
-    // cold electrons
-    electron_entropy = 0;
-
     namespace fc = hybrid::fluid_component;
     namespace ec = hybrid::field_component;
 

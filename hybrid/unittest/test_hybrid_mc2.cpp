@@ -13,7 +13,7 @@ constexpr double tolerance = 1.0e-13;
 
 hybrid::engine::FluidParameters parameters()
 {
-  return {20.0, 5.0 / 3.0, -2.0, 1.0, 0.7};
+  return {20.0, 5.0 / 3.0, -2.0, 1.0};
 }
 
 hybrid::HybridChunk make_mc2_chunk()

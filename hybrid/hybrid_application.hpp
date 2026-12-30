@@ -59,8 +59,7 @@ protected:
   std::unique_ptr<elliptic::Solver> ohm_solver_; ///< Ohm's law solver (a HybridOhm)
   float64                           cfl_limit_ = 1.0;
   bool                              ohm_log_   = false; ///< write the Ohm solver history per step
-  float64                           electron_entropy_ = 0;
-  StageProfile                      profile_; ///< wall-clock time of the push stages
+  StageProfile                      profile_;           ///< wall-clock time of the push stages
 
   void initialize(int argc, char** argv) override;
 
@@ -94,6 +93,12 @@ protected:
   void attach_workspaces();
 
   void restore_accepted_halos();
+
+  /// std::invalid_argument if delt is too large for the explicit resistive term
+  void check_resistive_time_step() const;
+
+  /// entropy of the electron fluid from the initial state of the chunks
+  void initialize_electron_entropy();
 
   //
   // SchemeServices

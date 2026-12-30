@@ -8,6 +8,7 @@
 namespace
 {
 constexpr double tolerance = 1.0e-13;
+constexpr double entropy   = 0.7;
 
 // Gaussian test values, converted with test_hybrid_units.hpp
 using hybrid_test::charge_scale;
@@ -16,7 +17,7 @@ using hybrid_test::scaled;
 
 hybrid::engine::FluidParameters parameters()
 {
-  return {20.0, 5.0 / 3.0, -2.0 * charge_scale, 1.0 * charge_scale, 0.7};
+  return {20.0, 5.0 / 3.0, -2.0 * charge_scale, 1.0 * charge_scale};
 }
 } // namespace
 
@@ -24,7 +25,7 @@ TEST_CASE("fluid primitive and conservative states round trip")
 {
   auto    params                              = parameters();
   float64 fluid[hybrid::num_fluid_components] = {1.2, 0.3, -0.2, 0.4, 0, 0.8, -0.1, 0.5, -0.3, 0.6};
-  fluid[4] = params.electron_entropy * std::pow(fluid[0], params.adiabatic_index);
+  fluid[4] = entropy * std::pow(fluid[0], params.adiabatic_index);
   const float64 gaussian_field[hybrid::num_field_components]   = {0.2, -0.3, 0.1, 1.1, -0.7, 0.4};
   const float64 gaussian_curl_b[hybrid::num_vector_components] = {0.08, -0.04, 0.03};
   const auto    field  = scaled(gaussian_field, field_scale);
@@ -42,7 +43,7 @@ TEST_CASE("fluid primitive and conservative states round trip")
       1.5999999999999996, 0.8799999999999999, -0.9199999999999999, 1.23};
   const auto current = scaled(gaussian_current, charge_scale);
   float64    recovered[hybrid::num_fluid_components];
-  hybrid::engine::primitive(expected_conserved, field, curl_b, current, params, recovered);
+  hybrid::engine::primitive(expected_conserved, field, curl_b, current, entropy, params, recovered);
   for (int component = 0; component < hybrid::num_fluid_components; ++component) {
     REQUIRE(recovered[component] == Catch::Approx(fluid[component]).epsilon(tolerance));
   }
@@ -58,7 +59,7 @@ TEST_CASE("standard hybrid primitive recovery leaves the ion fluid inactive")
   const float64 gaussian_current[hybrid::num_current_components] = {4, 0.8, -0.4, 0.2};
   const auto    current = scaled(gaussian_current, charge_scale);
   float64       fluid[hybrid::num_fluid_components];
-  hybrid::engine::primitive(conserved, field, curl_b, current, params, fluid);
+  hybrid::engine::primitive(conserved, field, curl_b, current, entropy, params, fluid);
   for (int component = 5; component < 9; ++component) {
     REQUIRE(fluid[component] == 0);
   }

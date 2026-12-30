@@ -51,6 +51,20 @@ HaloRequest StageWorkspace::halo_work_field_cell()
           MirrorPolicy::Cell};
 }
 
+HaloRequest StageWorkspace::halo_push_field()
+{
+  return {"push_field", BoundaryCopy6,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return stage(c).push_field; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest StageWorkspace::halo_work_entropy()
+{
+  return {"work_entropy", BoundaryCopy1,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return stage(c).work_entropy; }},
+          MirrorPolicy::Cell};
+}
+
 HaloRequest StageWorkspace::halo_work_field_staggered()
 {
   return {"work_field_staggered", BoundaryCopy6,

@@ -15,8 +15,19 @@ density follows from Ampère's law,
 ```
 
 The electrons are a fluid with the finite mass `1 / mie` relative to the ion
-mass. Their pressure follows the adiabatic law with the constant entropy
-$`p_e / \rho_e^{\gamma}`$ of the initial state. The electric field is the
+mass. Their pressure follows the adiabatic law along their flow: the entropy function
+$`K_e = p_e / \rho_e^{\gamma}`$ varies in space and is carried with the electron
+velocity $`\boldsymbol{u}_e`$,  
+
+```math
+\frac{\partial K_e}{\partial t} + \boldsymbol{u}_e \cdot \nabla K_e
+  = (\gamma - 1) \frac{Q}{\rho_e^{\gamma}} ,
+```
+
+where $`Q`$ is the heating rate per unit volume, zero without
+[resistivity](#resistivity). The initial $`K_e`$ is that of the electron density and pressure of the initial
+state in every cell, so an example may set any nonnegative pressure; a uniform
+$`K_e`$ stays uniform without heating. The electric field is the
 solution of a generalized Ohm's law that includes the electron inertia; it is
 an elliptic equation, solved at every step with the solver that `ohm_solver`
 selects (the Gauss-Seidel iteration by default). The
@@ -51,6 +62,35 @@ electrons are fluids,
 advanced by the third-order TVD Runge-Kutta scheme `rk3`. Ohm's law is
 solved before the first step, so the initial electric field of an example only
 serves as a starting guess.  
+
+## Resistivity
+
+`resistivity` is a constant $`\eta`$; zero, the default, switches it off. The
+collisions between electrons and ions add the resistive field to Ohm's law,  
+
+```math
+\boldsymbol{E}_{\eta} = \frac{\eta}{c} \nabla \times \boldsymbol{B}
+  = \frac{\eta}{c^2} \boldsymbol{J} ,
+```
+
+so the magnetic field diffuses as
+$`\partial \boldsymbol{B} / \partial t = \eta \nabla^2 \boldsymbol{B}`$.
+$`\eta`$ has units of length² / time and does not depend on `cc`. In units with
+$`v_A = 1`$, its value is also the resistive diffusion length (`ld` in the legacy
+code).  
+
+On scales comparable to the electron inertial length $`d_e`$, the electron
+inertia slows the decay of a wavenumber $`k`$ to
+$`\eta k^2 / (1 + k^2 d_e^2)`$. The matching friction on the ions cancels the
+resistive field, so the kinetic ions are pushed with
+$`\boldsymbol{E} - \boldsymbol{E}_{\eta}`$ and the total momentum is
+unchanged. The electrons take all of the Ohmic heating
+$`Q = \boldsymbol{E}_{\eta} \cdot \boldsymbol{J}`$.  
+
+The resistive term is explicit: a run stops at the start unless
+$`\eta \, \Delta t \sum_d 1 / \Delta x_d^2 \le 0.5`$, summed over the
+dimensions with more than one cell. The heating and the loss of magnetic energy
+agree only to the truncation error of the grid.  
 
 ## Units
 
@@ -94,6 +134,7 @@ The Hybrid module reads these `[parameter]` keys:
 | `cc` | Required | Speed of light; positive. |
 | `gamma` | Required | Adiabatic index; above one. |
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
+| `resistivity` | `0.0` | Constant [resistivity](#resistivity) $`\eta`$; nonnegative. |
 | `di` | `1.0` | Ion inertial length at unit ion mass density; positive. The former name `lp` is still accepted, but not together with `di`. |
 | `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
 | `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), `"cg"`, the preconditioned conjugate gradient method, or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
