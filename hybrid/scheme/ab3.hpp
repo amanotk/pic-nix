@@ -22,6 +22,9 @@ namespace hybrid
 /// 4. the electron fluid at n + 1 from quasi-neutrality, Ampere's law and the entropy,
 /// 5. E at n + 1 from Ohm's law.
 ///
+/// The run stops at a step at which the waves are not stable with the time step (see
+/// engine/ab3_stability.hpp).
+///
 /// A chunk with a non-periodic boundary prescribes in set_boundary_halo() the electric field E_b
 /// on it, which lies on cell corners (see the shock example):
 ///
@@ -47,6 +50,9 @@ public:
   void initialize(StepContext& context, bool restart) override;
 
   void step(StepContext& context) override;
+
+private:
+  bool entropy_warned_ = false; ///< the warning of the time step for the entropy is given once
 };
 } // namespace hybrid
 

@@ -7,6 +7,7 @@
 #include "phase_speed.hpp"
 #include "workspace.hpp"
 
+#include "engine/ab3_stability.hpp"
 #include "engine/corner.hpp"
 #include "engine/entropy.hpp"
 #include "engine/interpolation.hpp"
@@ -15,6 +16,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace hybrid
@@ -209,6 +212,116 @@ void compute_push_field(HybridChunk& chunk, StageWorkspace& w, const PushParamet
   });
 }
 
+/// largest ratios of the time step to the stable ones of the waves and of the entropy advection
+/// over the cells, from the accepted state
+std::array<float64, 2> get_courant_numbers(HybridChunk& chunk, const PushParameters& param,
+                                           int electric_filter)
+{
+  auto          data        = chunk.state();
+  const auto    range       = chunk.cell_range();
+  const auto    parameters  = param.fluid;
+  const float64 spacing[3]  = {param.spacing.x, param.spacing.y, param.spacing.z};
+  const bool    has_dim[3]  = {chunk.has_xdim(), chunk.has_ydim(), chunk.has_zdim()};
+  const float64 light_speed = parameters.light_speed;
+  const auto    ion_charge  = kinetic_charge_to_mass(data.particles);
+
+  float64 min_spacing = std::numeric_limits<float64>::max();
+  for (int d = 0; d < 3; ++d) {
+    if (has_dim[d]) {
+      min_spacing = std::min(min_spacing, spacing[d]);
+    }
+  }
+  const engine::Ab3Stability stability(min_spacing, electric_filter);
+
+  float64 wave_rate    = 0;
+  float64 entropy_rate = 0;
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
+        const float64* fluid    = &data.fluid(iz, iy, ix, 0);
+        const float64* magnetic = &data.field_cell(iz, iy, ix, field_component::magnetic_x);
+
+        const float64 electron_charge = parameters.electron_charge_to_mass;
+        const float64 electron        = fluid[fluid_component::electron_density];
+        float64       plasma          = electron * electron_charge * electron_charge;
+        float64       density         = electron;
+        float64       pressure        = fluid[fluid_component::electron_pressure];
+        float64       max_ion_charge  = 0;
+        for (int is = 0; is < data.num_species; ++is) {
+          using namespace moment_component;
+          const float64* m   = &data.moment_kinetic(iz, iy, ix, is, 0);
+          const float64  rho = m[moment_component::density];
+          plasma += rho * ion_charge[is] * ion_charge[is];
+          density += rho;
+          max_ion_charge = std::max(max_ion_charge, std::abs(ion_charge[is]));
+          if (rho > 0) {
+            const float64 bulk = (m[momentum_x] * m[momentum_x] + m[momentum_y] * m[momentum_y] +
+                                  m[momentum_z] * m[momentum_z]) /
+                                 rho;
+            pressure += (m[stress_xx] + m[stress_yy] + m[stress_zz] - bulk) / 3;
+          }
+        }
+
+        const float64 b2 =
+            magnetic[0] * magnetic[0] + magnetic[1] * magnetic[1] + magnetic[2] * magnetic[2];
+        const float64 gyration = std::sqrt(b2) / light_speed;
+
+        engine::Ab3Stability::Plasma p;
+        p.electron_gyrofrequency      = std::abs(electron_charge) * gyration;
+        p.ion_gyrofrequency           = max_ion_charge * gyration;
+        p.inertial_wavenumber_squared = plasma / (light_speed * light_speed);
+        p.fast_speed_squared =
+            density > 0 ? (b2 + parameters.adiabatic_index * pressure) / density : 0;
+        p.advection_rate = 0;
+        p.diffusivity    = param.eta * light_speed * light_speed;
+        for (int d = 0; d < 3; ++d) {
+          if (has_dim[d]) {
+            p.advection_rate +=
+                std::abs(fluid[fluid_component::electron_velocity_x + d]) / spacing[d];
+          }
+        }
+        wave_rate    = std::max(wave_rate, stability.wave_rate(p));
+        entropy_rate = std::max(entropy_rate, stability.entropy_rate(p));
+      }
+    }
+  }
+  return {wave_rate * param.delt, entropy_rate * param.delt};
+}
+
+///
+/// Stop if the waves are not stable with the time step, and warn at the first step at which the
+/// advection of the entropy is not. The latter happens in a few cells of fast electrons, which
+/// leave them before the entropy grows much.
+///
+void check_time_step(StepContext& context, bool& warned)
+{
+  auto&                  services = context.services;
+  const auto&            param    = context.param;
+  std::array<float64, 2> courant  = {0, 0};
+  StageProfile::Scope    scope(services.profile(), "phase_speed");
+  for (auto& chunk : services.chunks()) {
+    const auto local = get_courant_numbers(chunk, param, context.model.electric_filter);
+    for (int i = 0; i < 2; ++i) {
+      courant[i] = std::max(courant[i], local[i]);
+    }
+  }
+  services.allreduce_max(courant.data(), 2);
+  component::require_courant_number(param, context.step, courant[0]);
+
+  if (courant[1] > 1 && !warned) {
+    warned = true;
+    if (services.is_root()) {
+      std::cerr << fmt::format(
+                       "warning: Hybrid time step {} exceeds the stable one of the electron "
+                       "entropy at step {} where the electrons are the fastest. Use a "
+                       "smaller delt if the electron pressure becomes noisy; this warning "
+                       "is given once",
+                       param.delt, context.step)
+                << std::endl;
+    }
+  }
+}
+
 /// electron fluid of the work state from the ion moments, c rot B in curl_b and the entropy
 void compute_electron_fluid(HybridChunk& chunk, StageWorkspace& w, const PushParameters& param)
 {
@@ -283,8 +396,7 @@ void HybridAb3Scheme::step(StepContext& context)
 
   component::require_kinetic_particles(services);
   component::copy_state_to_work(services);
-  component::compute_phase_speed(services, param);
-  component::check_courant_number(services, param, context.step);
+  check_time_step(context, entropy_warned_);
 
   // electric field and entropy at n + 1/2, magnetic field at n + 1
   {

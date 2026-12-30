@@ -42,6 +42,10 @@ add_executable(test_hybrid_phasespeed test_hybrid_phasespeed.cpp)
 target_link_libraries(test_hybrid_phasespeed PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_phasespeed COMMAND test_hybrid_phasespeed)
 
+add_executable(test_hybrid_ab3_stability test_hybrid_ab3_stability.cpp)
+target_link_libraries(test_hybrid_ab3_stability PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_ab3_stability COMMAND test_hybrid_ab3_stability)
+
 add_executable(test_hybrid_mc2 test_hybrid_mc2.cpp)
 target_link_libraries(test_hybrid_mc2 PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_mc2 COMMAND test_hybrid_mc2)

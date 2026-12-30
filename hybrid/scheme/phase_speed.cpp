@@ -87,7 +87,12 @@ void check_courant_number(SchemeServices& services, const PushParameters& param,
     courant = std::max(
         courant, get_max_courant_number(chunk, chunk.workspace<StageWorkspace>(), param.delt));
   }
-  courant = services.allreduce_max(courant);
+  services.allreduce_max(&courant, 1);
+  require_courant_number(param, step, courant);
+}
+
+void require_courant_number(const PushParameters& param, int step, float64 courant)
+{
   if (!(courant <= param.cfl_limit)) {
     throw std::runtime_error(fmt::format("Hybrid time step {} violates the CFL condition at step "
                                          "{}: Courant number {} exceeds cfl_max = {}",
