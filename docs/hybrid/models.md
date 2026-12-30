@@ -126,7 +126,8 @@ $`Q = \boldsymbol{E}_{\eta} \cdot \boldsymbol{J}`$.
 
 The resistive term is explicit: a run stops at the start unless
 $`\eta \, \Delta t \sum_d 1 / \Delta x_d^2 \le 0.5`$, summed over the
-dimensions with more than one cell. The heating and the loss of magnetic energy
+dimensions with more than one cell. With `ab3` it is part of the
+[Courant number](#time-step) instead. The heating and the loss of magnetic energy
 agree only to the truncation error of the grid.  
 
 ## Units
@@ -175,7 +176,7 @@ The Hybrid module reads these `[parameter]` keys:
 | `mie` | `100.0` | Ion-to-electron mass ratio; positive. |
 | `resistivity` | `0.0` | Constant [resistivity](#resistivity) $`\eta`$; nonnegative. |
 | `di` | `1.0` | Ion inertial length at unit ion mass density; positive. The former name `lp` is still accepted, but not together with `di`. |
-| `cfl_max` | `1.0` | Largest allowed Courant number; the run stops at the first step that exceeds it. |
+| `cfl_max` | `1.0` | Largest allowed [Courant number](#time-step); the run stops at the first step that exceeds it. |
 | `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), `"cg"`, the preconditioned conjugate gradient method, or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
 | `ohm_petsc` | none | Table of PETSc options of the `"petsc"` solver (an error with another solver), without the leading `-`, e.g. `pc_type = "hypre"`. The defaults are `ksp_type = "cg"`, `ksp_norm_type = "unpreconditioned"` and `pc_type = "gamg"`; `ohm_tolerance` and `ohm_max_iterations` set the tolerances. The `PETSC_OPTIONS` environment variable is read as well; the command line is not. |
 | `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"gs"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell), `"block_gs"` (a forward and a backward Gauss-Seidel sweep within each chunk) or `"none"`. |
@@ -203,15 +204,32 @@ Ohm's law changes with the density. On grids of $`10^5`$ cells this makes it
 slower than CG; it pays off for larger or stiffer problems. With GAMG, a
 restart reproduces the uninterrupted run only to about `ohm_tolerance`.  
 
-The time step is fixed. The Courant number is computed from the fastest signal
-speed of the scheme, including the whistler at the grid scale, and is checked
-at every step; `delt` must be chosen small enough by hand. The `circular`
-example README shows how to choose it from the wave period.  
-
 The remaining `[parameter]` keys define the initial condition and are specific
 to each example; each README lists them. In `[application.option]`, Hybrid
 reads `cell_load` (default `1.0`), and the kinetic examples read `random_seed`
 (default `42`) for the particle sampling.  
+
+### Time step
+
+The time step is fixed, and `delt` must be chosen small enough by hand. The
+Courant number is checked at every step. The `circular` example README shows how
+to choose `delt` from the wave period.  
+
+With `pcc2` and `rk3`, the Courant number is computed from the fastest signal
+speed, including the whistler at the grid scale.  
+
+With `ab3`, it is the ratio of `delt` to the largest stable time step of the
+waves of the scheme, so that `cfl_max = 1` is the limit of stability. The fastest
+wave is usually the whistler at the grid scale, together with the advection by the
+electrons, and `electric_filter` makes it slower. In a plasma at rest with
+$`\Delta x = 0.25 \, d_i`$ and $`m_i / m_e = 100`$, the largest
+$`\Omega_i \Delta t`$ is 0.019, 0.059 and 0.092 with 0, 1 and 2 passes. In a run
+with shocks or reconnection it is much smaller, since it follows the strongest
+magnetic field and the fastest electrons.  
+
+The advection of the electron entropy has a limit of its own,
+$`\Delta t \sum_d |u_{e,d}| / \Delta x_d \le 3 / 11`$. `ab3` prints a warning the
+first time a cell exceeds it, and goes on: fast electrons in a few cells do no harm.  
 
 ## Diagnostics
 
