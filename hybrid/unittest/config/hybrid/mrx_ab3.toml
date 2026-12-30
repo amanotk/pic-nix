@@ -25,6 +25,7 @@
     random_seed = 42
 
 [parameter]
+  ohm_solver = "gs"
   scheme = 'ab3'
   Nx = 32
   Ny = 32

@@ -181,7 +181,7 @@ The Hybrid module reads these `[parameter]` keys:
 | `resistivity` | `0.0` | Constant [resistivity](#resistivity) $`\eta`$; nonnegative. |
 | `di` | `1.0` | Ion inertial length at unit ion mass density; positive. The former name `lp` is still accepted, but not together with `di`. |
 | `cfl_max` | `1.0` | Largest allowed [Courant number](#time-step); the run stops at the first step that exceeds it. |
-| `ohm_solver` | `"gs"` | Solver of Ohm's law: `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), `"cg"`, the preconditioned conjugate gradient method, or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
+| `ohm_solver` | `"cg"` | Solver of Ohm's law: `"cg"`, the preconditioned conjugate gradient method, `"gs"`, the symmetric Gauss-Seidel iteration (a forward and a backward sweep per iteration), or `"petsc"`, PETSc (only in a build with `PICNIX_ENABLE_PETSC=ON`, and only for a periodic domain). CG converges much faster when the grid resolves the electron inertial length. |
 | `ohm_petsc` | none | Table of PETSc options of the `"petsc"` solver (an error with another solver), without the leading `-`, e.g. `pc_type = "hypre"`. The defaults are `ksp_type = "cg"`, `ksp_norm_type = "unpreconditioned"` and `pc_type = "gamg"`; `ohm_tolerance` and `ohm_max_iterations` set the tolerances. The `PETSC_OPTIONS` environment variable is read as well; the command line is not. |
 | `ohm_preconditioner` | `"jacobi"` | Preconditioner of the `"cg"` solver (an error with another solver): `"jacobi"` (diagonal), `"gs"` (symmetric Gauss-Seidel in the red-black ordering; needs an even number of cells along each direction with more than one cell), `"block_gs"` (a forward and a backward Gauss-Seidel sweep within each chunk) or `"none"`. |
 | `ohm_max_iterations` | `100` | Iteration limit of the Ohm's law solver. Reaching it prints a warning, and the last iterate is used. |
@@ -189,10 +189,10 @@ The Hybrid module reads these `[parameter]` keys:
 | `ohm_log` | `false` | Write the residual history of the Ohm's law solver for every step to `<basedir>/ohm/step_<n>.log` (rank 0). |
 
 The number of GS iterations grows with the electron inertial length in
-units of the grid spacing, $`d_e / \Delta x`$. Below about one, as in the
-examples, GS converges in a few iterations and is the cheapest choice. When
-the grid resolves the electron scale, GS needs hundreds of iterations or
-more, and `ohm_solver = "cg"` is much faster: at $`d_e / \Delta x \approx 16`$
+units of the grid spacing, $`d_e / \Delta x`$. Below about one, as in most of
+the examples, both solvers converge in a few iterations and take about the same
+time. When the grid resolves the electron scale, GS needs hundreds of
+iterations or more, and CG, the default, is much faster: at $`d_e / \Delta x \approx 16`$
 and `ohm_tolerance = 1.0e-5` it takes about 25 iterations with the Jacobi
 preconditioner where GS takes about 1200, and the Ohm's law solve becomes 30
 times faster. The two solvers stop at different residuals, so their results

@@ -1009,6 +1009,13 @@ if(TARGET qntf_riemann1d)
   add_hybrid_solver_variant_test(qntf riemann1d cg qntf_riemann1d 0.0196 1.0e-9)
 endif()
 
+# the defaults of the hybrid model, ab3 and CG with the Jacobi preconditioner
+if(TARGET hybrid_shock)
+  # with a wall and an inflow; the default Ohm tolerance 1e-5 sets the agreement
+  add_hybrid_solver_variant_test(hybrid shock_ab3 cg hybrid_shock 0.1001 1.0e-5)
+endif()
+add_hybrid_solver_variant_test(hybrid resistive_decay_ab3 cg hybrid_resistive_decay 0.1001 1.0e-9)
+
 # PETSc (CG with GAMG by default)
 if(PICNIX_ENABLE_PETSC)
   if(TARGET hybrid_beam)

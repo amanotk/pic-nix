@@ -25,6 +25,7 @@
     interval = 1000
 
 [parameter]
+  ohm_solver = "gs"
   Nx = 16
   Ny = 16
   Nz = 1
