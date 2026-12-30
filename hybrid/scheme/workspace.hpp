@@ -81,6 +81,7 @@ struct StageWorkspace : Workspace {
   static HaloRequest halo_work_fluid();           ///< work_fluid (BoundaryCopy10)
   static HaloRequest halo_work_field_cell();      ///< work_field_cell (BoundaryCopy6)
   static HaloRequest halo_work_entropy();         ///< work_entropy (BoundaryCopy1)
+  static HaloRequest halo_faraday_electric();     ///< work_field_cell, only for the curl of E
   static HaloRequest halo_push_field();           ///< push_field (BoundaryCopy6)
   static HaloRequest halo_work_field_staggered(); ///< work_field_staggered (BoundaryCopy6)
 };

@@ -880,6 +880,8 @@ endif()
 if(TARGET hybrid_shock)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid shock 0.1001 0.0501)
+  # two-dimensional
+  add_hybrid_fluid_example_tests(hybrid shock_ab3 0.1001 0.0501 hybrid_shock)
 endif()
 
 if(TARGET hybrid_beam)

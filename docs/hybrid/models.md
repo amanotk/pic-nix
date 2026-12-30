@@ -74,14 +74,13 @@ serves as a starting guess.
 | Magnetic field | At the cell faces | At the cell corners |
 | Faraday's law | HLL, with numerical dissipation | Finite differences, without dissipation |
 | Ion fluid (generalized hybrid) | Yes | No |
-| Domain | Any | Periodic |
 
 With `ab3`, everything but the magnetic field is at the cell centers. A
 derivative is the difference across one cell, averaged over the neighbors in the
 other directions, and $`\nabla \cdot \boldsymbol{B}`$ of this kind at the cell
 centers stays zero to round-off if it is zero initially. An example must
 therefore set `field_staggered` at the cell corners, for instance from a vector
-potential with `add_corner_magnetic()`; `beam`, `anisotropy` and `mrx` do. The
+potential with `add_corner_magnetic()`; all the examples of the model do. The
 initial electric field and electron velocity follow from Ohm's law and Ampère's
 law and need not be set. The first two steps use the first- and second-order
 extrapolations.  
@@ -95,6 +94,11 @@ low, since it has no other dissipation.
 A checkpoint of `ab3` holds the electric field and the entropy change of the
 last two steps. It can only be restarted with `ab3`, with the same `delt`, and a
 checkpoint of `pcc2` only with `pcc2`.  
+
+An example with walls or an inflow has to prescribe the fields beyond the boundary in
+`set_boundary_halo()`. The rules for `ab3` differ from those of `pcc2`, since the
+boundary lies on cell corners; `hybrid/scheme/ab3.hpp` lists them, and the `shock`
+example follows them.  
 
 ## Resistivity
 
