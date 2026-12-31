@@ -22,9 +22,16 @@
 
 namespace hybrid
 {
+namespace
+{
+/// marks the layout of a serialized chunk of the ab3 scheme; checkpoints without it are older
+constexpr int corner_layout = 0x41423302;
+} // namespace
+
 HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
     : base_type(dims, has_dim, id), order(default_shape_order), num_species(0), light_speed(0),
-      adiabatic_index(0), magnetic_grid(MagneticGrid::Face), history_count(0)
+      adiabatic_index(0), magnetic_grid(MagneticGrid::Face), history_count(0),
+      electric_history_count(0)
 {
   load.resize(NumLoadModes);
   mpibufvec.resize(NumBoundaryModes);
@@ -68,7 +75,9 @@ HybridChunk::StateView HybridChunk::state()
           particles,
           magnetic_grid,
           history,
-          history_count};
+          history_count,
+          electric_history,
+          electric_history_count};
   // clang-format on
 }
 
@@ -118,6 +127,12 @@ int HybridChunk::pack(void* buffer, int address)
   count += nix::memcpy_count(buffer, &adiabatic_index, sizeof(adiabatic_index), count, 0);
   count += nix::memcpy_count(buffer, &magnetic_grid, sizeof(magnetic_grid), count, 0);
   count += nix::memcpy_count(buffer, &history_count, sizeof(history_count), count, 0);
+  if (magnetic_grid == MagneticGrid::Corner) {
+    int layout = corner_layout;
+    count += nix::memcpy_count(buffer, &layout, sizeof(layout), count, 0);
+    count += nix::memcpy_count(buffer, &electric_history_count, sizeof(electric_history_count),
+                               count, 0);
+  }
 
   auto pack_array = [&](auto& array) {
     using value_type = typename std::decay_t<decltype(array)>::value_type;
@@ -131,6 +146,7 @@ int HybridChunk::pack(void* buffer, int address)
   pack_array(moment_kinetic);
   pack_array(current_kinetic);
   pack_array(history);
+  pack_array(electric_history);
 
   for (auto& particle : particles) {
     count = particle->pack(buffer, count);
@@ -148,12 +164,24 @@ int HybridChunk::unpack(void* buffer, int address)
   count += nix::memcpy_count(&light_speed, buffer, sizeof(light_speed), 0, count);
   count += nix::memcpy_count(&adiabatic_index, buffer, sizeof(adiabatic_index), 0, count);
   count += nix::memcpy_count(&magnetic_grid, buffer, sizeof(magnetic_grid), 0, count);
-  // allocate() resets the number of steps in the history
-  int steps = 0;
+  // allocate() resets the numbers of steps in the histories
+  int steps     = 0;
+  int solutions = 0;
   count += nix::memcpy_count(&steps, buffer, sizeof(steps), 0, count);
+  if (magnetic_grid == MagneticGrid::Corner) {
+    int layout = 0;
+    count += nix::memcpy_count(&layout, buffer, sizeof(layout), 0, count);
+    if (layout != corner_layout) {
+      throw std::runtime_error(
+          "the Hybrid checkpoint of the ab3 scheme is from an older version of "
+          "the code and cannot be restarted");
+    }
+    count += nix::memcpy_count(&solutions, buffer, sizeof(solutions), 0, count);
+  }
 
   allocate();
-  history_count = steps;
+  history_count          = steps;
+  electric_history_count = solutions;
 
   auto unpack_array = [&](auto& array) {
     using value_type = typename std::decay_t<decltype(array)>::value_type;
@@ -167,6 +195,7 @@ int HybridChunk::unpack(void* buffer, int address)
   unpack_array(moment_kinetic);
   unpack_array(current_kinetic);
   unpack_array(history);
+  unpack_array(electric_history);
 
   particles.resize(num_species);
   for (auto& particle : particles) {
@@ -200,11 +229,15 @@ void HybridChunk::allocate()
 
   if (magnetic_grid == MagneticGrid::Corner) {
     history.resize({nz, ny, nx, num_history_components});
+    electric_history.resize({nz, ny, nx, num_electric_history * num_vector_components});
   } else {
     history.resize({0, 0, 0, 0});
+    electric_history.resize({0, 0, 0, 0});
   }
   history.fill(0);
   history_count = 0;
+  electric_history.fill(0);
+  electric_history_count = 0;
 
   // the state is new: a previous workspace would hold scratch of another chunk state
   workspace_.reset();
