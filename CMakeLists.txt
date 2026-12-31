@@ -36,6 +36,12 @@ if(MPI_THREAD_MULTIPLE)
     add_compile_definitions(HAS_MPI_THREAD_MULTIPLE)
 endif()
 
+# icpx before oneAPI 2024.2 assumes by default that NaN and infinity never occur, and removes checks
+# such as std::isfinite
+if(CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+  add_compile_options(-fhonor-nans -fhonor-infinities)
+endif()
+
 # nix
 if(PICNIX_BUILD_PIC AND NOT PICNIX_BUILD_NIX)
   set(PICNIX_BUILD_NIX ON CACHE BOOL "Build nix module" FORCE)

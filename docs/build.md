@@ -297,6 +297,10 @@ The current Fugaku LLVM example is `cmake/fugaku-llvm23-cross.cmake`. It
 disables `MPI_THREAD_MULTIPLE` and documents the required compiler module and
 compute-node library staging. Site details may change independently of PIC-NIX.  
 
+Every build with `icpx` adds `-fhonor-nans -fhonor-infinities`, whatever the
+initial-cache file. Versions before oneAPI 2024.2 otherwise assume that NaN and
+infinity never occur, and drop the checks that stop a diverging run.  
+
 ### macOS
 
 The build stack and the default build work with the stock macOS tools,  

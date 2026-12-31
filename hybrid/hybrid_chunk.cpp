@@ -826,4 +826,8 @@ void HybridChunk::fill_inactive_halo(Array& array)
   }
 }
 
+// The unit tests call these from another file, for which inlining here would leave no definition.
+template void HybridChunk::fill_inactive_halo(nix::Array4D<float64>& array);
+template void HybridChunk::fill_inactive_halo(nix::Array5D<float64>& array);
+
 } // namespace hybrid
