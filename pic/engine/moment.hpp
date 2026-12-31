@@ -4,6 +4,7 @@
 
 #include "nix/nix.hpp"
 
+#include "nix/particle.hpp"
 #include "nix/primitives.hpp"
 
 namespace pic_engine
@@ -16,6 +17,7 @@ public:
   static constexpr int Sy       = Dim > 1 ? Order + 1 : 1;
   static constexpr int Sz       = Dim > 2 ? Order + 1 : 1;
   static constexpr int is_odd   = Order % 2 == 0 ? 0 : 1;
+  static constexpr int Nc       = ParticleType::Nc;
   static constexpr int index_t  = 0;
   static constexpr int index_x  = 1;
   static constexpr int index_y  = 2;
@@ -115,7 +117,6 @@ public:
   {
     using namespace nix;
     using namespace nix::primitives;
-    const simd_i64 index = xsimd::detail::make_sequence_as_batch<simd_i64>() * 7;
 
     const int ubx = has_xdim ? this->ubx + is_odd : this->ubx;
     const int uby = has_ydim ? this->uby + is_odd : this->uby;
@@ -187,12 +188,8 @@ public:
               simd_f64 ms = up[is]->m;
 
               // load particles to SIMD register
-              xu[0] = simd_f64::gather(&up[is]->xu(ip, 0), index);
-              xu[1] = simd_f64::gather(&up[is]->xu(ip, 1), index);
-              xu[2] = simd_f64::gather(&up[is]->xu(ip, 2), index);
-              xu[3] = simd_f64::gather(&up[is]->xu(ip, 3), index);
-              xu[4] = simd_f64::gather(&up[is]->xu(ip, 4), index);
-              xu[5] = simd_f64::gather(&up[is]->xu(ip, 5), index);
+              load_particle<3, Nc>(&up[is]->xu(ip, 0), xu);
+              load_particle<3, Nc>(&up[is]->xu(ip, 3), xu + 3);
 
               local(xu, ms, mom_simd);
             }
@@ -216,6 +213,43 @@ public:
     }
   }
 
+  ///
+  /// @brief contributions of particles to the moments before multiplied by the weights
+  ///
+  /// These are common to all grid points. The Lorentz factor and its inverse are thus evaluated
+  /// only once for each particle.
+  ///
+  template <typename T_float>
+  void particle_moment(const T_float xu[], T_float ms, T_float val[14])
+  {
+    using nix::primitives::lorentz_factor;
+
+    T_float rc  = 1 / cc;
+    T_float gm  = lorentz_factor(xu[3], xu[4], xu[5], rc);
+    T_float mux = ms * xu[3];
+    T_float muy = ms * xu[4];
+    T_float muz = ms * xu[5];
+    T_float rgm = 1 / gm;
+    T_float vx  = xu[3] * rgm;
+    T_float vy  = xu[4] * rgm;
+    T_float vz  = xu[5] * rgm;
+
+    val[index_t]  = ms;
+    val[index_x]  = ms * vx;
+    val[index_y]  = ms * vy;
+    val[index_z]  = ms * vz;
+    val[index_tx] = mux;
+    val[index_ty] = muy;
+    val[index_tz] = muz;
+    val[index_tt] = ms * gm * cc;
+    val[index_xx] = mux * vx;
+    val[index_yy] = muy * vy;
+    val[index_zz] = muz * vz;
+    val[index_xy] = mux * vy;
+    val[index_yz] = muy * vz;
+    val[index_zx] = muz * vx;
+  }
+
   template <typename T_float>
   auto local1d(T_float xu[], T_float ms, T_float mom[Sz][Sy][Sx][14])
   {
@@ -230,7 +264,6 @@ public:
     int   jz = 0;
 
     T_float wx[Sx] = {0};
-    T_float rc     = 1 / cc;
     T_float rdx    = 1 / dx;
     T_float ximin  = xmin + 0.5 * dx * is_odd;
     T_float xgrid  = xmin + 0.5 * dx;
@@ -242,24 +275,16 @@ public:
     // weights
     shape_mc<Order>(xu[0], xg, rdx, wx);
 
-    for (int jx = 0; jx < Sx; jx++) {
-      T_float ww = ms * wx[jx];
-      T_float gm = lorentz_factor(xu[3], xu[4], xu[5], rc);
+    // contributions independent of the grid point
+    T_float val[14];
+    particle_moment(xu, ms, val);
 
-      mom[jz][jy][jx][index_t] += ww;
-      mom[jz][jy][jx][index_x] += ww * xu[3] / gm;
-      mom[jz][jy][jx][index_y] += ww * xu[4] / gm;
-      mom[jz][jy][jx][index_z] += ww * xu[5] / gm;
-      mom[jz][jy][jx][index_tx] += ww * xu[3];
-      mom[jz][jy][jx][index_ty] += ww * xu[4];
-      mom[jz][jy][jx][index_tz] += ww * xu[5];
-      mom[jz][jy][jx][index_tt] += ww * gm * cc;
-      mom[jz][jy][jx][index_xx] += ww * xu[3] * xu[3] / gm;
-      mom[jz][jy][jx][index_yy] += ww * xu[4] * xu[4] / gm;
-      mom[jz][jy][jx][index_zz] += ww * xu[5] * xu[5] / gm;
-      mom[jz][jy][jx][index_xy] += ww * xu[3] * xu[4] / gm;
-      mom[jz][jy][jx][index_yz] += ww * xu[4] * xu[5] / gm;
-      mom[jz][jy][jx][index_zx] += ww * xu[5] * xu[3] / gm;
+    for (int jx = 0; jx < Sx; jx++) {
+      T_float ww = wx[jx];
+
+      for (int k = 0; k < 14; k++) {
+        mom[jz][jy][jx][k] += ww * val[k];
+      }
     }
 
     // shift indices
@@ -281,7 +306,6 @@ public:
 
     T_float wx[Sx] = {0};
     T_float wy[Sy] = {0};
-    T_float rc     = 1 / cc;
     T_float rdx    = 1 / dx;
     T_float rdy    = 1 / dy;
     T_float ximin  = xmin + 0.5 * dx * is_odd;
@@ -299,25 +323,17 @@ public:
     shape_mc<Order>(xu[0], xg, rdx, wx);
     shape_mc<Order>(xu[1], yg, rdy, wy);
 
+    // contributions independent of the grid point
+    T_float val[14];
+    particle_moment(xu, ms, val);
+
     for (int jy = 0; jy < Sy; jy++) {
       for (int jx = 0; jx < Sx; jx++) {
-        T_float ww = ms * wx[jx] * wy[jy];
-        T_float gm = lorentz_factor(xu[3], xu[4], xu[5], rc);
+        T_float ww = wx[jx] * wy[jy];
 
-        mom[jz][jy][jx][index_t] += ww;
-        mom[jz][jy][jx][index_x] += ww * xu[3] / gm;
-        mom[jz][jy][jx][index_y] += ww * xu[4] / gm;
-        mom[jz][jy][jx][index_z] += ww * xu[5] / gm;
-        mom[jz][jy][jx][index_tx] += ww * xu[3];
-        mom[jz][jy][jx][index_ty] += ww * xu[4];
-        mom[jz][jy][jx][index_tz] += ww * xu[5];
-        mom[jz][jy][jx][index_tt] += ww * gm * cc;
-        mom[jz][jy][jx][index_xx] += ww * xu[3] * xu[3] / gm;
-        mom[jz][jy][jx][index_yy] += ww * xu[4] * xu[4] / gm;
-        mom[jz][jy][jx][index_zz] += ww * xu[5] * xu[5] / gm;
-        mom[jz][jy][jx][index_xy] += ww * xu[3] * xu[4] / gm;
-        mom[jz][jy][jx][index_yz] += ww * xu[4] * xu[5] / gm;
-        mom[jz][jy][jx][index_zx] += ww * xu[5] * xu[3] / gm;
+        for (int k = 0; k < 14; k++) {
+          mom[jz][jy][jx][k] += ww * val[k];
+        }
       }
     }
 
@@ -337,7 +353,6 @@ public:
     T_float wx[Sx] = {0};
     T_float wy[Sy] = {0};
     T_float wz[Sz] = {0};
-    T_float rc     = 1 / cc;
     T_float rdx    = 1 / dx;
     T_float rdy    = 1 / dy;
     T_float rdz    = 1 / dz;
@@ -361,26 +376,18 @@ public:
     shape_mc<Order>(xu[1], yg, rdy, wy);
     shape_mc<Order>(xu[2], zg, rdz, wz);
 
+    // contributions independent of the grid point
+    T_float val[14];
+    particle_moment(xu, ms, val);
+
     for (int jz = 0; jz < Sz; jz++) {
       for (int jy = 0; jy < Sy; jy++) {
         for (int jx = 0; jx < Sx; jx++) {
-          T_float ww = ms * wx[jx] * wy[jy] * wz[jz];
-          T_float gm = lorentz_factor(xu[3], xu[4], xu[5], rc);
+          T_float ww = wx[jx] * wy[jy] * wz[jz];
 
-          mom[jz][jy][jx][index_t] += ww;
-          mom[jz][jy][jx][index_x] += ww * xu[3] / gm;
-          mom[jz][jy][jx][index_y] += ww * xu[4] / gm;
-          mom[jz][jy][jx][index_z] += ww * xu[5] / gm;
-          mom[jz][jy][jx][index_tx] += ww * xu[3];
-          mom[jz][jy][jx][index_ty] += ww * xu[4];
-          mom[jz][jy][jx][index_tz] += ww * xu[5];
-          mom[jz][jy][jx][index_tt] += ww * gm * cc;
-          mom[jz][jy][jx][index_xx] += ww * xu[3] * xu[3] / gm;
-          mom[jz][jy][jx][index_yy] += ww * xu[4] * xu[4] / gm;
-          mom[jz][jy][jx][index_zz] += ww * xu[5] * xu[5] / gm;
-          mom[jz][jy][jx][index_xy] += ww * xu[3] * xu[4] / gm;
-          mom[jz][jy][jx][index_yz] += ww * xu[4] * xu[5] / gm;
-          mom[jz][jy][jx][index_zx] += ww * xu[5] * xu[3] / gm;
+          for (int k = 0; k < 14; k++) {
+            mom[jz][jy][jx][k] += ww * val[k];
+          }
         }
       }
     }

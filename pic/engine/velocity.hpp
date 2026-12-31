@@ -5,6 +5,7 @@
 #include "nix/nix.hpp"
 
 #include "nix/interp.hpp"
+#include "nix/particle.hpp"
 #include "nix/primitives.hpp"
 
 namespace pic_engine
@@ -35,6 +36,7 @@ public:
   static constexpr int Sy     = Dim > 1 ? Order + 2 : 1;
   static constexpr int Sz     = Dim > 2 ? Order + 2 : 1;
   static constexpr int is_odd = Order % 2 == 0 ? 0 : 1;
+  static constexpr int Nc     = ParticleType::Nc;
 
   bool    has_xdim;
   bool    has_ydim;
@@ -140,7 +142,6 @@ public:
   {
     using namespace nix;
     using namespace nix::primitives;
-    const simd_i64 index = xsimd::detail::make_sequence_as_batch<simd_i64>() * 7;
 
     const int ubx = has_xdim ? this->ubx + is_odd : this->ubx;
     const int uby = has_ydim ? this->uby + is_odd : this->uby;
@@ -190,19 +191,13 @@ public:
               simd_f64 xu[6];
 
               // load particles to SIMD register
-              xu[0] = simd_f64::gather(&up[is]->xu(ip, 0), index);
-              xu[1] = simd_f64::gather(&up[is]->xu(ip, 1), index);
-              xu[2] = simd_f64::gather(&up[is]->xu(ip, 2), index);
-              xu[3] = simd_f64::gather(&up[is]->xu(ip, 3), index);
-              xu[4] = simd_f64::gather(&up[is]->xu(ip, 4), index);
-              xu[5] = simd_f64::gather(&up[is]->xu(ip, 5), index);
+              load_particle<3, Nc>(&up[is]->xu(ip, 0), xu);
+              load_particle<3, Nc>(&up[is]->xu(ip, 3), xu + 3);
 
               push(uf, iz, iy, ix, xu, simd_f64(qmdt));
 
               // store particles to memory
-              xu[3].scatter(&up[is]->xu(ip, 3), index);
-              xu[4].scatter(&up[is]->xu(ip, 4), index);
-              xu[5].scatter(&up[is]->xu(ip, 5), index);
+              store_particle<3, Nc>(&up[is]->xu(ip, 3), xu + 3);
             }
 
             //

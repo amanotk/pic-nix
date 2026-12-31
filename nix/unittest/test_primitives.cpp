@@ -897,6 +897,38 @@ TEST_CASE("Fourth-order shape function for WT scheme")
   }
 }
 
+TEST_CASE("Load and store particles")
+{
+  constexpr int Nc    = 7;
+  constexpr int width = simd_f64::size;
+
+  // element i of particle ip is given by 10 * ip + i
+  std::vector<float64> particle(Nc * width);
+  for (int ip = 0; ip < width; ip++) {
+    for (int i = 0; i < Nc; i++) {
+      particle[Nc * ip + i] = 10 * ip + i;
+    }
+  }
+
+  simd_f64 x[3];
+  load_particle<3, Nc>(&particle[2], x);
+  for (int i = 0; i < 3; i++) {
+    for (int ip = 0; ip < width; ip++) {
+      REQUIRE(x[i].get(ip) == 10 * ip + i + 2);
+    }
+    x[i] = -x[i];
+  }
+
+  // only the stored elements are modified
+  store_particle<3, Nc>(&particle[2], x);
+  for (int ip = 0; ip < width; ip++) {
+    for (int i = 0; i < Nc; i++) {
+      const float64 sign = i >= 2 && i < 5 ? -1 : 1;
+      REQUIRE(particle[Nc * ip + i] == sign * (10 * ip + i));
+    }
+  }
+}
+
 TEST_CASE("Append current to global array 1D")
 {
   const int Nx = 16;

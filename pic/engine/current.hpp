@@ -5,6 +5,7 @@
 #include "nix/nix.hpp"
 
 #include "nix/esirkepov.hpp"
+#include "nix/particle.hpp"
 #include "nix/primitives.hpp"
 
 namespace pic_engine
@@ -17,6 +18,7 @@ public:
   static constexpr int Sy     = Dim > 1 ? Order + 3 : 1;
   static constexpr int Sz     = Dim > 2 ? Order + 3 : 1;
   static constexpr int is_odd = Order % 2 == 0 ? 0 : 1;
+  static constexpr int Nc     = ParticleType::Nc;
 
   bool    has_xdim;
   bool    has_ydim;
@@ -102,7 +104,6 @@ public:
   {
     using namespace nix;
     using namespace nix::primitives;
-    const simd_i64 index = xsimd::detail::make_sequence_as_batch<simd_i64>() * 7;
 
     const int ubx = has_xdim ? this->ubx + is_odd : this->ubx;
     const int uby = has_ydim ? this->uby + is_odd : this->uby;
@@ -175,12 +176,8 @@ public:
               simd_f64 xu[3];
 
               // load particles to SIMD register
-              xv[0] = simd_f64::gather(&up[is]->xv(ip, 0), index);
-              xv[1] = simd_f64::gather(&up[is]->xv(ip, 1), index);
-              xv[2] = simd_f64::gather(&up[is]->xv(ip, 2), index);
-              xu[0] = simd_f64::gather(&up[is]->xu(ip, 0), index);
-              xu[1] = simd_f64::gather(&up[is]->xu(ip, 1), index);
-              xu[2] = simd_f64::gather(&up[is]->xu(ip, 2), index);
+              load_particle<3, Nc>(&up[is]->xv(ip, 0), xv);
+              load_particle<3, Nc>(&up[is]->xu(ip, 0), xu);
 
               local(xv, xu, qs, delt, cur_simd);
             }
