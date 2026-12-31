@@ -230,6 +230,22 @@ TEST_CASE("HybridCfgParser fills in the filter passes of the scheme")
   REQUIRE_FALSE(validates({{"moment_filter", 2}}));
 }
 
+TEST_CASE("HybridCfgParser checks the order of the shape function")
+{
+  for (int order : {1, 2, 3, 4}) {
+    REQUIRE(validates({{"Ns", 1}, {"order", order}}));
+  }
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"order", 0}}));
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"order", 5}}));
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"order", 2.0}}));
+  // the two-fluid model has no particles
+  REQUIRE_FALSE(validates({{"order", 2}}));
+
+  // a chunk is at least as wide as the ghost layer: two cells, and three for orders 3 and 4
+  REQUIRE(validates({{"Ns", 1}, {"order", 2}, {"Nx", 16}, {"Cx", 8}}));
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"order", 3}, {"Nx", 16}, {"Cx", 8}}));
+}
+
 TEST_CASE("HybridCfgParser accepts lp as the former name of di")
 {
   auto former = model_configuration({{"lp", 2.0}});

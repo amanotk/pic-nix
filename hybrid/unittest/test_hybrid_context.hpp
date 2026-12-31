@@ -55,7 +55,8 @@ inline nix::json make_hybrid_test_config()
 }
 
 inline HybridExchangeContext build_hybrid_exchange_context(const HybridTestGrid& grid,
-                                                           bool serialize_first = true)
+                                                           bool serialize_first = true,
+                                                           int  order = hybrid::default_shape_order)
 {
   REQUIRE(get_mpi_size() == grid.mpi_size);
   const int rank = get_mpi_rank();
@@ -78,7 +79,8 @@ inline HybridExchangeContext build_hybrid_exchange_context(const HybridTestGrid&
   auto [cz, cy, cx]         = chunkmap->get_coordinate(id);
   std::array<int, 3> offset = {cz * local_dims[0], cy * local_dims[1], cx * local_dims[2]};
   chunk->set_global_context(offset.data(), grid.gdims.data());
-  auto config = make_hybrid_test_config();
+  auto config     = make_hybrid_test_config();
+  config["order"] = order;
   chunk->setup(config);
   chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
 

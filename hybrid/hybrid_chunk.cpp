@@ -23,7 +23,7 @@
 namespace hybrid
 {
 HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
-    : base_type(dims, has_dim, id), order(particle_order), num_species(0), light_speed(0),
+    : base_type(dims, has_dim, id), order(default_shape_order), num_species(0), light_speed(0),
       adiabatic_index(0), magnetic_grid(MagneticGrid::Face), history_count(0)
 {
   load.resize(NumLoadModes);
@@ -420,7 +420,7 @@ void HybridChunk::setup(nix::json& config)
   if (!option.is_object()) {
     option = nix::json::object();
   }
-  order           = particle_order;
+  order           = config.value("order", default_shape_order);
   num_species     = config.value("Ns", 0);
   light_speed     = config["cc"].get<float64>();
   adiabatic_index = config["gamma"].get<float64>();
@@ -428,6 +428,9 @@ void HybridChunk::setup(nix::json& config)
       config.value("scheme", std::string()) == "ab3" ? MagneticGrid::Corner : MagneticGrid::Face;
   if (num_species < 0) {
     throw std::invalid_argument("Hybrid setup requires a nonnegative number of species");
+  }
+  if (order < 1 || order > 4) {
+    throw std::invalid_argument("Hybrid setup requires a shape function of order 1, 2, 3 or 4");
   }
   if (!std::isfinite(delh) || delh <= 0) {
     throw std::invalid_argument("Hybrid setup requires positive finite grid spacing");
@@ -439,7 +442,7 @@ void HybridChunk::setup(nix::json& config)
     throw std::invalid_argument("Hybrid setup requires a finite adiabatic index above one");
   }
 
-  set_boundary_margin(hybrid::boundary_margin);
+  set_boundary_margin(required_margin(order));
   set_coordinate(delh, delh, delh);
 
   allocate();

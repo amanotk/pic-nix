@@ -48,7 +48,7 @@ The Hybrid module is experimental. This note lists what has been done since the 
 ### Performance
 
 - Compile-time 1D/2D versions of the MC2 fluxes and GS sweeps, as in `pic/` (the particle kernels and filters already have them).  
-- The particle push and the moment deposit of all the schemes use the SIMD kernels for particles sorted by cell (`engine/particle.hpp`, `engine/moment.hpp`), built from the blocks in `engine/sorted_cell.hpp`. Push, deposit, count and sort stay separate kernels. Open: other orders of the shape function, as in PIC; a faster sort in `nix`.  
+- The particle push and the moment deposit of all the schemes use the SIMD kernels for particles sorted by cell (`engine/particle.hpp`, `engine/moment.hpp`), built from the blocks in `engine/sorted_cell.hpp`. Push, deposit, count and sort stay separate kernels. The order of the shape function (`order`, 1 to 4) is a template parameter of the kernels, as in PIC. Open: a faster sort in `nix`.  
 - Parallel efficiency (77 % at 16 ranks for anisotropy): fewer and overlapped halo exchanges (today one per GS iteration), particle migration.  
 - Benchmarks: 2D anisotropy (128 x 128, Npc 64, 16 ranks, about 36 ms/step) and 2D vortex (100 x 100, about 2.9 ms/step); per-stage times are in `log.msgpack` (`push.stage`).  
 

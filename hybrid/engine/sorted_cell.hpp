@@ -2,7 +2,7 @@
 #ifndef _HYBRID_ENGINE_SORTED_CELL_HPP_
 #define _HYBRID_ENGINE_SORTED_CELL_HPP_
 
-#include "hybrid.hpp"
+#include "interpolation.hpp"
 
 #include "nix/primitives.hpp"
 #include "nix/xtensor/xtensor_particle.hpp"
@@ -110,30 +110,37 @@ private:
 };
 
 ///
-/// The cell of a batch along one dimension: the weights of the second-order shape function on its
-/// three cells (one without extent), and the lanes for which they hold
+/// The cell of a batch along one dimension: the weights of the shape function on its stencil (a
+/// single cell without extent), and the lanes for which they hold
 ///
-template <bool HasDim>
+template <int Order, bool HasDim>
 class SortedAxis
 {
 public:
+  using Stencil   = ShapeStencil<Order>;
   using simd_f64  = nix::simd_f64;
   using simd_bool = typename simd_f64::batch_bool_type;
 
-  static constexpr int size = HasDim ? 3 : 1;
+  static constexpr int size  = HasDim ? Stencil::size : 1;
+  static constexpr int first = HasDim ? Stencil::first : 0;
 
   /// the cell-th cell of the grid starting at xmin with spacing delta
   SortedAxis(float64 xmin, float64 delta, int cell)
-      : center(xmin + (cell + 0.5) * delta), rdx(1 / delta)
+      : center(xmin + (cell + Stencil::center) * delta), rdx(1 / delta)
   {
   }
 
   /// weights at x; returns the lanes in the cell
-  simd_bool set_weights(simd_f64 x, simd_f64 w[3]) const
+  simd_bool set_weights(simd_f64 x, simd_f64 w[]) const
   {
     if constexpr (HasDim) {
-      nix::primitives::shape_mc<2>(x, center, rdx, w);
-      return xsimd::abs((x - center) * rdx) <= simd_f64(0.5);
+      nix::primitives::shape_mc<Order>(x, center, rdx, w);
+      const simd_f64 delta = (x - center) * rdx;
+      if constexpr (Stencil::is_odd) {
+        return delta >= simd_f64(0.0) && delta <= simd_f64(1.0);
+      } else {
+        return xsimd::abs(delta) <= simd_f64(0.5);
+      }
     } else {
       w[0] = 1.0;
       return simd_bool(true);
@@ -149,26 +156,28 @@ private:
 /// The cell of a batch: its weights in each dimension, and the first point of its stencil in an
 /// array on the grid of the chunk
 ///
-template <bool HasZ, bool HasY, bool HasX>
+template <int Order, bool HasZ, bool HasY, bool HasX>
 class SortedCell
 {
 public:
   using simd_f64  = nix::simd_f64;
   using simd_bool = typename simd_f64::batch_bool_type;
 
-  static constexpr int sz = SortedAxis<HasZ>::size;
-  static constexpr int sy = SortedAxis<HasY>::size;
-  static constexpr int sx = SortedAxis<HasX>::size;
+  static constexpr int sz = SortedAxis<Order, HasZ>::size;
+  static constexpr int sy = SortedAxis<Order, HasY>::size;
+  static constexpr int sx = SortedAxis<Order, HasX>::size;
 
   struct Weights {
-    simd_f64  z[3], y[3], x[3];
+    simd_f64  z[Order + 1], y[Order + 1], x[Order + 1];
     simd_bool inside; ///< lanes for which they hold
   };
 
   SortedCell(const nix::XtensorParticle& particle, int iz, int iy, int ix)
       : axis_z(particle.zmin, particle.delz, iz), axis_y(particle.ymin, particle.dely, iy),
         axis_x(particle.xmin, particle.delx, ix),
-        first{particle.Lbz + iz - HasZ, particle.Lby + iy - HasY, particle.Lbx + ix - HasX}
+        first{particle.Lbz + iz + SortedAxis<Order, HasZ>::first,
+              particle.Lby + iy + SortedAxis<Order, HasY>::first,
+              particle.Lbx + ix + SortedAxis<Order, HasX>::first}
   {
   }
 
@@ -188,10 +197,10 @@ public:
   }
 
 private:
-  SortedAxis<HasZ> axis_z;
-  SortedAxis<HasY> axis_y;
-  SortedAxis<HasX> axis_x;
-  int              first[3];
+  SortedAxis<Order, HasZ> axis_z;
+  SortedAxis<Order, HasY> axis_y;
+  SortedAxis<Order, HasX> axis_x;
+  int                     first[3];
 };
 
 ///
@@ -199,9 +208,10 @@ private:
 /// each batch, and finish(cell) after the last batch of a cell. std::logic_error if the particles
 /// have not been sorted.
 ///
-/// The cell beyond the upper end of a dimension holds particles at the boundary within round-off.
+/// The cell beyond the upper end of a dimension holds the particles in the upper half of the last
+/// cell for an odd order, and otherwise those at the boundary within round-off.
 ///
-template <bool HasZ, bool HasY, bool HasX, typename Function, typename Finish>
+template <int Order, bool HasZ, bool HasY, bool HasX, typename Function, typename Finish>
 void for_each_batch(nix::XtensorParticle& particle, Function&& function, Finish&& finish)
 {
   if (particle.pindex(particle.Ng) != particle.Np) {
@@ -222,7 +232,7 @@ void for_each_batch(nix::XtensorParticle& particle, Function&& function, Finish&
         if (begin == end) {
           continue;
         }
-        const SortedCell<HasZ, HasY, HasX> cell(particle, iz, iy, ix);
+        const SortedCell<Order, HasZ, HasY, HasX> cell(particle, iz, iy, ix);
         for (int ip = begin; ip < end; ip += particle_batch_size) {
           ParticleBatch batch(&particle.xu(ip, 0), std::min(particle_batch_size, end - ip));
           function(cell, batch);

@@ -44,8 +44,15 @@ struct CellRange {
   }
 };
 
-inline constexpr int boundary_margin = 2;
-inline constexpr int particle_order  = 2;
+/// order of the shape function of the particles, unless the `order` key gives another
+inline constexpr int default_shape_order = 2;
+
+/// ghost cells for a shape function of the given order (1 to 4): its stencil at a particle that has
+/// left the chunk by up to a cell. The field solvers need two, which every order has.
+constexpr int required_margin(int order)
+{
+  return (order + 3) / 2;
+}
 
 inline constexpr int num_fluid_components      = 10;
 inline constexpr int num_field_components      = 6;

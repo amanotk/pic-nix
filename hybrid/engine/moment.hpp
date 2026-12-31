@@ -10,11 +10,11 @@
 namespace hybrid::engine
 {
 /// add the moments of the particle xu to the array of a species starting at base
-template <bool HasZ, bool HasY, bool HasX, typename Stride>
+template <int Order, bool HasZ, bool HasY, bool HasX, typename Stride>
 inline void deposit_particle(const nix::XtensorParticle& particle, const float64* xu, float64* base,
                              const Stride& stride)
 {
-  using Shape               = StaticShape<HasZ, HasY, HasX>;
+  using Shape               = ParticleShape<Order, HasZ, HasY, HasX>;
   const auto    particle_m  = particle.m;
   const float64 position[3] = {xu[0], xu[1], xu[2]};
   const Shape   shape(particle, position);
@@ -40,16 +40,16 @@ inline void deposit_particle(const nix::XtensorParticle& particle, const float64
 }
 
 ///
-/// Moments of one kinetic species at the cell centers with the second-order shape function, with
-/// the stencil fixed at compile time by the dimensions with extent. The particles have been sorted
+/// Moments of one kinetic species at the cell centers, with the stencil fixed at compile time by
+/// the order of the shape function and the dimensions with extent. The particles have been sorted
 /// by cell before their last displacement. The contribution of each particle is added to
 /// moment_kinetic[z, y, x, species, ...].
 ///
-template <bool HasZ, bool HasY, bool HasX>
+template <int Order, bool HasZ, bool HasY, bool HasX>
 void deposit_species(nix::XtensorParticle& particle, nix::Array5D<float64>& moment, int species)
 {
   using nix::simd_f64;
-  using Cell = SortedCell<HasZ, HasY, HasX>;
+  using Cell = SortedCell<Order, HasZ, HasY, HasX>;
 
   const auto& stride = moment.strides();
   float64*    base   = moment.data() + species * stride[3];
@@ -72,7 +72,7 @@ void deposit_species(nix::XtensorParticle& particle, nix::Array5D<float64>& mome
   };
   for_each_sum(clear);
 
-  for_each_batch<HasZ, HasY, HasX>(
+  for_each_batch<Order, HasZ, HasY, HasX>(
       particle,
       [&](const Cell& cell, ParticleBatch& batch) {
         simd_f64 x[6];
@@ -99,7 +99,7 @@ void deposit_species(nix::XtensorParticle& particle, nix::Array5D<float64>& mome
           const ParticleLanes inside(used);
           for (int k = 0; k < batch.size(); ++k) {
             if (inside.value[k] == 0) {
-              deposit_particle<HasZ, HasY, HasX>(particle, batch.particle(k), base, stride);
+              deposit_particle<Order, HasZ, HasY, HasX>(particle, batch.particle(k), base, stride);
             }
           }
         }
@@ -118,17 +118,16 @@ void deposit_species(nix::XtensorParticle& particle, nix::Array5D<float64>& mome
 
 /// moments of the kinetic species, sorted by cell before their last displacement, at the cell
 /// centers with the second-order shape function
-inline void deposit_moments(const ParticleVec& particles, nix::Array5D<float64>& moment)
+inline void deposit_moments(const ParticleVec& particles, nix::Array5D<float64>& moment, int order)
 {
   moment.fill(0);
 
   for (int species = 0; species < static_cast<int>(particles.size()); ++species) {
     auto& particle = *particles[species];
-    dispatch_dimensions(
-        particle.has_zdim, particle.has_ydim, particle.has_xdim, [&](auto z, auto y, auto x) {
-          deposit_species<decltype(z)::value, decltype(y)::value, decltype(x)::value>(
-              particle, moment, species);
-        });
+    dispatch_shape(order, particle.has_zdim, particle.has_ydim, particle.has_xdim,
+                   [&](auto n, auto z, auto y, auto x) {
+                     deposit_species<n(), z(), y(), x()>(particle, moment, species);
+                   });
   }
 }
 

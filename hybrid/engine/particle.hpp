@@ -28,10 +28,10 @@ inline void check_particle_courant_number(float64 courant)
 /// cell-centered field at the positions of a batch, from the stencil of its cell; a particle
 /// outside of it is interpolated one by one
 ///
-template <bool HasZ, bool HasY, bool HasX>
+template <int Order, bool HasZ, bool HasY, bool HasX>
 void interpolate_batch(const nix::XtensorParticle& particle, const nix::Array4D<float64>& field,
-                       const SortedCell<HasZ, HasY, HasX>& cell, const nix::simd_f64 position[3],
-                       nix::simd_f64 result[num_field_components])
+                       const SortedCell<Order, HasZ, HasY, HasX>& cell,
+                       const nix::simd_f64 position[3], nix::simd_f64 result[num_field_components])
 {
   using nix::simd_f64;
   const auto&    stride = field.strides();
@@ -68,7 +68,7 @@ void interpolate_batch(const nix::XtensorParticle& particle, const nix::Array4D<
     if (inside.value[k] == 0) {
       const float64 point[3] = {x.value[k], y.value[k], z.value[k]};
       float64       value[num_field_components];
-      interpolate_field(field, StaticShape<HasZ, HasY, HasX>(particle, point), value);
+      interpolate_field(field, ParticleShape<Order, HasZ, HasY, HasX>(particle, point), value);
       for (int c = 0; c < num_field_components; ++c) {
         lanes[c].value[k] = value[c];
       }
@@ -81,9 +81,9 @@ void interpolate_batch(const nix::XtensorParticle& particle, const nix::Array4D<
 
 ///
 /// Push the particles of one species, sorted by cell, by time_step in the cell-centered field, with
-/// the stencil fixed at compile time by the dimensions with extent
+/// the stencil fixed at compile time by the order and the dimensions with extent
 ///
-template <bool HasZ, bool HasY, bool HasX>
+template <int Order, bool HasZ, bool HasY, bool HasX>
 void push_species(nix::XtensorParticle& particle, const nix::Array4D<float64>& field,
                   float64 time_step, float64 light_speed)
 {
@@ -109,7 +109,7 @@ void push_species(nix::XtensorParticle& particle, const nix::Array4D<float64>& f
     }
   };
 
-  for_each_batch<HasZ, HasY, HasX>(
+  for_each_batch<Order, HasZ, HasY, HasX>(
       particle,
       [&](const auto& cell, ParticleBatch& batch) {
         simd_f64 x[6];
@@ -138,13 +138,13 @@ void push_species(nix::XtensorParticle& particle, const nix::Array4D<float64>& f
 }
 
 ///
-/// Push the particles, sorted by cell, by time_step in the cell-centered field. Every particle must
-/// move less than one cell before and after the push, so that the interpolation and deposition
-/// stencils stay within the ghost cells; otherwise std::runtime_error is thrown, and the particles
-/// are left in the middle of the push.
+/// Push the particles, sorted by cell, by time_step in the cell-centered field with the shape
+/// function of the given order. Every particle must move less than one cell before and after the
+/// push, so that the interpolation and deposition stencils stay within the ghost cells; otherwise
+/// std::runtime_error is thrown, and the particles are left in the middle of the push.
 ///
 inline void push_particles(ParticleVec& particles, const nix::Array4D<float64>& field,
-                           float64 time_step, float64 light_speed)
+                           float64 time_step, float64 light_speed, int order)
 {
   if (light_speed == 0) {
     throw std::invalid_argument("Hybrid particle push requires nonzero light speed");
@@ -155,11 +155,10 @@ inline void push_particles(ParticleVec& particles, const nix::Array4D<float64>& 
     }
   }
   for (auto& particle : particles) {
-    dispatch_dimensions(particle->has_zdim, particle->has_ydim, particle->has_xdim,
-                        [&](auto z, auto y, auto x) {
-                          push_species<decltype(z)::value, decltype(y)::value, decltype(x)::value>(
-                              *particle, field, time_step, light_speed);
-                        });
+    dispatch_shape(order, particle->has_zdim, particle->has_ydim, particle->has_xdim,
+                   [&](auto n, auto z, auto y, auto x) {
+                     push_species<n(), z(), y(), x()>(*particle, field, time_step, light_speed);
+                   });
   }
 }
 

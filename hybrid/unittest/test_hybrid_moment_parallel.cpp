@@ -8,6 +8,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <memory>
 #include <vector>
@@ -78,7 +79,7 @@ void initialize_particles(hybrid::HybridChunk& chunk)
         }
       }
     }
-    particle.count(0, particle.Np - 1, true, hybrid::particle_order);
+    particle.count(0, particle.Np - 1, true, data.order);
     particle.sort();
   }
 }
@@ -86,7 +87,7 @@ void initialize_particles(hybrid::HybridChunk& chunk)
 void run_pipeline(hybrid::HybridChunk& chunk)
 {
   auto data = hybrid_test::chunk_data(chunk);
-  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic, data.order);
   chunk.boundary_pack(data.moment_kinetic, hybrid::BoundaryMomentAccum);
   chunk.boundary_begin(data.moment_kinetic, hybrid::BoundaryMomentAccum);
   chunk.boundary_end(data.moment_kinetic, hybrid::BoundaryMomentAccum);
@@ -108,12 +109,13 @@ void run_pipeline(hybrid::HybridChunk& chunk)
 }
 
 std::unique_ptr<hybrid::HybridChunk> make_reference(const HybridTestGrid& grid,
-                                                    Communicators&        communicators)
+                                                    Communicators& communicators, int order)
 {
   auto      reference = std::make_unique<hybrid::HybridChunk>(grid.gdims, grid.has_dim, 0);
   const int offset[3] = {0, 0, 0};
   reference->set_global_context(offset, grid.gdims.data());
-  auto config = make_hybrid_test_config();
+  auto config     = make_hybrid_test_config();
+  config["order"] = order;
   reference->setup(config);
   reference->set_workspace(hybrid::make_stage_workspace(*reference));
   for (int dirz = -1; dirz <= 1; ++dirz) {
@@ -168,12 +170,13 @@ void compare_with_reference(const hybrid::HybridChunk& chunk, hybrid::HybridChun
 
 void run_moment_pipeline_test(const HybridTestGrid& grid)
 {
-  auto context = build_hybrid_exchange_context(grid);
+  const int order   = GENERATE(1, 2, 3, 4);
+  auto      context = build_hybrid_exchange_context(grid, true, order);
   initialize_particles(*context.chunk);
   run_pipeline(*context.chunk);
 
   Communicators reference_communicators;
-  auto          reference = make_reference(grid, reference_communicators);
+  auto          reference = make_reference(grid, reference_communicators, order);
   compare_with_reference(*context.chunk, *reference);
 }
 
@@ -227,6 +230,7 @@ public:
 
 void run_multichunk_application_test()
 {
+  const int            order      = GENERATE(1, 2, 3, 4);
   const int            rank       = get_mpi_rank();
   const HybridTestGrid grid       = {{1, 1, 12}, {false, false, true}, {1, 1, 4}, 2};
   const Dims3D         local_dims = {1, 1, 3};
@@ -239,7 +243,8 @@ void run_multichunk_application_test()
     auto      chunk     = std::make_unique<hybrid::HybridChunk>(local_dims, grid.has_dim, id);
     const int offset[3] = {0, 0, id * local_dims[2]};
     chunk->set_global_context(offset, grid.gdims.data());
-    auto config = make_hybrid_test_config();
+    auto config     = make_hybrid_test_config();
+    config["order"] = order;
     chunk->setup(config);
     chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
     initialize_particles(*chunk);
@@ -256,7 +261,7 @@ void run_multichunk_application_test()
   application.update();
 
   Communicators reference_communicators;
-  auto          reference = make_reference(grid, reference_communicators);
+  auto          reference = make_reference(grid, reference_communicators, order);
   for (const auto& chunk : application.chunk_vector()) {
     compare_with_reference(static_cast<const hybrid::HybridChunk&>(*chunk), *reference);
   }
