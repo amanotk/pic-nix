@@ -19,8 +19,8 @@ namespace
 constexpr float64 time_step   = 0.1;
 constexpr float64 light_speed = 10.0;
 
-/// a chunk with random sorted particles, 0 to 29 in each cell, which move by up to speed cells in a
-/// step, and a random field
+/// a chunk with random sorted particles, 0 to 59 in each cell, which move by up to speed cells in a
+/// step, and a random field; enough for several batches of any SIMD width in the smallest grid
 struct Problem {
   hybrid::HybridChunk   chunk;
   nix::Array4D<float64> field;
@@ -38,7 +38,7 @@ struct Problem {
     chunk.setup(config);
 
     std::uniform_real_distribution<float64> uniform(0.0, 1.0);
-    std::uniform_int_distribution<int>      number(0, 29);
+    std::uniform_int_distribution<int>      number(0, 59);
     std::vector<std::array<float64, 6>>     list;
     for (int iz = 0; iz < dims[0]; ++iz) {
       for (int iy = 0; iy < dims[1]; ++iy) {
