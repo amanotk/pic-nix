@@ -22,6 +22,10 @@ add_executable(test_hybrid_particle test_hybrid_particle.cpp)
 target_link_libraries(test_hybrid_particle PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_particle COMMAND test_hybrid_particle)
 
+add_executable(test_hybrid_particle_sorted test_hybrid_particle_sorted.cpp)
+target_link_libraries(test_hybrid_particle_sorted PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_particle_sorted COMMAND test_hybrid_particle_sorted)
+
 add_executable(test_hybrid_moment test_hybrid_moment.cpp)
 target_link_libraries(test_hybrid_moment PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_moment COMMAND test_hybrid_moment)

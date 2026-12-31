@@ -381,39 +381,6 @@ bool HybridChunk::particle_boundary_probe(bool wait)
   return true;
 }
 
-HybridChunk::ParticleDisplacement HybridChunk::get_max_particle_displacement() const
-{
-  ParticleDisplacement         result;
-  const std::array<float64, 3> widths = {zlim[2], ylim[2], xlim[2]};
-  const std::array<bool, 3>    active = {has_zdim(), has_ydim(), has_xdim()};
-
-  for (int is = 0; is < static_cast<int>(particles.size()); ++is) {
-    const auto& particle = *particles[is];
-    for (int ip = 0; ip < particle.Np; ++ip) {
-      float64 ratio = 0;
-      for (int dim = 0; dim < 3; ++dim) {
-        if (active[dim]) {
-          const int component = 2 - dim;
-          ratio =
-              std::max(ratio, std::abs(particle.xu(ip, component) - particle.xv(ip, component)) /
-                                  widths[dim]);
-        }
-      }
-      if (ratio > result.ratio) {
-        result.ratio    = ratio;
-        result.species  = is;
-        result.particle = ip;
-        std::memcpy(&result.id, &particle.xu(ip, 6), sizeof(result.id));
-        for (int dim = 0; dim < 3; ++dim) {
-          result.before[dim] = particle.xv(ip, dim);
-          result.after[dim]  = particle.xu(ip, dim);
-        }
-      }
-    }
-  }
-  return result;
-}
-
 void HybridChunk::prepare_particle_migration()
 {
   set_boundary_particle(particles);

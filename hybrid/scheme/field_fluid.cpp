@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace hybrid::component
 {
@@ -326,23 +327,16 @@ void average_work_state(SchemeServices& services)
 void copy_state_to_work(SchemeServices& services)
 {
   StageProfile::Scope scope(services.profile(), "copy");
+  const auto          copy = [](const auto& source, auto& target) {
+    std::copy(source.data(), source.data() + source.size(), target.data());
+  };
   for (auto& chunk : services.chunks()) {
     auto  data = chunk.state();
     auto& w    = chunk.workspace<StageWorkspace>();
-    for (int iz = 0; iz < static_cast<int>(data.fluid.shape()[0]); ++iz) {
-      for (int iy = 0; iy < static_cast<int>(data.fluid.shape()[1]); ++iy) {
-        for (int ix = 0; ix < static_cast<int>(data.fluid.shape()[2]); ++ix) {
-          for (int comp = 0; comp < num_fluid_components; ++comp) {
-            w.work_fluid(iz, iy, ix, comp) = data.fluid(iz, iy, ix, comp);
-          }
-          w.work_entropy(iz, iy, ix, 0) = data.electron_entropy(iz, iy, ix, 0);
-          for (int comp = 0; comp < num_field_components; ++comp) {
-            w.work_field_cell(iz, iy, ix, comp)      = data.field_cell(iz, iy, ix, comp);
-            w.work_field_staggered(iz, iy, ix, comp) = data.field_staggered(iz, iy, ix, comp);
-          }
-        }
-      }
-    }
+    copy(data.fluid, w.work_fluid);
+    copy(data.electron_entropy, w.work_entropy);
+    copy(data.field_cell, w.work_field_cell);
+    copy(data.field_staggered, w.work_field_staggered);
   }
 }
 
@@ -352,20 +346,10 @@ void commit_work_to_state(SchemeServices& services)
   for (auto& chunk : services.chunks()) {
     auto  data = chunk.state();
     auto& w    = chunk.workspace<StageWorkspace>();
-    for (int iz = 0; iz < static_cast<int>(data.fluid.shape()[0]); ++iz) {
-      for (int iy = 0; iy < static_cast<int>(data.fluid.shape()[1]); ++iy) {
-        for (int ix = 0; ix < static_cast<int>(data.fluid.shape()[2]); ++ix) {
-          for (int c = 0; c < num_fluid_components; ++c) {
-            data.fluid(iz, iy, ix, c) = w.work_fluid(iz, iy, ix, c);
-          }
-          data.electron_entropy(iz, iy, ix, 0) = w.work_entropy(iz, iy, ix, 0);
-          for (int c = 0; c < num_field_components; ++c) {
-            data.field_cell(iz, iy, ix, c)      = w.work_field_cell(iz, iy, ix, c);
-            data.field_staggered(iz, iy, ix, c) = w.work_field_staggered(iz, iy, ix, c);
-          }
-        }
-      }
-    }
+    std::swap(data.fluid, w.work_fluid);
+    std::swap(data.electron_entropy, w.work_entropy);
+    std::swap(data.field_cell, w.work_field_cell);
+    std::swap(data.field_staggered, w.work_field_staggered);
   }
 }
 } // namespace hybrid::component

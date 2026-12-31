@@ -51,15 +51,6 @@ public:
   using ParticlePtr  = hybrid::ParticlePtr;
   using ParticleVec  = hybrid::ParticleVec;
 
-  struct ParticleDisplacement {
-    float64                ratio    = 0;
-    int                    species  = -1;
-    int                    particle = -1;
-    int64_t                id       = 0;
-    std::array<float64, 3> before   = {};
-    std::array<float64, 3> after    = {};
-  };
-
   ///
   /// Accepted state of a chunk and its geometry: what the diagnostics, the model checks and the
   /// output packers read. The work arrays of the time integration are not part of it.
@@ -273,8 +264,6 @@ public:
   static HaloRequest halo_electron_entropy(); ///< electron_entropy (BoundaryCopy1)
   static HaloRequest halo_moment();           ///< moment_kinetic (BoundaryMomentCopy)
   static HaloRequest halo_moment_accum();     ///< moment_kinetic (BoundaryMomentAccum)
-
-  ParticleDisplacement get_max_particle_displacement() const;
 
   void prepare_particle_migration();
 
