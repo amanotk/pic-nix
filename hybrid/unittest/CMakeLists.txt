@@ -22,6 +22,10 @@ add_executable(test_hybrid_particle test_hybrid_particle.cpp)
 target_link_libraries(test_hybrid_particle PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_particle COMMAND test_hybrid_particle)
 
+add_executable(test_hybrid_particle_sorted test_hybrid_particle_sorted.cpp)
+target_link_libraries(test_hybrid_particle_sorted PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_particle_sorted COMMAND test_hybrid_particle_sorted)
+
 add_executable(test_hybrid_moment test_hybrid_moment.cpp)
 target_link_libraries(test_hybrid_moment PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_moment COMMAND test_hybrid_moment)
@@ -912,12 +916,57 @@ endforeach()
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid anisotropy 0.1001 0.0501)
+
+  # total energy of a firehose instability to t = 20: it changes by 0.04 % with ab3, and by 0.16 %
+  # with the numerical dissipation of pcc2
+  add_executable(hybrid_check_energy hybrid_check_energy.cpp)
+  set(name test_hybrid_anisotropy_energy)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_anisotropy>
+      -c ${HYBRID_CONFIG_DIR}/hybrid/anisotropy_energy.toml -t 20.005
+  )
+  set_tests_properties(${name}_run PROPERTIES
+    DEPENDS ${name}_prepare
+    LABELS MPI
+    PROCESSORS 2
+    TIMEOUT 300
+    WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(NAME ${name} COMMAND hybrid_check_energy ${tmpdir}/data/history.txt 19.99 8.0e-4)
+  set_tests_properties(${name} PROPERTIES DEPENDS ${name}_run)
 endif()
 
 if(TARGET hybrid_mrx)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid mrx 0.1001 0.0501)
   add_hybrid_fluid_example_tests(hybrid mrx_ab3 0.1001 0.0501 hybrid_mrx)
+
+  # the start of the Ohm solver from the last three solutions: 6 or 7 iterations of CG instead of 23
+  set(name test_hybrid_mrx_iterations)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_mrx>
+      -c ${HYBRID_CONFIG_DIR}/hybrid/mrx_iterations.toml -t 0.1001
+  )
+  set_tests_properties(${name}_run PROPERTIES
+    DEPENDS ${name}_prepare
+    LABELS MPI
+    PROCESSORS 2
+    TIMEOUT 60
+    WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -E cat ${tmpdir}/data/ohm/step_20.log)
+  set_tests_properties(${name} PROPERTIES
+    DEPENDS ${name}_run
+    PASS_REGULAR_EXPRESSION "iterations=[0-9] converged=true"
+  )
 endif()
 
 if(TARGET hybrid_shock)

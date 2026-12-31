@@ -94,10 +94,15 @@ passes) and the electric field after each solution of Ohm's law
 waves of a few cells. `ab3` relies on it to keep the noise at the grid scale
 low, since it has no other dissipation.  
 
+With `ab3`, the solver of Ohm's law starts from the electric field extrapolated
+from the last three solutions. This takes far fewer iterations than starting from
+the last one and does not change the tolerance.  
+
 A checkpoint of `ab3` holds the electric field and the entropy change of the
-last two steps. It can only be restarted with `ab3`, with the same `delt`, and a
-checkpoint of `pcc2` only with `pcc2`. Checkpoints of any Hybrid model written before
-`ab3` was added cannot be restarted.  
+last two steps, and the last three solutions of Ohm's law. It can only be restarted
+with `ab3`, with the same `delt`, and a checkpoint of `pcc2` only with `pcc2`.
+Checkpoints of any Hybrid model written before `ab3` was added, and those of `ab3`
+written before it kept the three solutions, cannot be restarted.  
 
 An example with walls or an inflow has to prescribe the fields beyond the boundary in
 `set_boundary_halo()`. The rules for `ab3` differ from those of `pcc2`, since the
@@ -164,7 +169,8 @@ in examples that fix the domain length (`circular`, `riemann1d`, `vortex`):
 these derive `delh` from the domain length and the largest cell count and
 reject a configured `delh`.  
 Each chunk must have at least 2 cells along every direction in use, the width
-of the halo: for example, `Ny = 2` with `Cy = 2` is rejected.  
+of the halo: for example, `Ny = 2` with `Cy = 2` is rejected. With `order` 3 or
+4 the halo is 3 cells wide, and so is the smallest chunk.  
 
 The Hybrid module reads these `[parameter]` keys:  
 
@@ -173,6 +179,7 @@ The Hybrid module reads these `[parameter]` keys:
 | `Ns` | `0` | Number of kinetic ion species. An example that fixes it fills it in, and then rejects another value. |
 | `model` | `"hybrid"` if `Ns > 0`, else `"qntf"` | Model: `"qntf"` requires `Ns = 0`, `"hybrid"` requires `Ns > 0`. |
 | `scheme` | `"ab3"` for `hybrid`, `"rk3"` for `qntf` | Time integration scheme; [`"ab3"` or `"pcc2"`](#schemes-of-the-hybrid-model) for `hybrid`, `"rk3"` for `qntf`. The former name `integrator` is still accepted, but not together with `scheme`. |
+| `order` | `2` | Order of the [shape function](#shape-function) of the particles, from 1 to 4; `hybrid` model only. |
 | `moment_filter` | `2` | Passes of the 1-2-1 filter on the ion moments; `hybrid` model only. |
 | `electric_filter` | `1` for `ab3`, `2` for `pcc2` | Passes of the 1-2-1 filter on the electric field; `hybrid` model only. |
 | `cc` | Required | Speed of light; positive. |
@@ -234,6 +241,21 @@ magnetic field and the fastest electrons.
 The advection of the electron entropy has a limit of its own,
 $`\Delta t \sum_d |u_{e,d}| / \Delta x_d \le 3 / 11`$. `ab3` prints a warning the
 first time a cell exceeds it, and goes on: fast electrons in a few cells do no harm.  
+
+### Shape function
+
+`order` sets the B-spline with which the particles interpolate the fields and
+deposit their moments: linear (1), quadratic (2), cubic (3) or quartic (4). It
+is the numbering of the PIC key of the same name. A higher order spreads a
+particle over `order + 1` cells along each direction, which reduces the noise
+of the moments.  
+
+Orders 3 and 4 need 3 ghost cells instead of 2, so they cost more in the halo
+exchange as well as in the particle kernels. In two-dimensional runs with 64
+particles per cell on one node, a step took about 1.4 (order 3) and 1.5 (order
+4) times as long as with order 2.  
+
+A checkpoint can only be restarted with the order with which it was written.  
 
 ## Diagnostics
 

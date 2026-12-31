@@ -25,6 +25,12 @@ if(NOT DEFINED PICNIX_DIR)
   set(PICNIX_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 endif()
 
+# icpx before oneAPI 2024.2 assumes by default that NaN and infinity never occur, and removes checks
+# such as std::isfinite; set before the dependencies, since fmt also needs it to print them
+if(CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+  add_compile_options(-fhonor-nans -fhonor-infinities)
+endif()
+
 # dependency management
 option(PICNIX_USE_SYSTEM_LIBS "Prefer system-installed libraries over FetchContent" ON)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/nix/cmake")
@@ -34,12 +40,6 @@ include(Dependencies)
 option(MPI_THREAD_MULTIPLE "Enable MPI_THREAD_MULTIPLE" ON)
 if(MPI_THREAD_MULTIPLE)
     add_compile_definitions(HAS_MPI_THREAD_MULTIPLE)
-endif()
-
-# icpx before oneAPI 2024.2 assumes by default that NaN and infinity never occur, and removes checks
-# such as std::isfinite
-if(CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
-  add_compile_options(-fhonor-nans -fhonor-infinities)
 endif()
 
 # nix

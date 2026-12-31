@@ -22,16 +22,19 @@
 
 namespace hybrid
 {
+namespace
+{
+/// marks the layout of a serialized chunk of the ab3 scheme; checkpoints without it are older
+constexpr int corner_layout = 0x41423302;
+} // namespace
+
 HybridChunk::HybridChunk(Dims3D dims, Bool3D has_dim, int id)
-    : base_type(dims, has_dim, id), order(particle_order), num_species(0), light_speed(0),
-      adiabatic_index(0), magnetic_grid(MagneticGrid::Face), history_count(0)
+    : base_type(dims, has_dim, id), order(default_shape_order), num_species(0), light_speed(0),
+      adiabatic_index(0), magnetic_grid(MagneticGrid::Face), history_count(0),
+      electric_history_count(0)
 {
   load.resize(NumLoadModes);
-  mpibufvec.resize(NumBoundaryModes);
-  for (int i = 0; i < NumBoundaryModes; i++) {
-    mpibufvec[i]       = std::make_shared<MpiBuffer>();
-    mpibufvec[i]->mode = i;
-  }
+  create_mpi_buffers();
   reset_load();
 }
 
@@ -68,7 +71,9 @@ HybridChunk::StateView HybridChunk::state()
           particles,
           magnetic_grid,
           history,
-          history_count};
+          history_count,
+          electric_history,
+          electric_history_count};
   // clang-format on
 }
 
@@ -118,6 +123,12 @@ int HybridChunk::pack(void* buffer, int address)
   count += nix::memcpy_count(buffer, &adiabatic_index, sizeof(adiabatic_index), count, 0);
   count += nix::memcpy_count(buffer, &magnetic_grid, sizeof(magnetic_grid), count, 0);
   count += nix::memcpy_count(buffer, &history_count, sizeof(history_count), count, 0);
+  if (magnetic_grid == MagneticGrid::Corner) {
+    int layout = corner_layout;
+    count += nix::memcpy_count(buffer, &layout, sizeof(layout), count, 0);
+    count += nix::memcpy_count(buffer, &electric_history_count, sizeof(electric_history_count),
+                               count, 0);
+  }
 
   auto pack_array = [&](auto& array) {
     using value_type = typename std::decay_t<decltype(array)>::value_type;
@@ -131,6 +142,7 @@ int HybridChunk::pack(void* buffer, int address)
   pack_array(moment_kinetic);
   pack_array(current_kinetic);
   pack_array(history);
+  pack_array(electric_history);
 
   for (auto& particle : particles) {
     count = particle->pack(buffer, count);
@@ -148,12 +160,28 @@ int HybridChunk::unpack(void* buffer, int address)
   count += nix::memcpy_count(&light_speed, buffer, sizeof(light_speed), 0, count);
   count += nix::memcpy_count(&adiabatic_index, buffer, sizeof(adiabatic_index), 0, count);
   count += nix::memcpy_count(&magnetic_grid, buffer, sizeof(magnetic_grid), 0, count);
-  // allocate() resets the number of steps in the history
-  int steps = 0;
+  // allocate() resets the numbers of steps in the histories
+  int steps     = 0;
+  int solutions = 0;
   count += nix::memcpy_count(&steps, buffer, sizeof(steps), 0, count);
+  if (magnetic_grid == MagneticGrid::Corner) {
+    int layout = 0;
+    count += nix::memcpy_count(&layout, buffer, sizeof(layout), 0, count);
+    if (layout != corner_layout) {
+      throw std::runtime_error(
+          "the Hybrid checkpoint of the ab3 scheme is from an older version of "
+          "the code and cannot be restarted");
+    }
+    count += nix::memcpy_count(&solutions, buffer, sizeof(solutions), 0, count);
+  }
+
+  // the buffers hold nothing between the exchanges, and an older checkpoint may have other modes
+  create_mpi_buffers();
+  allocate_mpi_buffers();
 
   allocate();
-  history_count = steps;
+  history_count          = steps;
+  electric_history_count = solutions;
 
   auto unpack_array = [&](auto& array) {
     using value_type = typename std::decay_t<decltype(array)>::value_type;
@@ -167,6 +195,7 @@ int HybridChunk::unpack(void* buffer, int address)
   unpack_array(moment_kinetic);
   unpack_array(current_kinetic);
   unpack_array(history);
+  unpack_array(electric_history);
 
   particles.resize(num_species);
   for (auto& particle : particles) {
@@ -200,14 +229,27 @@ void HybridChunk::allocate()
 
   if (magnetic_grid == MagneticGrid::Corner) {
     history.resize({nz, ny, nx, num_history_components});
+    electric_history.resize({nz, ny, nx, num_electric_history * num_vector_components});
   } else {
     history.resize({0, 0, 0, 0});
+    electric_history.resize({0, 0, 0, 0});
   }
   history.fill(0);
   history_count = 0;
+  electric_history.fill(0);
+  electric_history_count = 0;
 
   // the state is new: a previous workspace would hold scratch of another chunk state
   workspace_.reset();
+}
+
+void HybridChunk::create_mpi_buffers()
+{
+  mpibufvec.resize(NumBoundaryModes);
+  for (int i = 0; i < NumBoundaryModes; i++) {
+    mpibufvec[i]       = std::make_shared<MpiBuffer>();
+    mpibufvec[i]->mode = i;
+  }
 }
 
 void HybridChunk::allocate_mpi_buffers()
@@ -215,6 +257,7 @@ void HybridChunk::allocate_mpi_buffers()
   set_mpi_buffer(mpibufvec[BoundaryCopy10], 0, 0, sizeof(float64) * num_fluid_components);
   set_mpi_buffer(mpibufvec[BoundaryCopy6], 0, 0, sizeof(float64) * num_field_components);
   set_mpi_buffer(mpibufvec[BoundaryCopy1], 0, 0, sizeof(float64));
+  set_mpi_buffer_face(mpibufvec[BoundaryFace3], sizeof(float64) * num_vector_components);
   set_mpi_buffer(mpibufvec[BoundaryCopy9], 0, 0,
                  sizeof(float64) * num_phase_directions * num_phase_branches);
   set_mpi_buffer(mpibufvec[BoundaryMomentAccum], 0, 0,
@@ -239,6 +282,7 @@ void validate_rank4_mode(const nix::Array4D<float64>& array, BoundaryMode mode)
     expected = num_fluid_components;
     break;
   case BoundaryCopy6:
+  case BoundaryFace3: // the electric field of the six components
     expected = num_field_components;
     break;
   case BoundaryCopy1:
@@ -269,34 +313,42 @@ void validate_rank5_mode(const nix::Array5D<float64>& array, BoundaryMode mode, 
     throw std::invalid_argument("rank-5 Hybrid boundary shape does not match moment mode");
   }
 }
+
+/// call function(halo) with the halo object of a rank-4 array for the exchange mode
+template <typename Function>
+void with_copy_halo(nix::Array4D<float64>& array, BoundaryMode mode, HybridChunk& chunk,
+                    Function&& function)
+{
+  validate_rank4_mode(array, mode);
+  if (mode == BoundaryFace3) {
+    auto halo = FaceHalo3D<num_vector_components, nix::Array4D<float64>, HybridChunk>(array, chunk);
+    function(halo);
+  } else {
+    auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, chunk);
+    function(halo);
+  }
+}
 } // namespace
 
 void HybridChunk::boundary_pack(nix::Array4D<float64>& array, BoundaryMode mode)
 {
-  validate_rank4_mode(array, mode);
-  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
-  pack_bc_exchange(mpibufvec[mode], halo);
+  with_copy_halo(array, mode, *this, [&](auto& halo) { pack_bc_exchange(mpibufvec[mode], halo); });
 }
 
 void HybridChunk::boundary_unpack(nix::Array4D<float64>& array, BoundaryMode mode)
 {
-  validate_rank4_mode(array, mode);
-  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
-  unpack_bc_exchange(mpibufvec[mode], halo);
+  with_copy_halo(array, mode, *this,
+                 [&](auto& halo) { unpack_bc_exchange(mpibufvec[mode], halo); });
 }
 
 void HybridChunk::boundary_begin(nix::Array4D<float64>& array, BoundaryMode mode)
 {
-  validate_rank4_mode(array, mode);
-  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
-  begin_bc_exchange(mpibufvec[mode], halo);
+  with_copy_halo(array, mode, *this, [&](auto& halo) { begin_bc_exchange(mpibufvec[mode], halo); });
 }
 
 void HybridChunk::boundary_end(nix::Array4D<float64>& array, BoundaryMode mode)
 {
-  validate_rank4_mode(array, mode);
-  auto halo = CopyHalo3D<nix::Array4D<float64>, HybridChunk>(array, *this);
-  end_bc_exchange(mpibufvec[mode], halo);
+  with_copy_halo(array, mode, *this, [&](auto& halo) { end_bc_exchange(mpibufvec[mode], halo); });
 }
 
 void HybridChunk::boundary_pack(nix::Array5D<float64>& array, BoundaryMode mode)
@@ -381,39 +433,6 @@ bool HybridChunk::particle_boundary_probe(bool wait)
   return true;
 }
 
-HybridChunk::ParticleDisplacement HybridChunk::get_max_particle_displacement() const
-{
-  ParticleDisplacement         result;
-  const std::array<float64, 3> widths = {zlim[2], ylim[2], xlim[2]};
-  const std::array<bool, 3>    active = {has_zdim(), has_ydim(), has_xdim()};
-
-  for (int is = 0; is < static_cast<int>(particles.size()); ++is) {
-    const auto& particle = *particles[is];
-    for (int ip = 0; ip < particle.Np; ++ip) {
-      float64 ratio = 0;
-      for (int dim = 0; dim < 3; ++dim) {
-        if (active[dim]) {
-          const int component = 2 - dim;
-          ratio =
-              std::max(ratio, std::abs(particle.xu(ip, component) - particle.xv(ip, component)) /
-                                  widths[dim]);
-        }
-      }
-      if (ratio > result.ratio) {
-        result.ratio    = ratio;
-        result.species  = is;
-        result.particle = ip;
-        std::memcpy(&result.id, &particle.xu(ip, 6), sizeof(result.id));
-        for (int dim = 0; dim < 3; ++dim) {
-          result.before[dim] = particle.xv(ip, dim);
-          result.after[dim]  = particle.xu(ip, dim);
-        }
-      }
-    }
-  }
-  return result;
-}
-
 void HybridChunk::prepare_particle_migration()
 {
   set_boundary_particle(particles);
@@ -453,7 +472,7 @@ void HybridChunk::setup(nix::json& config)
   if (!option.is_object()) {
     option = nix::json::object();
   }
-  order           = particle_order;
+  order           = config.value("order", default_shape_order);
   num_species     = config.value("Ns", 0);
   light_speed     = config["cc"].get<float64>();
   adiabatic_index = config["gamma"].get<float64>();
@@ -461,6 +480,9 @@ void HybridChunk::setup(nix::json& config)
       config.value("scheme", std::string()) == "ab3" ? MagneticGrid::Corner : MagneticGrid::Face;
   if (num_species < 0) {
     throw std::invalid_argument("Hybrid setup requires a nonnegative number of species");
+  }
+  if (order < 1 || order > 4) {
+    throw std::invalid_argument("Hybrid setup requires a shape function of order 1, 2, 3 or 4");
   }
   if (!std::isfinite(delh) || delh <= 0) {
     throw std::invalid_argument("Hybrid setup requires positive finite grid spacing");
@@ -472,7 +494,7 @@ void HybridChunk::setup(nix::json& config)
     throw std::invalid_argument("Hybrid setup requires a finite adiabatic index above one");
   }
 
-  set_boundary_margin(hybrid::boundary_margin);
+  set_boundary_margin(required_margin(order));
   set_coordinate(delh, delh, delh);
 
   allocate();
@@ -598,10 +620,6 @@ void HybridChunk::halo_unpack(const HaloRequest& request)
 {
   with_halo_array(*this, request, [&](auto& array) { boundary_unpack(array, request.mode); });
   set_boundary_halo(request);
-  // an accumulated halo is followed by a copy exchange (halo_moment()), which fills them
-  if (request.mode != BoundaryMomentAccum) {
-    with_halo_array(*this, request, [&](auto& array) { fill_inactive_halo(array); });
-  }
 }
 
 void HybridChunk::set_boundary_halo(const HaloRequest&)
@@ -794,40 +812,4 @@ void HybridChunk::set_rotation_boundary(const HaloRequest& request, int axis)
     }
   });
 }
-
-template <typename Array>
-void HybridChunk::fill_inactive_halo(Array& array)
-{
-  // A dimension without extent has no neighbors, so the exchange leaves its ghost layers
-  // untouched. Copy the interior layer to them, as the legacy periodic boundary does, so that
-  // differences along that dimension vanish in every stencil.
-  const std::array<bool, 3> inactive = {!has_zdim(), !has_ydim(), !has_xdim()};
-  const std::array<int, 3>  interior = {Lbz, Lby, Lbx};
-  const auto                stride   = cell_strides(array);
-  for (int dim = 0; dim < 3; ++dim) {
-    if (!inactive[dim]) {
-      continue;
-    }
-    for (int layer = 0; layer < static_cast<int>(array.shape()[dim]); ++layer) {
-      if (layer == interior[dim]) {
-        continue;
-      }
-      int bound[3][2]  = {{0, static_cast<int>(array.shape()[0]) - 1},
-                          {0, static_cast<int>(array.shape()[1]) - 1},
-                          {0, static_cast<int>(array.shape()[2]) - 1}};
-      bound[dim][0]    = layer;
-      bound[dim][1]    = layer;
-      const auto shift = static_cast<std::ptrdiff_t>(interior[dim] - layer) *
-                         static_cast<std::ptrdiff_t>(stride[dim]);
-      for_each_cell_row(array, bound, [&](float64* row, size_t count) {
-        std::memcpy(row, row + shift, count * sizeof(float64));
-      });
-    }
-  }
-}
-
-// The unit tests call these from another file, for which inlining here would leave no definition.
-template void HybridChunk::fill_inactive_halo(nix::Array4D<float64>& array);
-template void HybridChunk::fill_inactive_halo(nix::Array5D<float64>& array);
-
 } // namespace hybrid

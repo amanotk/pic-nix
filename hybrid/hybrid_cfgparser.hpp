@@ -106,18 +106,19 @@ protected:
     return true;
   }
 
-  /// each chunk needs at least boundary_margin cells along an active direction: one halo
+  /// each chunk needs at least as many cells as ghost cells along an active direction: one halo
   /// exchange copies the neighbour's interior only, never its own (not yet updated) halo
   bool check_decomposition(const nix::json& parameter)
   {
+    const int margin = required_margin(parameter.value("order", default_shape_order));
     for (const char* axis : {"x", "y", "z"}) {
       const auto cells  = parameter.value(std::string("N") + axis, 1);
       const auto chunks = parameter.value(std::string("C") + axis, 1);
       if (cells == 1 && chunks == 1) {
         continue; // ignorable direction
       }
-      if (chunks <= 0 || cells < boundary_margin * chunks) {
-        std::cerr << "Hybrid chunks must have at least " << boundary_margin << " cells in each "
+      if (chunks <= 0 || cells < margin * chunks) {
+        std::cerr << "Hybrid chunks must have at least " << margin << " cells in each "
                   << "direction: N" << axis << " = " << cells << " with C" << axis << " = "
                   << chunks << " gives fewer\n";
         return false;

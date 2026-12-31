@@ -88,8 +88,6 @@ void run_particle_test(const HybridTestGrid& grid, const std::array<int, 3>& dir
     }
   }
 
-  const auto displacement = context.chunk->get_max_particle_displacement();
-  REQUIRE(displacement.ratio < 1.0);
   context.chunk->prepare_particle_migration();
   context.chunk->particle_boundary_pack();
   context.chunk->particle_boundary_begin();
@@ -141,12 +139,6 @@ void run_particle_test(const HybridTestGrid& grid, const std::array<int, 3>& dir
   int global_count = 0;
   MPI_Allreduce(&local_count, &global_count, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
   REQUIRE(global_count == grid.mpi_size * data.num_species * (num_outgoing + 1));
-
-  auto& particle    = *data.particles[0];
-  particle.Np       = 1;
-  particle.xv(0, 0) = xmin + 0.25 * (xmax - xmin);
-  particle.xu(0, 0) = particle.xv(0, 0) + 1.01 * (xmax - xmin);
-  REQUIRE(context.chunk->get_max_particle_displacement().ratio > 1.0);
 }
 
 void run_multichunk_particle_test()

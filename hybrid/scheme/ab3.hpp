@@ -20,7 +20,8 @@ namespace hybrid
 /// 2. B at n + 1 from Faraday's law with this E,
 /// 3. the particle push with this E and the mean of B at n and n + 1, and the new ion moments,
 /// 4. the electron fluid at n + 1 from quasi-neutrality, Ampere's law and the entropy,
-/// 5. E at n + 1 from Ohm's law.
+/// 5. E at n + 1 from Ohm's law, starting the solver from the extrapolation of the last three
+///    solutions.
 ///
 /// The run stops at a step at which the waves are not stable with the time step (see
 /// engine/ab3_stability.hpp).

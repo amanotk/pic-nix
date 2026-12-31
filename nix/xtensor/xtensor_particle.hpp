@@ -7,6 +7,10 @@
 #include "particle.hpp"
 #include "primitives.hpp"
 
+#include <cstring>
+#include <stdexcept>
+#include <utility>
+
 NIX_NAMESPACE_BEGIN
 
 class XtensorParticle : public Particle
@@ -239,67 +243,68 @@ public:
   ///
   /// @brief sort particle array
   ///
-  /// This routine performs counting sort of particles using pre-computed pcount and gindex.
+  /// This routine sorts the particles by cell in place, using pre-computed pcount and gindex. Only
+  /// the particles outside the range of their cell are moved, which are few if the array has been
+  /// sorted before a small displacement. The order within a cell is not kept.
   /// Out-of-bounds particles are eliminated.
   ///
   void sort()
   {
     //
-    // cumulative sum of particle count
+    // first particle index for each cell; the last one is for out-of-bounds particles
     //
+    int count = 0;
     for (int ii = 0; ii < Ng + 1; ii++) {
-      for (int jj = 0; jj < nix::simd_width - 1; jj++) {
-        pcount(ii, jj + 1) += pcount(ii, jj);
-      }
-    }
-    for (int ii = 0; ii < Ng; ii++) {
+      pindex(ii) = count;
       for (int jj = 0; jj < nix::simd_width; jj++) {
-        pcount(ii + 1, jj) += pcount(ii, nix::simd_width - 1);
+        count += pcount(ii, jj);
       }
     }
-
-    //
-    // first particle index for each cell
-    //
-    pindex(0) = 0;
-    for (int ii = 0; ii < Ng; ii++) {
-      pindex(ii + 1) = pcount(ii, nix::simd_width - 1);
-    }
-
-    //
-    // particle address for rearrangement
-    //
-    for (int ii = 0; ii < Ng + 1; ii++) {
-      for (int jj = nix::simd_width - 1; jj > 0; jj--) {
-        pcount(ii, jj) = pcount(ii, jj - 1);
-      }
-    }
-    for (int ii = 0; ii < Ng + 1; ii++) {
-      pcount(ii, 0) = pindex(ii);
+    if (count != Np) {
+      throw std::logic_error("sort of particles that have not been counted");
     }
 
     //
     // rearrange particles
     //
-    {
-      float64* v = xv.data();
-      float64* u = xu.data();
+    float64* u = xu.data();
+    int32*   g = gindex.data();
 
-      for (int ip = 0; ip < Np; ip++) {
-        int ii = gindex(ip);
-        int jj = ip % nix::simd_width;
-        int jp = pcount(ii, jj);
-
-        // copy particle to new address
-        std::memcpy(&v[Nc * jp], &u[Nc * ip], Nc * sizeof(float64));
-
-        // increment address
-        pcount(ii, jj)++;
-      }
+    // next(ii) is the first index of cell ii that may not have its final particle yet
+    const auto next = [&](int ii) -> int32& { return pcount(ii, 0); };
+    for (int ii = 0; ii < Ng + 1; ii++) {
+      next(ii) = pindex(ii);
     }
 
-    // swap two particle arrays
-    swap();
+    for (int ii = 0; ii < Ng + 1; ii++) {
+      const int end = ii < Ng ? pindex(ii + 1) : Np;
+
+      for (int ip = next(ii); ip < end; ip++) {
+        if (g[ip] == ii) {
+          continue;
+        }
+
+        // take the particle out, and follow the chain of those it displaces until one belongs here
+        float64 hand[Nc];
+        int     cell = g[ip];
+        std::memcpy(hand, &u[Nc * ip], sizeof(hand));
+        while (cell != ii) {
+          int jp = next(cell);
+          while (g[jp] == cell) {
+            jp++;
+          }
+          next(cell) = jp + 1;
+
+          float64 displaced[Nc];
+          std::memcpy(displaced, &u[Nc * jp], sizeof(hand));
+          std::memcpy(&u[Nc * jp], hand, sizeof(hand));
+          std::memcpy(hand, displaced, sizeof(hand));
+          std::swap(cell, g[jp]);
+        }
+        std::memcpy(&u[Nc * ip], hand, sizeof(hand));
+        g[ip] = ii;
+      }
+    }
 
     // particles contained in the last index are discarded
     Np = pindex(Ng);

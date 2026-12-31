@@ -31,7 +31,6 @@
 
 namespace
 {
-using hybrid::boundary_margin;
 namespace fc = hybrid::field_component;
 
 /// first ID of the injected particles of a chunk; the initial particles have smaller ones
@@ -63,7 +62,8 @@ public:
       throw std::invalid_argument("Hybrid shock needs one kinetic species");
     }
     if (!has_xdim() || dims[2] < 4 * boundary_margin) {
-      throw std::invalid_argument("Hybrid shock needs chunks of at least 8 cells along x");
+      throw std::invalid_argument("Hybrid shock needs chunks of at least " +
+                                  std::to_string(4 * boundary_margin) + " cells along x");
     }
     if (Npc <= 0 || !(delt > 0) || !(mie > 0) || !(taper > 0)) {
       throw std::invalid_argument("Hybrid shock Npc, delt, mie and taper must be positive");

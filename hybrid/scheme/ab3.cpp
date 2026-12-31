@@ -128,9 +128,10 @@ void extrapolate(HybridChunk& chunk, StageWorkspace& w)
   constexpr int num_values = HybridChunk::num_history_components / 2;
   static_assert(num_values == num_vector_components + 1);
 
-  for (int iz = 0; iz < static_cast<int>(history.shape()[0]); ++iz) {
-    for (int iy = 0; iy < static_cast<int>(history.shape()[1]); ++iy) {
-      for (int ix = 0; ix < static_cast<int>(history.shape()[2]); ++ix) {
+  const auto range = chunk.cell_range_with_ghost();
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
         float64* last     = &history(iz, iy, ix, 0);
         float64* previous = last + num_values;
         for (int c = 0; c < num_values; ++c) {
@@ -373,6 +374,7 @@ void HybridAb3Scheme::initialize(StepContext& context, bool restart)
     throw std::invalid_argument("Hybrid scheme \"ab3\" has no ion fluid: use scheme = \"pcc2\" for "
                                 "kinetic species with a charged ion fluid");
   }
+  component::sort_particles(services);
   if (restart) {
     return;
   }

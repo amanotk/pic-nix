@@ -230,6 +230,10 @@ public:
   /// @brief setup MPI Buffer
   void set_mpi_buffer(MpiBufferPtr mpibuf, int mode, int headbyte, int elembyte);
 
+  /// @brief setup MPI Buffer for one layer of cells at each face, and no message for the edges and
+  /// corners (their size is zero)
+  void set_mpi_buffer_face(MpiBufferPtr mpibuf, int elembyte);
+
   /// @brief return MpiBuffer of given mode of boundary exchange
   MpiBufferPtr get_mpi_buffer(int mode)
   {
@@ -510,6 +514,12 @@ public:
         for (int dirx = dirlb[2], ix = indexlb[2]; dirx <= dirub[2]; dirx++, ix++) {
           if (iz == 1 && iy == 1 && ix == 1)
             continue;
+
+          // no message of a fixed size zero, which both sides know (see set_mpi_buffer_face)
+          if constexpr (is_recv_required == true) {
+            if (mpibuf->send_size(iz, iy, ix) == 0)
+              continue;
+          }
 
           int    nbrank  = get_nb_rank(dirz, diry, dirx);
           Chunk* nbchunk = get_nb_chunk(dirz, diry, dirx);

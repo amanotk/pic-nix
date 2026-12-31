@@ -19,6 +19,9 @@ void advance_particles(SchemeServices& services, const PushParameters& param,
 void advance_particles_once(SchemeServices& services, const PushParameters& param,
                             int num_kinetic_species, int filter_passes);
 
+/// sort the particles by cell, as after a migration, if the setup of the run has not done so
+void sort_particles(SchemeServices& services);
+
 /// std::invalid_argument if no rank has a kinetic particle
 void require_kinetic_particles(SchemeServices& services);
 } // namespace hybrid::component

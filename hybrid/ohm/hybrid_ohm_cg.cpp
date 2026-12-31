@@ -36,13 +36,53 @@ void for_each_interior_reverse(const engine::OhmSystemView& system, Operation&& 
 }
 
 /// call operation(iz, iy, ix) for each interior cell of system and its first layer of ghost cells
+/// along the dimensions with extent
 template <typename Operation>
-void for_each_with_ghost(const engine::OhmSystemView& system, Operation&& operation)
+void for_each_with_ghost(const engine::OhmSystemView& system, const OhmCoefficients& coeff,
+                         Operation&& operation)
 {
-  for (int iz = system.Lbz - 1; iz <= system.Ubz + 1; ++iz) {
-    for (int iy = system.Lby - 1; iy <= system.Uby + 1; ++iy) {
-      for (int ix = system.Lbx - 1; ix <= system.Ubx + 1; ++ix) {
+  const int sz = coeff.laplacian_z != 0 ? 1 : 0;
+  const int sy = coeff.laplacian_y != 0 ? 1 : 0;
+  const int sx = coeff.laplacian_x != 0 ? 1 : 0;
+  for (int iz = system.Lbz - sz; iz <= system.Ubz + sz; ++iz) {
+    for (int iy = system.Lby - sy; iy <= system.Uby + sy; ++iy) {
+      for (int ix = system.Lbx - sx; ix <= system.Ubx + sx; ++ix) {
         operation(iz, iy, ix);
+      }
+    }
+  }
+}
+
+/// call operation(iz, iy, ix) for each ghost cell next to a face of system, along the dimensions
+/// with extent: those that the stencil reads
+template <typename Operation>
+void for_each_face_ghost(const engine::OhmSystemView& system, const OhmCoefficients& coeff,
+                         Operation&& operation)
+{
+  if (coeff.laplacian_z != 0) {
+    for (int iz : {system.Lbz - 1, system.Ubz + 1}) {
+      for (int iy = system.Lby; iy <= system.Uby; ++iy) {
+        for (int ix = system.Lbx; ix <= system.Ubx; ++ix) {
+          operation(iz, iy, ix);
+        }
+      }
+    }
+  }
+  if (coeff.laplacian_y != 0) {
+    for (int iz = system.Lbz; iz <= system.Ubz; ++iz) {
+      for (int iy : {system.Lby - 1, system.Uby + 1}) {
+        for (int ix = system.Lbx; ix <= system.Ubx; ++ix) {
+          operation(iz, iy, ix);
+        }
+      }
+    }
+  }
+  if (coeff.laplacian_x != 0) {
+    for (int iz = system.Lbz; iz <= system.Ubz; ++iz) {
+      for (int iy = system.Lby; iy <= system.Uby; ++iy) {
+        for (int ix : {system.Lbx - 1, system.Ubx + 1}) {
+          operation(iz, iy, ix);
+        }
       }
     }
   }
@@ -55,22 +95,15 @@ float64 diagonal(const engine::OhmSystemView& system, const OhmCoefficients& coe
   return system.source(iz, iy, ix, current_component::charge) + coeff.diagonal_minus_2_laplacian;
 }
 
-/// sum of the neighbors of a cell weighted with the Laplacian coefficients
-float64 neighbor_sum(const nix::Array4D<float64>& v, const OhmCoefficients& coeff, int iz, int iy,
-                     int ix, int c)
-{
-  return coeff.laplacian_x * (v(iz, iy, ix - 1, c) + v(iz, iy, ix + 1, c)) +
-         coeff.laplacian_y * (v(iz, iy - 1, ix, c) + v(iz, iy + 1, ix, c)) +
-         coeff.laplacian_z * (v(iz - 1, iy, ix, c) + v(iz + 1, iy, ix, c));
-}
-
 /// Gauss-Seidel update of z from r in a cell
+template <typename NeighborSum>
 void gauss_seidel(const engine::OhmSystemView& system, const OhmCoefficients& coeff,
-                  const nix::Array4D<float64>& r, nix::Array4D<float64>& z, int iz, int iy, int ix)
+                  const NeighborSum& neighbor_sum, const nix::Array4D<float64>& r,
+                  nix::Array4D<float64>& z, int iz, int iy, int ix)
 {
   const float64 d = diagonal(system, coeff, iz, iy, ix);
   for (int c = 0; c < 3; ++c) {
-    z(iz, iy, ix, c) = (r(iz, iy, ix, c) + neighbor_sum(z, coeff, iz, iy, ix, c)) / d;
+    z(iz, iy, ix, c) = (r(iz, iy, ix, c) + neighbor_sum(z, iz, iy, ix, c)) / d;
   }
 }
 
@@ -165,13 +198,13 @@ void HybridOhmCg::compute_boundary_value(Accessor& accessor)
     }
     const auto system = accessor.get_system(i);
     auto&      e      = system.electric_field;
-    for_each_with_ghost(system, [&](int iz, int iy, int ix) {
+    for_each_with_ghost(system, coefficients, [&](int iz, int iy, int ix) {
       for (int c = 0; c < 3; ++c) {
         e(iz, iy, ix, c) = 0;
       }
     });
     accessor.set_boundary_electric(i);
-    for_each_with_ghost(system, [&](int iz, int iy, int ix) {
+    for_each_with_ghost(system, coefficients, [&](int iz, int iy, int ix) {
       for (int c = 0; c < 3; ++c) {
         w.g(iz, iy, ix, c) = e(iz, iy, ix, c);
       }
@@ -193,50 +226,37 @@ void HybridOhmCg::exchange(Accessor& accessor, Vector vector, bool homogeneous)
   }
   accessor.exchange_electric();
 
-  // the first layer of ghost cells, which the stencil reads
   for (int i = 0; i < num_chunks; ++i) {
     const auto system   = accessor.get_system(i);
     auto&      v        = work[i].*vector;
     auto&      e        = system.electric_field;
     const bool subtract = homogeneous && work[i].has_boundary;
-    const auto copy     = [&](int iz, int iy, int ix) {
+    for_each_face_ghost(system, coefficients, [&](int iz, int iy, int ix) {
       for (int c = 0; c < 3; ++c) {
         v(iz, iy, ix, c) = e(iz, iy, ix, c);
         if (subtract) {
           v(iz, iy, ix, c) -= work[i].g(iz, iy, ix, c);
         }
       }
-    };
-    for (int iz = system.Lbz - 1; iz <= system.Ubz + 1; ++iz) {
-      for (int iy = system.Lby - 1; iy <= system.Uby + 1; ++iy) {
-        const bool inner =
-            iz >= system.Lbz && iz <= system.Ubz && iy >= system.Lby && iy <= system.Uby;
-        if (inner) {
-          copy(iz, iy, system.Lbx - 1);
-          copy(iz, iy, system.Ubx + 1);
-        } else {
-          for (int ix = system.Lbx - 1; ix <= system.Ubx + 1; ++ix) {
-            copy(iz, iy, ix);
-          }
-        }
-      }
-    }
+    });
   }
 }
 
 void HybridOhmCg::apply_operator(const Accessor& accessor, Vector source, Vector result)
 {
-  for (int i = 0; i < accessor.get_num_chunks(); ++i) {
-    const auto  system = accessor.get_system(i);
-    const auto& v      = work[i].*source;
-    auto&       av     = work[i].*result;
-    for_each_interior(system, [&](int iz, int iy, int ix) {
-      const float64 d = diagonal(system, coefficients, iz, iy, ix);
-      for (int c = 0; c < 3; ++c) {
-        av(iz, iy, ix, c) = d * v(iz, iy, ix, c) - neighbor_sum(v, coefficients, iz, iy, ix, c);
-      }
-    });
-  }
+  dispatch_neighbor_sum(coefficients, [&](const auto& neighbor_sum) {
+    for (int i = 0; i < accessor.get_num_chunks(); ++i) {
+      const auto  system = accessor.get_system(i);
+      const auto& v      = work[i].*source;
+      auto&       av     = work[i].*result;
+      for_each_interior(system, [&](int iz, int iy, int ix) {
+        const float64 d = diagonal(system, coefficients, iz, iy, ix);
+        for (int c = 0; c < 3; ++c) {
+          av(iz, iy, ix, c) = d * v(iz, iy, ix, c) - neighbor_sum(v, iz, iy, ix, c);
+        }
+      });
+    }
+  });
 }
 
 void HybridOhmCg::apply_preconditioner(Accessor& accessor)
@@ -261,17 +281,19 @@ void HybridOhmCg::apply_preconditioner(Accessor& accessor)
   if (preconditioner == Preconditioner::BlockGs) {
     // forward and backward Gauss-Seidel sweeps from zero within each chunk, with zero ghost
     // cells: symmetric block Gauss-Seidel
-    for (int i = 0; i < num_chunks; ++i) {
-      const auto system = accessor.get_system(i);
-      auto&      w      = work[i];
-      w.z.fill(0);
-      for_each_interior(system, [&](int iz, int iy, int ix) {
-        gauss_seidel(system, coefficients, w.r, w.z, iz, iy, ix);
-      });
-      for_each_interior_reverse(system, [&](int iz, int iy, int ix) {
-        gauss_seidel(system, coefficients, w.r, w.z, iz, iy, ix);
-      });
-    }
+    dispatch_neighbor_sum(coefficients, [&](const auto& neighbor_sum) {
+      for (int i = 0; i < num_chunks; ++i) {
+        const auto system = accessor.get_system(i);
+        auto&      w      = work[i];
+        w.z.fill(0);
+        for_each_interior(system, [&](int iz, int iy, int ix) {
+          gauss_seidel(system, coefficients, neighbor_sum, w.r, w.z, iz, iy, ix);
+        });
+        for_each_interior_reverse(system, [&](int iz, int iy, int ix) {
+          gauss_seidel(system, coefficients, neighbor_sum, w.r, w.z, iz, iy, ix);
+        });
+      }
+    });
     return;
   }
 
@@ -282,25 +304,27 @@ void HybridOhmCg::apply_preconditioner(Accessor& accessor)
     work[i].z.fill(0);
   }
   const auto half_sweep = [&](int target, bool first) {
-    for (int i = 0; i < num_chunks; ++i) {
-      const auto system = accessor.get_system(i);
-      auto&      w      = work[i];
-      for (int iz = system.Lbz; iz <= system.Ubz; ++iz) {
-        for (int iy = system.Lby; iy <= system.Uby; ++iy) {
-          const int start = system.Lbx + ((color(system, iz, iy, system.Lbx) + target) & 1);
-          for (int ix = start; ix <= system.Ubx; ix += 2) {
-            if (first) {
-              const float64 d = diagonal(system, coefficients, iz, iy, ix);
-              for (int c = 0; c < 3; ++c) {
-                w.z(iz, iy, ix, c) = w.r(iz, iy, ix, c) / d;
+    dispatch_neighbor_sum(coefficients, [&](const auto& neighbor_sum) {
+      for (int i = 0; i < num_chunks; ++i) {
+        const auto system = accessor.get_system(i);
+        auto&      w      = work[i];
+        for (int iz = system.Lbz; iz <= system.Ubz; ++iz) {
+          for (int iy = system.Lby; iy <= system.Uby; ++iy) {
+            const int start = system.Lbx + ((color(system, iz, iy, system.Lbx) + target) & 1);
+            for (int ix = start; ix <= system.Ubx; ix += 2) {
+              if (first) {
+                const float64 d = diagonal(system, coefficients, iz, iy, ix);
+                for (int c = 0; c < 3; ++c) {
+                  w.z(iz, iy, ix, c) = w.r(iz, iy, ix, c) / d;
+                }
+              } else {
+                gauss_seidel(system, coefficients, neighbor_sum, w.r, w.z, iz, iy, ix);
               }
-            } else {
-              gauss_seidel(system, coefficients, w.r, w.z, iz, iy, ix);
             }
           }
         }
       }
-    }
+    });
   };
   half_sweep(0, true);
   exchange(accessor, &ChunkWork::z, true);

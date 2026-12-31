@@ -28,8 +28,10 @@ empty.
 - The particle sampling of the kinetic examples is seeded by the
   `[application.option]` key `random_seed` (default `42`), not by the PIC key
   `seed_type`.  
-- The PIC options `vectorization`, `order`, `pusher`, `interpolation`, and
-  `friedman` do not apply.  
+- The order of the shape function is the `[parameter]` key `order`, not an
+  `[application.option]` key as in PIC, where a Hybrid run ignores it.  
+- The PIC options `vectorization`, `pusher`, `interpolation`, and `friedman` do
+  not apply.  
 - Examples with a fixed domain (`circular`, `riemann1d`, `vortex`) derive the
   framework key `delh` from the domain length and reject a configured value.  
 - Each example sets its number of kinetic species `Ns` (PIC configurations

@@ -7,6 +7,7 @@
 #include "elliptic/elliptic.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -134,6 +135,88 @@ TEST_CASE("global Ohm solvers solve an asymmetric manufactured MPI system")
     solve_manufactured({"petsc", 500, 1.0e-10});
   }
 #endif
+}
+
+TEST_CASE("the halo of the Ohm solver holds the electric field in one layer at the faces")
+{
+  const int size  = get_mpi_size();
+  const int order = GENERATE(2, 4); // two and three ghost cells
+  const int dim   = GENERATE(1, 2, 3);
+
+  // chunks of 4 cells or more along every dimension with extent
+  HybridTestGrid grid;
+  if (dim == 1) {
+    grid = {{1, 1, 4 * size}, {false, false, true}, {1, 1, size}, size};
+  } else if (dim == 2) {
+    grid = {{1, 10, 2 * size}, {false, true, true}, {1, 2, size / 2}, size};
+  } else {
+    const int ny = size > 2 ? 2 : 1;
+    const int nx = size > 4 ? 2 : 1;
+    grid         = {{8, 5 * ny, 6 * nx}, {true, true, true}, {2, ny, nx}, size};
+  }
+
+  // serialized once, so that the buffers of a chunk that has moved are tested as well
+  auto       context = build_hybrid_exchange_context(grid, true, order);
+  auto&      chunk   = *context.chunk;
+  auto       data    = hybrid_test::chunk_data(chunk);
+  auto&      array   = data.work_field_cell;
+  const auto offset  = chunk.get_offset();
+  const auto dims    = chunk.get_dims();
+  const int  nb      = chunk.get_boundary_margin();
+  REQUIRE(nb == (order == 2 ? 2 : 3));
+
+  // the value of a cell from its global index, across the periodic boundary
+  const auto value = [&](int iz, int iy, int ix, int c) {
+    const int local[3] = {iz, iy, ix};
+    float64   result   = c + 1;
+    for (int d = 0; d < 3; ++d) {
+      const int n = grid.gdims[d];
+      result      = 100 * result + (offset[d] + local[d] - nb + n) % n;
+    }
+    return result;
+  };
+  const auto number_of_ghosts = [&](int iz, int iy, int ix) {
+    const int local[3] = {iz, iy, ix};
+    int       number   = 0;
+    for (int d = 0; d < 3; ++d) {
+      number += local[d] < nb || local[d] >= nb + dims[d];
+    }
+    return number;
+  };
+  // only the layer next to a face along a dimension with extent
+  const auto is_face = [&](int iz, int iy, int ix) {
+    const int local[3] = {iz, iy, ix};
+    bool      adjacent = false;
+    for (int d = 0; d < 3; ++d) {
+      adjacent = adjacent || (grid.has_dim[d] && (local[d] == nb - 1 || local[d] == nb + dims[d]));
+    }
+    return adjacent && number_of_ghosts(iz, iy, ix) == 1;
+  };
+  const auto for_each = [&](auto&& operation) {
+    for (int iz = 0; iz < static_cast<int>(array.shape()[0]); ++iz) {
+      for (int iy = 0; iy < static_cast<int>(array.shape()[1]); ++iy) {
+        for (int ix = 0; ix < static_cast<int>(array.shape()[2]); ++ix) {
+          for (int c = 0; c < hybrid::num_field_components; ++c) {
+            operation(iz, iy, ix, c);
+          }
+        }
+      }
+    }
+  };
+
+  constexpr float64 untouched = -1;
+  for_each([&](int iz, int iy, int ix, int c) {
+    array(iz, iy, ix, c) = number_of_ghosts(iz, iy, ix) == 0 ? value(iz, iy, ix, c) : untouched;
+  });
+  exchange_rank4(chunk, array, hybrid::BoundaryFace3);
+
+  int errors = 0;
+  for_each([&](int iz, int iy, int ix, int c) {
+    const bool filled = number_of_ghosts(iz, iy, ix) == 0 ||
+                        (is_face(iz, iy, ix) && c < hybrid::num_vector_components);
+    errors += array(iz, iy, ix, c) != (filled ? value(iz, iy, ix, c) : untouched);
+  });
+  REQUIRE(errors == 0);
 }
 
 TEST_CASE("Ohm moment copy halos preserve constant stress derivatives")

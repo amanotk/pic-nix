@@ -160,7 +160,7 @@ Multigrid keeps the iterations flat but sets up again at every stage; at this si
 - **Vacuum and density cavities.** Where the density vanishes, the diagonal term q vanishes and the system becomes a local Laplacian: CG iterations grow with the size of the vacuum region in cells (GS faster still), while multigrid stays flat. This is the main case for `ohm_solver = "petsc"`; add a test problem with a vacuum region to measure it (an all-vacuum periodic domain is singular).  
 - **Preconditioner reuse.** `ksp_reuse_preconditioner` halves the hypre time on `circular` but never rebuilds the preconditioner; rebuild it every N steps instead.  
 
-- Exchange only the three electric field components with one ghost layer in the CG iteration (today the halo exchange of the six field components with two layers is reused, about four times the data).  
+- **Done:** CG and GS exchange only the three electric field components, in one ghost layer at the faces (`BoundaryFace3`, `StageWorkspace::halo_ohm_electric()`). The full halo of width 2 follows once after the solve.  
 
 - Move the native Krylov code shared by `PicPoissonBasic` and the Hybrid `cg` backend into `elliptic/`, once both have settled.  
 - Let PIC choose its Poisson backend at run time.  

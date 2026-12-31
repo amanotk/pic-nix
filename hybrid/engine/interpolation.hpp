@@ -7,114 +7,77 @@
 #include "nix/primitives.hpp"
 #include "nix/xtensor/xtensor_particle.hpp"
 
+#include <stdexcept>
 #include <type_traits>
 
 namespace hybrid::engine
 {
 ///
-/// Second-order (MC2) shape function of a particle on the cell-centered grid. Along each
-/// dimension the stencil is the nearest cell and its two neighbors, starting at index i0 with the
-/// weights w; a dimension without extent has the single cell Lb with weight one.
+/// Stencil of the shape function of an order along one dimension of the cell-centered grid. The
+/// cell of a particle is that of XtensorParticle::count(): the nearest cell for an even order, and
+/// for an odd one, whose cells are shifted by half a cell, the upper of the two cells whose centers
+/// enclose the particle.
 ///
-struct ParticleShape {
-  int     iz0, iy0, ix0; ///< first cell of the stencil
-  int     sz, sy, sx;    ///< stencil size (3, or 1 without extent)
-  float64 wz[3], wy[3], wx[3];
+template <int Order>
+struct ShapeStencil {
+  static constexpr bool is_odd = Order % 2 == 1;
+  static constexpr int  size   = Order + 1;        ///< number of points
+  static constexpr int  first  = -(Order + 1) / 2; ///< first point relative to the cell
+
+  /// position to which the weights of nix::primitives::shape_mc refer, from the lower face of the
+  /// cell in units of the cell size
+  static constexpr float64 center = is_odd ? -0.5 : 0.5;
 };
 
 ///
 /// First cell of the stencil along one dimension of the grid starting at xmin with spacing delta,
-/// and its weights w (three, or the single cell lb with weight one without extent).
+/// and its weights w (the single cell lb with weight one without extent).
 ///
-template <bool HasDim>
+template <int Order, bool HasDim>
 inline int axis_shape(float64 x, float64 xmin, float64 delta, int lb, float64 w[])
 {
   if constexpr (HasDim) {
-    const float64 rdx = 1 / delta;
-    const int     i   = nix::primitives::digitize(x, xmin, rdx);
-    nix::primitives::shape_mc<2>(x, xmin + (i + 0.5) * delta, rdx, w);
-    return lb + i - 1;
+    using Stencil       = ShapeStencil<Order>;
+    const float64 rdx   = 1 / delta;
+    const float64 lower = Stencil::is_odd ? xmin - 0.5 * delta : xmin;
+    const int     i     = nix::primitives::digitize(x, lower, rdx);
+    nix::primitives::shape_mc<Order>(x, xmin + (i + Stencil::center) * delta, rdx, w);
+    return lb + i + Stencil::first;
   } else {
     w[0] = 1;
     return lb;
   }
 }
 
-/// stencil and weights along one dimension of the grid starting at xmin with spacing delta
-inline void shape_weights(bool has_dim, float64 x, float64 xmin, float64 delta, int lb, int& i0,
-                          int& size, float64 w[3])
-{
-  if (!has_dim) {
-    i0   = axis_shape<false>(x, xmin, delta, lb, w);
-    size = 1;
-    w[1] = 0;
-    w[2] = 0;
-    return;
-  }
-  i0   = axis_shape<true>(x, xmin, delta, lb, w);
-  size = 3;
-}
-
-/// shape function of a particle at position (x, y, z) in the chunk of particle
-inline ParticleShape particle_shape(const nix::XtensorParticle& particle, const float64 position[3])
-{
-  ParticleShape shape;
-  shape_weights(particle.has_xdim, position[0], particle.xmin, particle.delx, particle.Lbx,
-                shape.ix0, shape.sx, shape.wx);
-  shape_weights(particle.has_ydim, position[1], particle.ymin, particle.dely, particle.Lby,
-                shape.iy0, shape.sy, shape.wy);
-  shape_weights(particle.has_zdim, position[2], particle.zmin, particle.delz, particle.Lbz,
-                shape.iz0, shape.sz, shape.wz);
-  return shape;
-}
-
-/// cell-centered field interpolated with the particle shape
-inline void interpolate_field(const nix::Array4D<float64>& field, const ParticleShape& shape,
-                              float64 result[num_field_components])
-{
-  for (int component = 0; component < num_field_components; ++component) {
-    result[component] = 0;
-  }
-  for (int jz = 0; jz < shape.sz; ++jz) {
-    for (int jy = 0; jy < shape.sy; ++jy) {
-      for (int jx = 0; jx < shape.sx; ++jx) {
-        const float64  weight = shape.wx[jx] * shape.wy[jy] * shape.wz[jz];
-        const float64* value  = &field(shape.iz0 + jz, shape.iy0 + jy, shape.ix0 + jx, 0);
-        for (int component = 0; component < num_field_components; ++component) {
-          result[component] += weight * value[component];
-        }
-      }
-    }
-  }
-}
 ///
-/// ParticleShape with the stencil size fixed at compile time by the dimensions with extent, for
-/// the particle kernels. The weights are the same, and so are the products of weights.
+/// Shape function of a particle on the cell-centered grid, with the stencil size fixed at compile
+/// time by the order and the dimensions with extent. Along each dimension the stencil starts at
+/// index i0 with the weights w; a dimension without extent has the single cell Lb with weight one.
 ///
-template <bool HasZ, bool HasY, bool HasX>
-struct StaticShape {
-  static constexpr int sz = HasZ ? 3 : 1;
-  static constexpr int sy = HasY ? 3 : 1;
-  static constexpr int sx = HasX ? 3 : 1;
+template <int Order, bool HasZ, bool HasY, bool HasX>
+struct ParticleShape {
+  static constexpr int sz = HasZ ? Order + 1 : 1;
+  static constexpr int sy = HasY ? Order + 1 : 1;
+  static constexpr int sx = HasX ? Order + 1 : 1;
 
   int     iz0, iy0, ix0;
-  float64 wz[3], wy[3], wx[3];
+  float64 wz[Order + 1], wy[Order + 1], wx[Order + 1];
 
-  StaticShape(const nix::XtensorParticle& particle, const float64 position[3])
+  ParticleShape(const nix::XtensorParticle& particle, const float64 position[3])
   {
-    ix0 = axis_shape<HasX>(position[0], particle.xmin, particle.delx, particle.Lbx, wx);
-    iy0 = axis_shape<HasY>(position[1], particle.ymin, particle.dely, particle.Lby, wy);
-    iz0 = axis_shape<HasZ>(position[2], particle.zmin, particle.delz, particle.Lbz, wz);
+    ix0 = axis_shape<Order, HasX>(position[0], particle.xmin, particle.delx, particle.Lbx, wx);
+    iy0 = axis_shape<Order, HasY>(position[1], particle.ymin, particle.dely, particle.Lby, wy);
+    iz0 = axis_shape<Order, HasZ>(position[2], particle.zmin, particle.delz, particle.Lbz, wz);
   }
 };
 
-/// cell-centered field interpolated with a StaticShape
-template <bool HasZ, bool HasY, bool HasX>
-inline void interpolate_field(const nix::Array4D<float64>&         field,
-                              const StaticShape<HasZ, HasY, HasX>& shape,
-                              float64                              result[num_field_components])
+/// cell-centered field interpolated with the shape of a particle
+template <int Order, bool HasZ, bool HasY, bool HasX>
+inline void interpolate_field(const nix::Array4D<float64>&                  field,
+                              const ParticleShape<Order, HasZ, HasY, HasX>& shape,
+                              float64 result[num_field_components])
 {
-  using Shape           = StaticShape<HasZ, HasY, HasX>;
+  using Shape           = ParticleShape<Order, HasZ, HasY, HasX>;
   const auto&    stride = field.strides();
   const float64* origin =
       field.data() + shape.iz0 * stride[0] + shape.iy0 * stride[1] + shape.ix0 * stride[2];
@@ -149,6 +112,30 @@ decltype(auto) dispatch_dimensions(bool has_z, bool has_y, bool has_x, Function&
     return has_y ? with_x(z, std::true_type{}) : with_x(z, std::false_type{});
   };
   return has_z ? with_y(std::true_type{}) : with_y(std::false_type{});
+}
+
+///
+/// Call function(order, has_z, has_y, has_x) as dispatch_dimensions(), with the order of the shape
+/// function as a std::integral_constant
+///
+template <typename Function>
+void dispatch_shape(int order, bool has_z, bool has_y, bool has_x, Function&& function)
+{
+  const auto with_order = [&](auto n) {
+    dispatch_dimensions(has_z, has_y, has_x, [&](auto z, auto y, auto x) { function(n, z, y, x); });
+  };
+  switch (order) {
+  case 1:
+    return with_order(std::integral_constant<int, 1>{});
+  case 2:
+    return with_order(std::integral_constant<int, 2>{});
+  case 3:
+    return with_order(std::integral_constant<int, 3>{});
+  case 4:
+    return with_order(std::integral_constant<int, 4>{});
+  default:
+    throw std::invalid_argument("Hybrid shape function must be of order 1, 2, 3 or 4");
+  }
 }
 } // namespace hybrid::engine
 

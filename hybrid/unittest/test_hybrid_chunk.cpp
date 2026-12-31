@@ -70,8 +70,8 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   auto chunk = make_chunk();
   auto data  = hybrid_test::chunk_data(chunk);
 
-  REQUIRE(data.boundary_margin == hybrid::boundary_margin);
-  REQUIRE(data.order == hybrid::particle_order);
+  REQUIRE(data.boundary_margin == hybrid::required_margin(hybrid::default_shape_order));
+  REQUIRE(data.order == hybrid::default_shape_order);
   REQUIRE(data.num_species == 2);
   REQUIRE(hybrid::fluid_component::electron_density == 0);
   REQUIRE(hybrid::fluid_component::ion_pressure == 9);
@@ -114,6 +114,7 @@ TEST_CASE("HybridChunk serialization preserves the time history of the ab3 schem
   // only a chunk of the ab3 scheme has a history
   REQUIRE(make_chunk().state().magnetic_grid == hybrid::MagneticGrid::Face);
   REQUIRE(make_chunk().state().history.size() == 0);
+  REQUIRE(make_chunk().state().electric_history.size() == 0);
 
   const Dims3D dims{2, 3, 4};
   const Bool3D has_dim{true, true, true};
@@ -131,6 +132,10 @@ TEST_CASE("HybridChunk serialization preserves the time history of the ab3 schem
   REQUIRE(src.history_count == 0);
   fill_sequence(src.history, 80);
   src.history_count = 2;
+  REQUIRE(src.electric_history.shape() == std::array<size_t, 4>{6, 7, 8, 9});
+  REQUIRE(src.electric_history_count == 0);
+  fill_sequence(src.electric_history, 90);
+  src.electric_history_count = 3;
 
   std::vector<uint8_t> buffer(source.pack(nullptr, 0));
   source.pack(buffer.data(), 0);
@@ -141,6 +146,17 @@ TEST_CASE("HybridChunk serialization preserves the time history of the ab3 schem
   REQUIRE(dst.magnetic_grid == hybrid::MagneticGrid::Corner);
   REQUIRE(dst.history_count == 2);
   REQUIRE(arrays_equal(dst.history, src.history));
+  REQUIRE(dst.electric_history_count == 3);
+  REQUIRE(arrays_equal(dst.electric_history, src.electric_history));
+
+  // a buffer of another layout is refused: the mark is before the number of solutions
+  const int  mark  = 0x41423302;
+  const auto first = reinterpret_cast<const uint8_t*>(&mark);
+  const auto found = std::search(buffer.begin(), buffer.end(), first, first + sizeof(mark));
+  REQUIRE(found != buffer.end());
+  *found ^= 1;
+  TestChunk refused(dims, has_dim);
+  REQUIRE_THROWS_AS(refused.unpack(buffer.data(), 0), std::runtime_error);
 }
 
 TEST_CASE("HybridChunk serialization preserves accepted state only")
@@ -311,7 +327,6 @@ namespace
 class BoundaryChunk : public hybrid::HybridChunk
 {
 public:
-  using hybrid::HybridChunk::fill_inactive_halo;
   using hybrid::HybridChunk::HybridChunk;
   using hybrid::HybridChunk::is_physical_boundary;
   using hybrid::HybridChunk::set_rotation_boundary;
@@ -563,26 +578,6 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
     chunk->set_mirror_boundary(hybrid::HybridChunk::halo_moment_accum());
     REQUIRE(arrays_equal(data.mc2.edge_electric, edge));
     REQUIRE(arrays_equal(data.moment_kinetic, moment));
-  }
-
-  SECTION("the unused direction is filled from the interior plane after the mirror")
-  {
-    fill(data.fluid);
-    chunk->set_mirror_boundary(hybrid::HybridChunk::halo_fluid());
-    const auto mirrored = nix::Array4D<float64>(data.fluid);
-    chunk->fill_inactive_halo(data.fluid);
-
-    const int lbz = data.Lbz;
-    REQUIRE(nb == 2);
-    for (int iz = 0; iz < static_cast<int>(mirrored.shape()[0]); ++iz) {
-      for (int iy = 0; iy < static_cast<int>(mirrored.shape()[1]); ++iy) {
-        for (int ix = 0; ix < static_cast<int>(mirrored.shape()[2]); ++ix) {
-          for (int c = 0; c < static_cast<int>(mirrored.shape()[3]); ++c) {
-            REQUIRE(data.fluid(iz, iy, ix, c) == mirrored(lbz, iy, ix, c));
-          }
-        }
-      }
-    }
   }
 }
 

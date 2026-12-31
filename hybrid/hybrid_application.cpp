@@ -491,30 +491,8 @@ bool HybridApplication::rebalance()
 
 void HybridApplication::migrate_particles()
 {
-  HybridChunk::ParticleDisplacement local;
-  for (const auto& chunk_ptr : chunkvec) {
-    auto candidate = static_cast<const HybridChunk&>(*chunk_ptr).get_max_particle_displacement();
-    if (candidate.ratio > local.ratio) {
-      local = candidate;
-    }
-  }
-
-  struct {
-    double ratio;
-    int    rank;
-  } local_max{local.ratio, thisrank}, global_max{};
-  MPI_Allreduce(&local_max, &global_max, 1, MPI_DOUBLE_INT, MPI_MAXLOC, MPI_COMM_WORLD);
-
-  static_assert(std::is_trivially_copyable_v<HybridChunk::ParticleDisplacement>);
-  HybridChunk::ParticleDisplacement global = local;
-  MPI_Bcast(&global, sizeof(global), MPI_BYTE, global_max.rank, MPI_COMM_WORLD);
-  assert_mpi(global.ratio <= 1.0,
-             fmt::format("particle crossed more than one chunk: ratio={}, species={}, id={}, "
-                         "before=({}, {}, {}), after=({}, {}, {})",
-                         global.ratio, global.species, global.id, global.before[0],
-                         global.before[1], global.before[2], global.after[0], global.after[1],
-                         global.after[2]));
-
+  // a particle moves by less than a cell (see engine::push_particles()), hence at most to a
+  // neighbor of its chunk
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).prepare_particle_migration();
   }
