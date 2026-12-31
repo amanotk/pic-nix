@@ -12,9 +12,11 @@ empty.
 
 ## Diagnostics
 
-- Only the `history`, `field`, `fluid`, and `particle` diagnostics exist (see
-  [Diagnostics](models.md#diagnostics)). There is no `load`, `resource`,
+- Only the `history`, `field`, `fluid`, `particle`, `load`, and `resource`
+  diagnostics exist (see [Diagnostics](models.md#diagnostics)). There is no
   `pickup_tracker`, `tracker`, or `ascent` diagnostic.  
+- The [performance samples](models.md#performance-samples) have their own
+  layout, which `picnix-log-analyze` skips.  
 - `history.txt` records the magnetic energy, the energies of the electron and
   ion fluids, and the kinetic energy of each kinetic species, with no electric
   energy or divergence errors. Their sum is the total energy of the model,

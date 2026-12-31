@@ -3,6 +3,7 @@
 #define _PIC_PERFORMANCE_HPP_
 
 #include "nix/nix.hpp"
+#include "nix/performance.hpp"
 
 #include <array>
 #include <vector>
@@ -85,10 +86,8 @@ private:
     std::array<nix::float64, NumOperations> operation_max_call{};
   };
 
-  bool                      enabled          = false;
+  nix::PerformanceSchedule  schedule;
   bool                      sampling         = false;
-  int                       interval         = 100;
-  int                       offset           = 0;
   int                       parallel_threads = 1;
   std::vector<ThreadTiming> thread_timing;
 
@@ -101,8 +100,6 @@ private:
   {
     return static_cast<int>(operation);
   }
-
-  static nix::json summarize(const std::vector<nix::float64>& values);
 };
 
 #endif

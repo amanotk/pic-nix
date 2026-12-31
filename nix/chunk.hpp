@@ -418,6 +418,13 @@ public:
   /// @brief probe incoming messages
   virtual int probe_bc_exchange(MpiBufferPtr mpibuf);
 
+  ///
+  /// @brief wait for the MPI messages of an exchange
+  /// @param mpibuf MPI buffer
+  /// @note end_bc_exchange() does this as well; calling it before separates the time of the wait
+  ///
+  void wait_bc_exchange(MpiBufferPtr mpibuf);
+
   /// @brief pack for boundary exchange
   template <typename Halo>
   void pack_bc_exchange(MpiBufferPtr mpibuf, Halo& halo)
@@ -579,16 +586,7 @@ public:
   template <typename Halo>
   void end_bc_exchange(MpiBufferPtr mpibuf, Halo& halo)
   {
-    // wait for MPI send/recv calls to complete
-    if (mpibuf->sendwait == true) {
-      MPI_Waitall(27, mpibuf->sendreq.data(), MPI_STATUSES_IGNORE);
-      mpibuf->sendwait = false;
-    }
-
-    if (mpibuf->recvwait == true) {
-      MPI_Waitall(27, mpibuf->recvreq.data(), MPI_STATUSES_IGNORE);
-      mpibuf->recvwait = false;
-    }
+    wait_bc_exchange(mpibuf);
 
     // complete rank-local transfers: copy the sender's packed buffer into
     // our receive buffer. After this, recvbuf is complete for every active

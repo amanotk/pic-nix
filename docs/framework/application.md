@@ -102,6 +102,30 @@ for restart and temporary-segment behavior.
 considered. Its implementation default is 100 steps; examples commonly use a
 shorter interval.  
 
+## Performance samples
+
+`application.performance` samples the wall-clock times of every process on some
+steps and writes their statistics to the runtime log as `performance`. Without
+this table nothing is sampled. Use it to find out whether some processes wait
+for others:  
+
+```toml
+[application.performance]
+  interval = 10
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | Switch the samples off without removing the table. |
+| `interval` | `100` | Steps between samples. |
+| `offset` | `0` | First sampled step, less than `interval`. |
+
+Each statistic holds the `min`, `max`, `mean`, `median`, and `p95` over the
+processes, and the ranks `min_rank` and `max_rank` with the extreme values. The
+times are in seconds and belong to the sampled step only. PIC records the push,
+its phases, and the MPI operations, which `picnix-log-analyze` summarizes. For
+Hybrid see [Performance samples](../hybrid/models.md#performance-samples).  
+
 ## Framework options
 
 The framework reads these keys from `application.option`; physics modules add

@@ -1,0 +1,47 @@
+# Small reconnection problem that records the resources, the load and the times of every process
+
+[[diagnostic]]
+  name = 'resource'
+  interval = 5
+  node = 'full'
+  rank = 'full'
+
+[[diagnostic]]
+  name = 'load'
+  interval = 5
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.performance]
+    interval = 5
+    rank = 'full'
+
+  [application.rebalance]
+    interval = 5
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  scheme = 'ab3'
+  Nx = 32
+  Ny = 32
+  Nz = 1
+  Cx = 4
+  Cy = 4
+  Cz = 1
+  Ns = 1
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.005
+  delh = 0.5
+  mie = 25.0
+  Npc = 8
+  tie = 5.0
+  nbg = 0.2
+  lcs = 1.0
+  da = 0.1

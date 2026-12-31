@@ -259,7 +259,7 @@ A checkpoint can only be restarted with the order with which it was written.
 
 ## Diagnostics
 
-Hybrid provides four diagnostics, scheduled with the common keys described in
+Hybrid provides six diagnostics, scheduled with the common keys described in
 [Scheduling output](../framework/io.md#scheduling-output):  
 
 | Name | Output | Content |
@@ -268,6 +268,8 @@ Hybrid provides four diagnostics, scheduled with the common keys described in
 | `field` | `<basedir>/<prefix>/` | Electric and magnetic fields at cell centers. |
 | `fluid` | `<basedir>/<prefix>/` | Electron and ion fluids and, with `Ns > 0`, the moments of each kinetic species. |
 | `particle` | `<basedir>/<prefix>/` | Random samples of the particles of each kinetic species: position, velocity, and ID. |
+| `load` | `<basedir>/<prefix>/` | Estimated work of each chunk and the process that owns it, as in the PIC [load distribution](../diagnostics.md#load-distribution). |
+| `resource` | `resource.msgpack` | Chunks, memory, and load of each node or process, with the parameters of the PIC [resource use](../diagnostics.md#resource-use). |
 
 `field` and `fluid` have no diagnostic-specific parameters. `particle` takes
 `fraction`, the fraction of the particles written (default `0.01`, between
@@ -277,7 +279,7 @@ own chunks with its rank as the random seed, so a sample depends on the number
 of processes; with `fraction = 1.0` every particle is written in chunk order.
 Without kinetic species (`Ns = 0`) `particle` writes nothing.  
 
-`field`, `fluid`, and `particle` are written in every `application.iomode`
+`field`, `fluid`, `particle`, and `load` are written in every `application.iomode`
 (see
 [Output location and I/O mode](../framework/io.md#output-location-and-io-mode)).
 With `iomode = "adios"`, which needs a build with `PICNIX_ENABLE_ADIOS2=ON`,
@@ -285,3 +287,20 @@ each dataset becomes an ADIOS2 variable of the same name: `field_cell`,
 `fluid`, and `moment` are global arrays of the chunks, and `particle` writes
 `upNN` with the IDs in `upNN_id`, as in PIC. Read the diagnostics with
 `picnix.hybrid.Run`; see [Reading the Output](../reading.md).  
+
+## Performance samples
+
+With `[application.performance]` (see
+[Performance samples](../framework/application.md#performance-samples)), the
+runtime log gets a `performance` record on the sampled steps:  
+
+| Entry | Content |
+| --- | --- |
+| `push.busy` | Time of the step outside of blocking MPI calls. |
+| `push.wait` | Time in blocking MPI calls, which is mostly waiting for other processes. |
+| `stage.<name>.elapsed`, `stage.<name>.wait` | The same for each stage of the step, such as `particle_push`, `halo`, or `ohm_reduce`; `elapsed` includes `wait`. |
+| `rank.busy`, `rank.wait` | The two times of every process, only with `rank = "full"` in `[application.performance]` (default `"stats"`). |
+
+A process with a long `busy` time holds up the others, which then have a long
+`wait`. The difference between the maximum and the mean of `push.busy` is about
+the time that better load balancing could save in that step.  

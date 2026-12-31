@@ -60,6 +60,8 @@ protected:
   float64                           cfl_limit_ = 1.0;
   bool                              ohm_log_   = false; ///< write the Ohm solver history per step
   StageProfile                      profile_;           ///< wall-clock time of the push stages
+  nix::PerformanceSchedule          performance_;       ///< steps with times of every process
+  bool                              performance_full_ = false; ///< also list every process
 
   void initialize(int argc, char** argv) override;
 

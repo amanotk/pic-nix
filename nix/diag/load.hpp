@@ -25,9 +25,15 @@ protected:
   public:
     using chunk_data_type = typename Packer::chunk_data_type;
 
+    // the load is not part of the data of every module
     virtual size_t operator()(chunk_data_type data, uint8_t* buffer, int address) override
     {
-      auto& load = data.load;
+      return address;
+    }
+
+    virtual size_t operator()(chunk_type* chunk, uint8_t* buffer, int address) override
+    {
+      const auto load = chunk->get_load();
 
       size_t count = sizeof(float64) * load.size() + address;
 

@@ -340,6 +340,19 @@ int Chunk::set_boundary_query(int mode, int sendrecv)
   return flag;
 }
 
+void Chunk::wait_bc_exchange(MpiBufferPtr mpibuf)
+{
+  if (mpibuf->sendwait == true) {
+    MPI_Waitall(27, mpibuf->sendreq.data(), MPI_STATUSES_IGNORE);
+    mpibuf->sendwait = false;
+  }
+
+  if (mpibuf->recvwait == true) {
+    MPI_Waitall(27, mpibuf->recvreq.data(), MPI_STATUSES_IGNORE);
+    mpibuf->recvwait = false;
+  }
+}
+
 int Chunk::probe_bc_exchange(MpiBufferPtr mpibuf)
 {
   if (mpibuf->recvwait == true)

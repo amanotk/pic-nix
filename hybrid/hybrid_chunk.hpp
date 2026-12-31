@@ -249,6 +249,8 @@ public:
   void particle_boundary_begin();
 
   void particle_boundary_end();
+  /// wait for the messages of the particles before particle_boundary_end()
+  void particle_boundary_wait();
 
   bool particle_boundary_probe(bool wait = true);
 
@@ -257,6 +259,8 @@ public:
   void halo_begin(const HaloRequest& request);
 
   void halo_end(const HaloRequest& request);
+  /// wait for the messages of an exchange before halo_end()
+  void halo_wait(const HaloRequest& request);
 
   /// unpack, then the physical boundary and, except after an accumulation, the copies along the
   /// dimensions without extent
