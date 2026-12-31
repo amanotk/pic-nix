@@ -31,6 +31,11 @@ hybrid::HybridChunk make_moment_chunk(int species = 1, bool one_dimensional = fa
   return chunk;
 }
 
+void sort_particle(nix::XtensorParticle& particle)
+{
+  particle.count(0, particle.Np - 1, true, hybrid::particle_order);
+  particle.sort();
+}
 } // namespace
 
 TEST_CASE("single particle deposits the ten legacy raw moments")
@@ -47,6 +52,7 @@ TEST_CASE("single particle deposits the ten legacy raw moments")
   particle.xu(0, 3) = 1.1;
   particle.xu(0, 4) = -2.3;
   particle.xu(0, 5) = 3.7;
+  sort_particle(particle);
   hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
   const int                                               iz            = data.Lbz + 2;
   const int                                               iy            = data.Lby + 2;
@@ -80,9 +86,11 @@ TEST_CASE("deposition includes an outbound particle before migration")
   particle.m        = 1;
   particle.q        = 1;
   particle.Np       = 1;
-  particle.xu(0, 0) = particle.xmax + 0.2;
+  particle.xu(0, 0) = particle.xmax - 0.2;
   particle.xu(0, 1) = 2.5;
   particle.xu(0, 2) = 2.5;
+  sort_particle(particle);
+  particle.xu(0, 0) = particle.xmax + 0.2;
 
   hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
   double total_mass = 0;
@@ -95,7 +103,7 @@ TEST_CASE("deposition includes an outbound particle before migration")
                               hybrid::moment_component::density) > 0);
 }
 
-TEST_CASE("deposition preserves unsorted particle buffers and ID association")
+TEST_CASE("deposition preserves the particle buffers and ID association")
 {
   auto  chunk    = make_moment_chunk();
   auto  data     = hybrid_test::chunk_data(chunk);
@@ -113,6 +121,7 @@ TEST_CASE("deposition preserves unsorted particle buffers and ID association")
     const int64_t id   = 100 + ip;
     std::memcpy(&particle.xu(ip, 6), &id, sizeof(id));
   }
+  sort_particle(particle);
   const auto accepted  = particle.xu;
   const auto temporary = particle.xv;
 

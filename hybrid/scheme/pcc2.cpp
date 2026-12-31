@@ -21,6 +21,8 @@ std::unique_ptr<Workspace> HybridPcc2Scheme::create_workspace(const HybridChunk&
 
 void HybridPcc2Scheme::initialize(StepContext& context, bool restart)
 {
+  component::sort_particles(context.services);
+
   // moments of the initial particles, so that the initial output includes them; the step
   // deposits them again before use, and a restart keeps the loaded moments
   if (!restart) {
