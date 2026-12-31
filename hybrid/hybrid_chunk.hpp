@@ -86,10 +86,15 @@ public:
     MagneticGrid           magnetic_grid;
     nix::Array4D<float64>& history;
     int&                   history_count;
+    nix::Array4D<float64>& electric_history;
+    int&                   electric_history_count;
   };
 
   /// values of a cell in history: E and the rate of change of the electron entropy of a step
   static constexpr int num_history_components = 2 * (num_vector_components + 1);
+
+  /// solutions of Ohm's law in electric_history
+  static constexpr int num_electric_history = 3;
 
 protected:
   int     order;
@@ -108,6 +113,11 @@ protected:
   MagneticGrid          magnetic_grid; ///< position of the magnetic field in field_staggered
   nix::Array4D<float64> history;       ///< values of the last two steps [z, y, x, c] (ab3 only)
   int                   history_count; ///< number of steps in history
+
+  /// last solutions of Ohm's law before the filter, the newest first [z, y, x, c] (ab3 only); the
+  /// next solution starts from their extrapolation
+  nix::Array4D<float64> electric_history;
+  int                   electric_history_count; ///< number of solutions in electric_history
 
   std::unique_ptr<Workspace> workspace_; ///< scratch of the time integration (not serialized)
 

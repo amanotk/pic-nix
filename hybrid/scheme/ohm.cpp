@@ -7,6 +7,7 @@
 #include "engine/resistivity.hpp"
 #include "ohm/hybrid_ohm.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -64,6 +65,62 @@ void add_resistive_source(HybridChunk& chunk, StageWorkspace& w, const PushParam
       }
     }
   }
+}
+
+///
+/// Start the solution of Ohm's law from the extrapolation of the last ones, if the chunk keeps
+/// them; it stays the electric field of the work state otherwise. The extrapolation is quadratic
+/// in time, which takes far fewer iterations than the last solution; a higher order amplifies the
+/// errors of the solutions within the tolerance. The ghost cells are extrapolated as well.
+///
+void extrapolate_electric(HybridChunk& chunk, StageWorkspace& w)
+{
+  static_assert(HybridChunk::num_electric_history == 3);
+  constexpr float64 weights[4][3] = {{0, 0, 0}, {1, 0, 0}, {2, -1, 0}, {3, -3, 1}};
+
+  auto        data    = chunk.state();
+  const auto& history = data.electric_history;
+  if (data.electric_history_count == 0) {
+    return;
+  }
+  const float64* weight = weights[data.electric_history_count];
+  for (int iz = 0; iz < static_cast<int>(history.shape()[0]); ++iz) {
+    for (int iy = 0; iy < static_cast<int>(history.shape()[1]); ++iy) {
+      for (int ix = 0; ix < static_cast<int>(history.shape()[2]); ++ix) {
+        const float64* e = &history(iz, iy, ix, 0);
+        for (int c = 0; c < num_vector_components; ++c) {
+          w.work_field_cell(iz, iy, ix, field_component::electric_x + c) =
+              weight[0] * e[c] + weight[1] * e[num_vector_components + c] +
+              weight[2] * e[2 * num_vector_components + c];
+        }
+      }
+    }
+  }
+}
+
+/// keep the solution of Ohm's law for extrapolate_electric(), before the filter (which would spoil
+/// the extrapolation at the grid scale) and with its halo
+void store_electric(HybridChunk& chunk, const StageWorkspace& w)
+{
+  auto  data    = chunk.state();
+  auto& history = data.electric_history;
+  if (history.size() == 0) {
+    return;
+  }
+  for (int iz = 0; iz < static_cast<int>(history.shape()[0]); ++iz) {
+    for (int iy = 0; iy < static_cast<int>(history.shape()[1]); ++iy) {
+      for (int ix = 0; ix < static_cast<int>(history.shape()[2]); ++ix) {
+        float64* e = &history(iz, iy, ix, 0);
+        for (int c = 0; c < num_vector_components; ++c) {
+          e[2 * num_vector_components + c] = e[num_vector_components + c];
+          e[num_vector_components + c]     = e[c];
+          e[c] = w.work_field_cell(iz, iy, ix, field_component::electric_x + c);
+        }
+      }
+    }
+  }
+  data.electric_history_count =
+      std::min(data.electric_history_count + 1, HybridChunk::num_electric_history);
 }
 
 /// one pass of the electric field filter (needs the work_field_cell halo)
@@ -157,6 +214,7 @@ void solve_ohm(SchemeServices& services, const PushParameters& param, int step, 
     if (param.eta > 0) {
       add_resistive_source(chunk, w, param);
     }
+    extrapolate_electric(chunk, w);
   }
 
   // global solve for the electric field
@@ -188,6 +246,9 @@ void solve_ohm(SchemeServices& services, const PushParameters& param, int step, 
 
   // final E-field halo after the solve (width 2 per legacy), then the filter passes
   services.exchange_halo({StageWorkspace::halo_work_field_cell()});
+  for (auto& chunk : services.chunks()) {
+    store_electric(chunk, chunk.workspace<StageWorkspace>());
+  }
   for (int pass = 0; pass < filter_passes; ++pass) {
     for (auto& chunk : services.chunks()) {
       filter_electric(chunk, chunk.workspace<StageWorkspace>());
