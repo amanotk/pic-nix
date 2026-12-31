@@ -1,7 +1,6 @@
 // -*- C++ -*-
 #include "engine/moment.hpp"
 #include "engine/particle.hpp"
-#include "engine/particle_sorted.hpp"
 #include "hybrid_chunk.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -128,13 +127,42 @@ float64 max_difference(const Array& a, const Array& b)
   return difference / largest;
 }
 
+/// the push and the deposit of one particle after the other
+template <bool HasZ, bool HasY, bool HasX>
+void push_and_deposit(Problem& problem)
+{
+  auto&         p      = problem.particle();
+  auto&         moment = problem.chunk.state().moment_kinetic;
+  const float64 qe     = 0.5 * time_step * p.q / p.m;
+  const float64 qb     = qe / light_speed;
+  moment.fill(0);
+  for (int ip = 0; ip < p.Np; ++ip) {
+    float64* x = &p.xu(ip, 0);
+    float64  eb[hybrid::num_field_components];
+    for (int c = 0; c < 3; ++c) {
+      x[c] += 0.5 * time_step * x[c + 3];
+    }
+    hybrid::engine::interpolate_field(problem.field,
+                                      hybrid::engine::StaticShape<HasZ, HasY, HasX>(p, x), eb);
+    nix::primitives::push_boris_nonrelativistic(x[3], x[4], x[5], eb[0] * qe, eb[1] * qe,
+                                                eb[2] * qe, eb[3] * qb, eb[4] * qb, eb[5] * qb);
+    for (int c = 0; c < 3; ++c) {
+      x[c] += 0.5 * time_step * x[c + 3];
+    }
+    hybrid::engine::deposit_particle<HasZ, HasY, HasX>(p, x, moment.data(), moment.strides());
+  }
+}
+
 void compare_kernels(Problem& sorted, Problem& scalar)
 {
   REQUIRE(sorted.particle().Np > 5 * hybrid::engine::particle_batch_size);
-  hybrid::engine::push_sorted_particles(sorted.chunk.state().particles, sorted.field, time_step,
-                                        light_speed);
-  hybrid::engine::push_particles(scalar.chunk.state().particles, scalar.field, time_step,
+  hybrid::engine::push_particles(sorted.chunk.state().particles, sorted.field, time_step,
                                  light_speed);
+  auto& p = scalar.particle();
+  hybrid::engine::dispatch_dimensions(
+      p.has_zdim, p.has_ydim, p.has_xdim, [&](auto z, auto y, auto x) {
+        push_and_deposit<decltype(z)::value, decltype(y)::value, decltype(x)::value>(scalar);
+      });
   const auto a = sorted.values();
   const auto b = scalar.values();
   REQUIRE(max_difference(a, b) < 1.0e-14);
@@ -143,14 +171,12 @@ void compare_kernels(Problem& sorted, Problem& scalar)
   }
 
   auto moment = sorted.chunk.state().moment_kinetic;
-  hybrid::engine::deposit_sorted_moments(sorted.chunk.state().particles, moment);
-  hybrid::engine::deposit_moments(scalar.chunk.state().particles,
-                                  scalar.chunk.state().moment_kinetic);
+  hybrid::engine::deposit_moments(sorted.chunk.state().particles, moment);
   REQUIRE(max_difference(moment, scalar.chunk.state().moment_kinetic) < 1.0e-13);
 }
 } // namespace
 
-TEST_CASE("sorted particle kernels agree with the scalar kernels")
+TEST_CASE("particle kernels agree with a loop over single particles")
 {
   const auto has_dim =
       GENERATE(Bool3D{false, false, true}, Bool3D{false, true, false}, Bool3D{true, false, false},
@@ -166,7 +192,7 @@ TEST_CASE("sorted particle kernels agree with the scalar kernels")
   REQUIRE(crossed < 1);
 }
 
-TEST_CASE("sorted particle kernels are correct for particles in the wrong cells")
+TEST_CASE("particle kernels are correct for particles in the wrong cells")
 {
   Problem sorted({false, true, true}, 0.2);
   Problem scalar({false, true, true}, 0.2);
@@ -182,34 +208,34 @@ TEST_CASE("sorted particle kernels are correct for particles in the wrong cells"
   compare_kernels(sorted, scalar);
 }
 
-TEST_CASE("sorted particle push enforces the cell CFL condition")
+TEST_CASE("particle push enforces the cell CFL condition")
 {
   const float64 speed = GENERATE(1.001, -1.001, std::nan(""));
   const int     c     = GENERATE(3, 4, 5);
   Problem       problem({false, true, true}, 0.2);
   auto&         p   = problem.particle();
   p.xu(p.Np - 1, c) = speed * 0.5 / time_step;
-  REQUIRE_THROWS_AS(hybrid::engine::push_sorted_particles(problem.chunk.state().particles,
-                                                          problem.field, time_step, light_speed),
+  REQUIRE_THROWS_AS(hybrid::engine::push_particles(problem.chunk.state().particles, problem.field,
+                                                   time_step, light_speed),
                     std::runtime_error);
 }
 
-TEST_CASE("sorted particle push checks the velocity after the acceleration")
+TEST_CASE("particle push checks the velocity after the acceleration")
 {
   Problem problem({false, true, true}, 0.2);
   for (size_t i = 0; i < problem.field.size(); i += hybrid::num_field_components) {
     problem.field.data()[i] = 100;
   }
-  REQUIRE_THROWS_AS(hybrid::engine::push_sorted_particles(problem.chunk.state().particles,
-                                                          problem.field, time_step, light_speed),
+  REQUIRE_THROWS_AS(hybrid::engine::push_particles(problem.chunk.state().particles, problem.field,
+                                                   time_step, light_speed),
                     std::runtime_error);
 }
 
-TEST_CASE("sorted particle kernels refuse particles that are not sorted")
+TEST_CASE("particle kernels refuse particles that are not sorted")
 {
   Problem problem({false, false, true}, 0.2);
   problem.particle().Np--;
-  REQUIRE_THROWS_AS(hybrid::engine::push_sorted_particles(problem.chunk.state().particles,
-                                                          problem.field, time_step, light_speed),
+  REQUIRE_THROWS_AS(hybrid::engine::push_particles(problem.chunk.state().particles, problem.field,
+                                                   time_step, light_speed),
                     std::logic_error);
 }
