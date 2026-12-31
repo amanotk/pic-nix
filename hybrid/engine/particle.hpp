@@ -44,6 +44,19 @@ inline void check_particle_courant_number(float64 courant)
   }
 }
 
+/// std::invalid_argument if the light speed or the mass of a species is zero
+inline void check_push_arguments(const ParticleVec& particles, float64 light_speed)
+{
+  if (light_speed == 0) {
+    throw std::invalid_argument("Hybrid particle push requires nonzero light speed");
+  }
+  for (const auto& particle : particles) {
+    if (particle->m == 0) {
+      throw std::invalid_argument("Hybrid particle push requires nonzero particle mass");
+    }
+  }
+}
+
 ///
 /// Push the particles of one species by time_step in the cell-centered field, with the stencil
 /// fixed at compile time by the dimensions with extent, and keep the state before the push in xv.
@@ -107,15 +120,7 @@ float64 push_species(nix::XtensorParticle& particle, const nix::Array4D<float64>
 inline float64 push_particles(ParticleVec& particles, const nix::Array4D<float64>& field,
                               float64 time_step, float64 light_speed)
 {
-  if (light_speed == 0) {
-    throw std::invalid_argument("Hybrid particle push requires nonzero light speed");
-  }
-
-  for (const auto& particle : particles) {
-    if (particle->m == 0) {
-      throw std::invalid_argument("Hybrid particle push requires nonzero particle mass");
-    }
-  }
+  check_push_arguments(particles, light_speed);
 
   float64 max_courant = 0;
   size_t  species     = 0;

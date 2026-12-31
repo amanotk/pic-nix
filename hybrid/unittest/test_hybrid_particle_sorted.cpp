@@ -1,0 +1,215 @@
+// -*- C++ -*-
+#include "engine/moment.hpp"
+#include "engine/particle.hpp"
+#include "engine/particle_sorted.hpp"
+#include "hybrid_chunk.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <random>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace
+{
+constexpr float64 time_step   = 0.1;
+constexpr float64 light_speed = 10.0;
+
+/// a chunk with random sorted particles, 0 to 29 in each cell, which move by up to speed cells in a
+/// step, and a random field
+struct Problem {
+  hybrid::HybridChunk   chunk;
+  nix::Array4D<float64> field;
+
+  Problem(Bool3D has_dim, float64 speed) : chunk(make_dims(has_dim), has_dim)
+  {
+    const auto   dims      = make_dims(has_dim);
+    const int    offset[3] = {0, 0, 0};
+    const int    global[3] = {dims[0], dims[1], dims[2]};
+    nix::json    config    = {{"Ns", 1},
+                              {"cc", light_speed},
+                              {"delh", 0.5},
+                              {"gamma", 5.0 / 3.0},
+                              {"option", nix::json::object()}};
+    std::mt19937 engine(1234);
+    chunk.set_global_context(offset, global);
+    chunk.setup(config);
+
+    std::uniform_real_distribution<float64> uniform(0.0, 1.0);
+    std::uniform_int_distribution<int>      number(0, 29);
+    std::vector<std::array<float64, 6>>     list;
+    for (int iz = 0; iz < dims[0]; ++iz) {
+      for (int iy = 0; iy < dims[1]; ++iy) {
+        for (int ix = 0; ix < dims[2]; ++ix) {
+          for (int n = number(engine); n > 0; --n) {
+            std::array<float64, 6> p = {0.5 * (ix + uniform(engine)), 0.5 * (iy + uniform(engine)),
+                                        0.5 * (iz + uniform(engine))};
+            for (int c = 3; c < 6; ++c) {
+              p[c] = (2 * uniform(engine) - 1) * speed * 0.5 / time_step;
+            }
+            list.push_back(p);
+          }
+        }
+      }
+    }
+    auto& p = particle();
+    p.q     = 1.5;
+    p.m     = 0.5;
+    p.resize(static_cast<int>(list.size()));
+    p.Np = static_cast<int>(list.size());
+    for (int ip = 0; ip < p.Np; ++ip) {
+      std::copy(list[ip].begin(), list[ip].end(), &p.xu(ip, 0));
+      p.xu(ip, 6) = ip;
+    }
+    sort();
+
+    field.resize(chunk.state().field_cell.shape());
+    for (auto& value : field) {
+      value = 0.2 * (2 * uniform(engine) - 1);
+    }
+  }
+
+  static Dims3D make_dims(Bool3D has_dim)
+  {
+    return {has_dim[0] ? 4 : 1, has_dim[1] ? 5 : 1, has_dim[2] ? 6 : 1};
+  }
+
+  nix::XtensorParticle& particle()
+  {
+    return *chunk.state().particles[0];
+  }
+
+  void sort()
+  {
+    particle().count(0, particle().Np - 1, true, chunk.get_order());
+    particle().sort();
+  }
+
+  std::vector<float64> values()
+  {
+    auto& p = particle();
+    return {p.xu.data(), p.xu.data() + p.Np * nix::Particle::Nc};
+  }
+
+  /// fraction of the particles that are not in the cell in which they were sorted
+  float64 count_crossed()
+  {
+    auto p      = particle();
+    int  number = 0;
+    int  ip     = 0;
+    p.count(0, p.Np - 1, true, chunk.get_order());
+    for (int index = 0; index < p.Ng; ++index) {
+      for (; ip < particle().pindex(index + 1); ++ip) {
+        number += p.gindex(ip) != index;
+      }
+    }
+    return static_cast<float64>(number) / p.Np;
+  }
+};
+
+template <typename Array>
+float64 max_difference(const Array& a, const Array& b)
+{
+  REQUIRE(a.size() == b.size());
+  float64 difference = 0;
+  float64 largest    = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    REQUIRE(std::isfinite(a.data()[i]));
+    REQUIRE(std::isfinite(b.data()[i]));
+    difference = std::max(difference, std::abs(a.data()[i] - b.data()[i]));
+    largest    = std::max(largest, std::abs(b.data()[i]));
+  }
+  REQUIRE(largest > 0);
+  return difference / largest;
+}
+
+void compare_kernels(Problem& sorted, Problem& scalar)
+{
+  REQUIRE(sorted.particle().Np > 5 * hybrid::engine::particle_batch_size);
+  hybrid::engine::push_sorted_particles(sorted.chunk.state().particles, sorted.field, time_step,
+                                        light_speed);
+  hybrid::engine::push_particles(scalar.chunk.state().particles, scalar.field, time_step,
+                                 light_speed);
+  const auto a = sorted.values();
+  const auto b = scalar.values();
+  REQUIRE(max_difference(a, b) < 1.0e-14);
+  for (size_t i = 6; i < a.size(); i += nix::Particle::Nc) {
+    REQUIRE(a[i] == b[i]);
+  }
+
+  auto moment = sorted.chunk.state().moment_kinetic;
+  hybrid::engine::deposit_sorted_moments(sorted.chunk.state().particles, moment);
+  hybrid::engine::deposit_moments(scalar.chunk.state().particles,
+                                  scalar.chunk.state().moment_kinetic);
+  REQUIRE(max_difference(moment, scalar.chunk.state().moment_kinetic) < 1.0e-13);
+}
+} // namespace
+
+TEST_CASE("sorted particle kernels agree with the scalar kernels")
+{
+  const auto has_dim =
+      GENERATE(Bool3D{false, false, true}, Bool3D{false, true, false}, Bool3D{true, false, false},
+               Bool3D{false, true, true}, Bool3D{true, false, true}, Bool3D{true, true, true});
+  const float64 speed = GENERATE(0.1, 0.3, 0.8);
+  Problem       sorted(has_dim, speed);
+  Problem       scalar(has_dim, speed);
+  compare_kernels(sorted, scalar);
+
+  // both the particles inside and outside of their cells have been there
+  const float64 crossed = sorted.count_crossed();
+  REQUIRE(crossed > 0);
+  REQUIRE(crossed < 1);
+}
+
+TEST_CASE("sorted particle kernels are correct for particles in the wrong cells")
+{
+  Problem sorted({false, true, true}, 0.2);
+  Problem scalar({false, true, true}, 0.2);
+  for (auto* problem : {&sorted, &scalar}) {
+    auto& p = problem->particle();
+    for (int ip = 0; ip < p.Np / 2; ++ip) {
+      for (int c = 0; c < nix::Particle::Nc; ++c) {
+        std::swap(p.xu(ip, c), p.xu(p.Np - 1 - ip, c));
+      }
+    }
+  }
+  REQUIRE(sorted.count_crossed() > 0.5);
+  compare_kernels(sorted, scalar);
+}
+
+TEST_CASE("sorted particle push enforces the cell CFL condition")
+{
+  const float64 speed = GENERATE(1.001, -1.001, std::nan(""));
+  const int     c     = GENERATE(3, 4, 5);
+  Problem       problem({false, true, true}, 0.2);
+  auto&         p   = problem.particle();
+  p.xu(p.Np - 1, c) = speed * 0.5 / time_step;
+  REQUIRE_THROWS_AS(hybrid::engine::push_sorted_particles(problem.chunk.state().particles,
+                                                          problem.field, time_step, light_speed),
+                    std::runtime_error);
+}
+
+TEST_CASE("sorted particle push checks the velocity after the acceleration")
+{
+  Problem problem({false, true, true}, 0.2);
+  for (size_t i = 0; i < problem.field.size(); i += hybrid::num_field_components) {
+    problem.field.data()[i] = 100;
+  }
+  REQUIRE_THROWS_AS(hybrid::engine::push_sorted_particles(problem.chunk.state().particles,
+                                                          problem.field, time_step, light_speed),
+                    std::runtime_error);
+}
+
+TEST_CASE("sorted particle kernels refuse particles that are not sorted")
+{
+  Problem problem({false, false, true}, 0.2);
+  problem.particle().Np--;
+  REQUIRE_THROWS_AS(hybrid::engine::push_sorted_particles(problem.chunk.state().particles,
+                                                          problem.field, time_step, light_speed),
+                    std::logic_error);
+}

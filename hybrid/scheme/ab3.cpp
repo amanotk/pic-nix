@@ -338,6 +338,19 @@ void compute_electron_fluid(HybridChunk& chunk, StageWorkspace& w, const PushPar
   }
 }
 
+/// sort the particles by cell, as after a migration, if the setup has not done so
+void sort_particles(SchemeServices& services)
+{
+  for (auto& chunk : services.chunks()) {
+    for (auto& particle : chunk.state().particles) {
+      if (particle->pindex(particle->Ng) != particle->Np) {
+        particle->count(0, particle->Np - 1, true, chunk.get_order());
+        particle->sort();
+      }
+    }
+  }
+}
+
 /// electron fluid of the work state for the new moments and magnetic field, with the halos of the
 /// work state
 void update_electron_fluid(SchemeServices& services, const PushParameters& param)
@@ -373,6 +386,7 @@ void HybridAb3Scheme::initialize(StepContext& context, bool restart)
     throw std::invalid_argument("Hybrid scheme \"ab3\" has no ion fluid: use scheme = \"pcc2\" for "
                                 "kinetic species with a charged ion fluid");
   }
+  sort_particles(services);
   if (restart) {
     return;
   }

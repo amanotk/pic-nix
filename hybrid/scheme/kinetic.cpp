@@ -6,6 +6,7 @@
 #include "engine/filter.hpp"
 #include "engine/moment.hpp"
 #include "engine/particle.hpp"
+#include "engine/particle_sorted.hpp"
 #include "engine/resistivity.hpp"
 
 #include <array>
@@ -17,10 +18,14 @@ namespace hybrid::component
 namespace
 {
 /// deposit kinetic moments
-void deposit_moment(HybridChunk& chunk)
+void deposit_moment(HybridChunk& chunk, ParticleKernel kernel)
 {
   auto data = chunk.state();
-  engine::deposit_moments(data.particles, data.moment_kinetic);
+  if (kernel == ParticleKernel::Sorted) {
+    engine::deposit_sorted_moments(data.particles, data.moment_kinetic);
+  } else {
+    engine::deposit_moments(data.particles, data.moment_kinetic);
+  }
 }
 
 /// one pass of the kinetic moment filter (needs the moment_kinetic halo)
@@ -130,7 +135,8 @@ void append_periodic_moment(HybridChunk& chunk)
 }
 } // namespace
 
-void update_kinetic_moments(SchemeServices& services, int num_kinetic_species, int filter_passes)
+void update_kinetic_moments(SchemeServices& services, int num_kinetic_species, int filter_passes,
+                            ParticleKernel kernel)
 {
   if (num_kinetic_species == 0) {
     return;
@@ -140,7 +146,7 @@ void update_kinetic_moments(SchemeServices& services, int num_kinetic_species, i
   if (services.single_chunk() && !services.chunks().front().has_physical_boundary()) {
     // legacy periodic accumulation for a single chunk
     auto& chunk = services.chunks().front();
-    deposit_moment(chunk);
+    deposit_moment(chunk, kernel);
     append_periodic_moment(chunk);
     for (int pass = 0; pass < filter_passes; ++pass) {
       filter_moment(chunk);
@@ -151,7 +157,7 @@ void update_kinetic_moments(SchemeServices& services, int num_kinetic_species, i
   }
 
   for (auto& chunk : services.chunks()) {
-    deposit_moment(chunk);
+    deposit_moment(chunk, kernel);
   }
   services.exchange_halo({HybridChunk::halo_moment_accum()});
   services.exchange_halo({HybridChunk::halo_moment()});
@@ -209,11 +215,11 @@ void advance_particles_once(SchemeServices& services, const PushParameters& para
     StageProfile::Scope scope(services.profile(), "particle_push");
     for (auto& chunk : services.chunks()) {
       auto data = chunk.state();
-      engine::push_particles(data.particles, chunk.workspace<StageWorkspace>().push_field,
-                             param.delt, data.light_speed);
+      engine::push_sorted_particles(data.particles, chunk.workspace<StageWorkspace>().push_field,
+                                    param.delt, data.light_speed);
     }
   }
-  update_kinetic_moments(services, num_kinetic_species, filter_passes);
+  update_kinetic_moments(services, num_kinetic_species, filter_passes, ParticleKernel::Sorted);
 
   StageProfile::Scope scope(services.profile(), "particle_migrate");
   services.migrate_particles();

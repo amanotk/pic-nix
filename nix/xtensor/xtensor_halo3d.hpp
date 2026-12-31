@@ -247,6 +247,9 @@ public:
 ///
 /// @brief Boundary Halo3D class for particle
 ///
+/// XtensorParticle::count() has to be called for all the particles after their last displacement
+/// and before the packing.
+///
 template <typename Chunk>
 class XtensorHaloParticle3D : public Halo3D<ParticleVec, Chunk, false>
 {
@@ -283,11 +286,24 @@ public:
     send_count.fill(0);
 
     //
-    // count out-of-bounds particles
+    // count out-of-bounds particles, which count() has marked for removal by sort() with the grid
+    // index Ng; only a few of them leave in a step
     //
+    std::vector<std::vector<int32_t>> leaving(Ns);
+    for (int is = 0; is < Ns; is++) {
+      const int      Np     = particle[is]->Np;
+      const int      Ng     = particle[is]->Ng;
+      const int32_t* gindex = particle[is]->gindex.data();
+      for (int ip = 0; ip < Np; ip++) {
+        if (gindex[ip] == Ng) {
+          leaving[is].push_back(ip);
+        }
+      }
+    }
+
     for (int is = 0; is < Ns; is++) {
       auto& xu = particle[is]->xu;
-      for (int ip = 0; ip < particle[is]->Np; ip++) {
+      for (int ip : leaving[is]) {
         int iz = (xu(ip, 2) >= zmax) - (xu(ip, 2) < zmin) + 1;
         int iy = (xu(ip, 1) >= ymax) - (xu(ip, 1) < ymin) + 1;
         int ix = (xu(ip, 0) >= xmax) - (xu(ip, 0) < xmin) + 1;
@@ -366,7 +382,7 @@ public:
 
         // pack particles
         auto& xu = particle[is]->xu;
-        for (int ip = 0; ip < particle[is]->Np; ip++) {
+        for (int ip : leaving[is]) {
           int iz = (xu(ip, 2) >= zmax) - (xu(ip, 2) < zmin) + 1;
           int iy = (xu(ip, 1) >= ymax) - (xu(ip, 1) < ymin) + 1;
           int ix = (xu(ip, 0) >= xmax) - (xu(ip, 0) < xmin) + 1;
