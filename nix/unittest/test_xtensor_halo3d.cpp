@@ -7,6 +7,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
+#include <vector>
+
 using namespace nix;
 
 class TestChunk : public Chunk
@@ -216,4 +219,56 @@ TEST_CASE("XtensorHaloParticle3D pack/unpack +x wraps particles")
     }
   }
   REQUIRE(wrapped == 2);
+}
+
+TEST_CASE("XtensorHaloParticle3D makes room for any number of incoming particles")
+{
+  const std::array<int, 3> dims{4, 4, 4};
+  const int                staying = 5;
+  const int                burst   = GENERATE(0, 1, 121, 128, 1000, 20000);
+
+  TestChunk chunk(dims, 2);
+  // Only +x neighbor is active for this test.
+  set_neighbor_ranks(chunk, 0, 0, 1);
+
+  // the array has just enough room for the particles before the exchange
+  ParticleVec particles;
+  auto        species = std::make_shared<XtensorParticle>(staying + burst, chunk);
+  species->Np         = staying + burst;
+
+  const auto [xmin, xmax] = chunk.get_xrange();
+  for (int ip = 0; ip < species->Np; ++ip) {
+    species->xu(ip, 0) = ip < staying ? 0.5 : xmax + 0.1;
+    species->xu(ip, 1) = 0.5;
+    species->xu(ip, 2) = 0.5;
+    species->xu(ip, 6) = ip;
+  }
+  species->count(0, species->Np - 1, true, chunk.get_order());
+  particles.push_back(species);
+
+  auto mpibuf = std::make_shared<Chunk::MpiBuffer>();
+  chunk.set_mpi_buffer(mpibuf, 0, XtensorHaloParticle3D<TestChunk>::head_byte,
+                       XtensorHaloParticle3D<TestChunk>::elem_byte);
+
+  XtensorHaloParticle3D<TestChunk> halo(particles, chunk);
+  chunk.pack_bc_exchange(mpibuf, halo);
+
+  // the leaving particles come back through the periodic boundary, see above
+  mpibuf->recv_size = mpibuf->send_size;
+  mpibuf->recv_addr = mpibuf->send_addr;
+  mpibuf->recvbuf.resize(mpibuf->sendbuf.size);
+  std::memcpy(mpibuf->recvbuf.get(), mpibuf->sendbuf.get(), mpibuf->sendbuf.size);
+
+  chunk.unpack_bc_exchange(mpibuf, halo);
+
+  // those staying, leaving and incoming are in the array at the same time
+  REQUIRE(species->Np_total >= staying + 2 * burst);
+  REQUIRE(species->Np == staying + burst);
+
+  std::vector<int> found(staying + burst, 0);
+  for (int ip = 0; ip < species->Np; ++ip) {
+    found[static_cast<int>(species->xu(ip, 6))] +=
+        species->xu(ip, 0) >= xmin && species->xu(ip, 0) < xmax;
+  }
+  REQUIRE(std::count(found.begin(), found.end(), 1) == staying + burst);
 }
