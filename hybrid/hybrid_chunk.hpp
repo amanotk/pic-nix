@@ -112,10 +112,6 @@ protected:
 
   std::unique_ptr<Workspace> workspace_; ///< scratch of the time integration (not serialized)
 
-  /// copy the interior layer to the ghost layers along each dimension without extent
-  template <typename Array>
-  void fill_inactive_halo(Array& array);
-
   /// whether the chunk touches a non-periodic domain boundary (dir: 0 = z, 1 = y, 2 = x;
   /// side: -1 = lower, +1 = upper)
   bool is_physical_boundary(int dir, int side) const;
@@ -205,13 +201,27 @@ public:
     return cell_range();
   }
 
-  /// neighbor offset along z, y, x: 1, or 0 along a dimension without extent, whose ghost
-  /// layers hold copies of the interior layer
+  /// the cells that hold values: the interior and the ghost cells along each dimension with extent.
+  /// The ghost layers along a dimension without extent are never set, and nothing may read them.
+  CellRange cell_range_with_ghost() const
+  {
+    const auto stride = get_stride();
+    const int  nz     = stride[0] * boundary_margin;
+    const int  ny     = stride[1] * boundary_margin;
+    const int  nx     = stride[2] * boundary_margin;
+    return {Lbz - nz, Ubz + nz, Lby - ny, Uby + ny, Lbx - nx, Ubx + nx};
+  }
+
+  /// neighbor offset along z, y, x: 1, or 0 along a dimension without extent, where a cell is its
+  /// own neighbor
   std::array<int, 3> get_stride() const
   {
     return {has_zdim() ? 1 : 0, has_ydim() ? 1 : 0, has_xdim() ? 1 : 0};
   }
 
+  /// new buffers for every exchange mode
+  void create_mpi_buffers();
+  /// set the message sizes for the current cells and species
   void allocate_mpi_buffers();
 
   bool exchanges_idle() const;

@@ -6,6 +6,7 @@
 #include "engine/entropy.hpp"
 #include "engine/mc2.hpp"
 #include "engine/resistivity.hpp"
+#include "hybrid_halo.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -327,12 +328,17 @@ void average_work_state(SchemeServices& services)
 void copy_state_to_work(SchemeServices& services)
 {
   StageProfile::Scope scope(services.profile(), "copy");
-  const auto          copy = [](const auto& source, auto& target) {
-    std::copy(source.data(), source.data() + source.size(), target.data());
-  };
   for (auto& chunk : services.chunks()) {
-    auto  data = chunk.state();
-    auto& w    = chunk.workspace<StageWorkspace>();
+    auto       data        = chunk.state();
+    auto&      w           = chunk.workspace<StageWorkspace>();
+    const auto range       = chunk.cell_range_with_ghost();
+    const int  bound[3][2] = {
+        {range.Lbz, range.Ubz}, {range.Lby, range.Uby}, {range.Lbx, range.Ubx}};
+    const auto copy = [&](const auto& source, auto& target) {
+      for_each_cell_row(source, bound, [&](const float64* row, size_t count) {
+        std::copy_n(row, count, target.data() + (row - source.data()));
+      });
+    };
     copy(data.fluid, w.work_fluid);
     copy(data.electron_entropy, w.work_entropy);
     copy(data.field_cell, w.work_field_cell);

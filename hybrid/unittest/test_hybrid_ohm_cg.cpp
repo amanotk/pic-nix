@@ -10,8 +10,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -27,6 +29,7 @@ struct PeriodicSystem {
   nix::Array4D<float64>   field;
   nix::Array4D<float64>   source;
   nix::Array4D<float64>   exact;
+  bool                    poison = false; ///< set the ghost cells not to be read to NaN
 
   PeriodicSystem(int nz, int ny, int nx, float64 light_speed)
       : nz(nz), ny(ny), nx(nx),
@@ -93,8 +96,34 @@ struct PeriodicSystem {
   {
     hybrid_test::OhmTestAccessor result;
     result.systems.push_back({field, source, 1, nx, 1, ny, 1, nz, {0, 0, 0}});
-    result.exchange = [this]() { fill_periodic(field); };
+    result.exchange = [this]() {
+      fill_periodic(field);
+      if (poison) {
+        poison_unused(field);
+      }
+    };
     return result;
+  }
+
+  /// set the ghost cells that a solver must not read to NaN: the edges, the corners, and those
+  /// along a dimension without extent
+  void poison_unused(nix::Array4D<float64>& a) const
+  {
+    for (int iz = 0; iz <= nz + 1; ++iz) {
+      for (int iy = 0; iy <= ny + 1; ++iy) {
+        for (int ix = 0; ix <= nx + 1; ++ix) {
+          const bool ghost_z = iz == 0 || iz == nz + 1;
+          const bool ghost_y = iy == 0 || iy == ny + 1;
+          const bool ghost_x = ix == 0 || ix == nx + 1;
+          if (ghost_z + ghost_y + ghost_x > 1 || (ghost_z && nz == 1) || (ghost_y && ny == 1) ||
+              (ghost_x && nx == 1)) {
+            for (size_t c = 0; c < a.shape(3); ++c) {
+              a(iz, iy, ix, c) = std::numeric_limits<float64>::quiet_NaN();
+            }
+          }
+        }
+      }
+    }
   }
 
   /// largest error of the electric field against the manufactured solution
@@ -224,6 +253,35 @@ TEST_CASE("CG solves manufactured periodic systems with every preconditioner")
       const auto stats = system.solve({"cg", 500, 1.0e-12, preconditioner});
       REQUIRE(stats.converged);
       REQUIRE(system.error() < 1.0e-10);
+    }
+  }
+}
+
+TEST_CASE("CG and GS read only the ghost cells at the faces along dimensions with extent")
+{
+  std::vector<hybrid::OhmSolverConfig> configs = {{"gs", 500, 1.0e-12}};
+  for (const auto& preconditioner : hybrid::HybridOhmCg::preconditioner_names()) {
+    configs.push_back({"cg", 500, 1.0e-12, preconditioner});
+  }
+  const std::vector<Dims3D> grids = {{1, 1, 8}, {1, 6, 1}, {1, 6, 8}, {4, 1, 8}, {4, 6, 8}};
+
+  for (const auto& config : configs) {
+    for (const auto& dims : grids) {
+      DYNAMIC_SECTION(config.name << " " << config.preconditioner << " " << dims[0] << "x"
+                                  << dims[1] << "x" << dims[2])
+      {
+        PeriodicSystem expected(dims[0], dims[1], dims[2], 1.0);
+        PeriodicSystem system(dims[0], dims[1], dims[2], 1.0);
+        system.poison = true;
+        system.poison_unused(system.field);
+
+        const auto expected_stats = expected.solve(config);
+        const auto stats          = system.solve(config);
+        REQUIRE(stats.converged);
+        REQUIRE(stats.iterations == expected_stats.iterations);
+        REQUIRE(system.error() < 1.0e-10);
+        REQUIRE(system.error() == expected.error());
+      }
     }
   }
 }
