@@ -79,7 +79,7 @@ jobs:
             -DPICNIX_ENABLE_PETSC=${{ matrix.petsc }} \
             -DPICNIX_BUILD_HYBRID=ON \
             -DPICNIX_CATCH2_CONFIG="$DEPS/lib/cmake/Catch2/Catch2Config.cmake"
-          cmake --build build --parallel
+          cmake --build build --parallel 4
           ctest --test-dir build --output-on-failure
 
   fetchcontent-test:
@@ -107,5 +107,5 @@ jobs:
             -DPICNIX_USE_SYSTEM_LIBS=OFF \
             -DPICNIX_BUILD_HYBRID=ON \
             -DPICNIX_CATCH2_CONFIG="$DEPS/lib/cmake/Catch2/Catch2Config.cmake"
-          cmake --build build --parallel
+          cmake --build build --parallel 4
           ctest --test-dir build --output-on-failure
