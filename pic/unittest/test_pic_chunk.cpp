@@ -699,6 +699,29 @@ TEST_CASE("PicChunk pack/unpack round-trip")
   require_allclose(udata.up[0]->pcount, data.up[0]->pcount, 0.0, 0.0);
 }
 
+TEST_CASE("PicChunk load keeps the fraction of the particles per cell")
+{
+  nix::Dims3D dims    = {1, 1, 8};
+  nix::Bool3D has_dim = {false, false, true};
+
+  const SmokeOptions options = {"scalar", 1, "Boris", "MC"};
+  PicChunk           chunk(dims, has_dim, 0);
+  setup_chunk(chunk, dims, options, 0.0);
+
+  auto data = chunk.get_internal_data();
+  data.up.clear();
+  chunk.reset_load();
+  const float64 field_load = chunk.get_total_load();
+
+  // less than one particle per cell, and a fraction above one
+  for (int np : {5, 12}) {
+    data.up.push_back(std::make_shared<ParticleType>(np, chunk));
+    data.up.back()->Np = np;
+  }
+  chunk.reset_load();
+  REQUIRE(chunk.get_total_load() - field_load == Catch::Approx(5.0 / 8.0 + 12.0 / 8.0));
+}
+
 TEST_CASE("Maxwell divergence excludes staggered physical-boundary stencils")
 {
   nix::Dims3D dims    = {1, 8, 8};

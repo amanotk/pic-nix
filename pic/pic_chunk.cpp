@@ -134,7 +134,7 @@ void PicChunk::reset_load()
   load[LoadField]    = option.value("cell_load", 1.0);
   load[LoadParticle] = 0;
   for (int is = 0; is < up.size(); is++) {
-    load[LoadParticle] += up[is]->Np / Ng;
+    load[LoadParticle] += static_cast<float64>(up[is]->Np) / Ng;
   }
 }
 
