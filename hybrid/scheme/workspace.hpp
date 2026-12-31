@@ -68,7 +68,7 @@ struct StageWorkspace : Workspace {
     push_field.fill(0);
 
     mc2.allocate(d, nb, has);
-    ohm.allocate(d, nb);
+    ohm.allocate(d, nb, has);
   }
 
   //
@@ -80,6 +80,7 @@ struct StageWorkspace : Workspace {
   static HaloRequest halo_ohm_moment();           ///< OhmSystem::moment (BoundaryCopy10)
   static HaloRequest halo_work_fluid();           ///< work_fluid (BoundaryCopy10)
   static HaloRequest halo_work_field_cell();      ///< work_field_cell (BoundaryCopy6)
+  static HaloRequest halo_ohm_electric();         ///< work_field_cell, only what the solver reads
   static HaloRequest halo_work_entropy();         ///< work_entropy (BoundaryCopy1)
   static HaloRequest halo_faraday_electric();     ///< work_field_cell, only for the curl of E
   static HaloRequest halo_push_field();           ///< push_field (BoundaryCopy6)

@@ -327,7 +327,6 @@ namespace
 class BoundaryChunk : public hybrid::HybridChunk
 {
 public:
-  using hybrid::HybridChunk::fill_inactive_halo;
   using hybrid::HybridChunk::HybridChunk;
   using hybrid::HybridChunk::is_physical_boundary;
   using hybrid::HybridChunk::set_rotation_boundary;
@@ -579,26 +578,6 @@ TEST_CASE("HybridChunk mirror boundary reflects the physical faces only")
     chunk->set_mirror_boundary(hybrid::HybridChunk::halo_moment_accum());
     REQUIRE(arrays_equal(data.mc2.edge_electric, edge));
     REQUIRE(arrays_equal(data.moment_kinetic, moment));
-  }
-
-  SECTION("the unused direction is filled from the interior plane after the mirror")
-  {
-    fill(data.fluid);
-    chunk->set_mirror_boundary(hybrid::HybridChunk::halo_fluid());
-    const auto mirrored = nix::Array4D<float64>(data.fluid);
-    chunk->fill_inactive_halo(data.fluid);
-
-    const int lbz = data.Lbz;
-    REQUIRE(nb == 2);
-    for (int iz = 0; iz < static_cast<int>(mirrored.shape()[0]); ++iz) {
-      for (int iy = 0; iy < static_cast<int>(mirrored.shape()[1]); ++iy) {
-        for (int ix = 0; ix < static_cast<int>(mirrored.shape()[2]); ++ix) {
-          for (int c = 0; c < static_cast<int>(mirrored.shape()[3]); ++c) {
-            REQUIRE(data.fluid(iz, iy, ix, c) == mirrored(lbz, iy, ix, c));
-          }
-        }
-      }
-    }
   }
 }
 

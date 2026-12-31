@@ -20,7 +20,9 @@ struct GsWorkspace {
   int                    Ubz;
 };
 
-void gs_forward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff)
+template <typename NeighborSum>
+void gs_forward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff,
+                      const NeighborSum& neighbor_sum)
 {
   auto& eb  = workspace.field;
   auto& src = workspace.source;
@@ -28,27 +30,17 @@ void gs_forward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff)
     for (int iy = workspace.Lby; iy <= workspace.Uby; ++iy) {
       for (int ix = workspace.Lbx; ix <= workspace.Ubx; ++ix) {
         const float64 coeff_denom = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
-        eb(iz, iy, ix, 0)         = (src(iz, iy, ix, 1) +
-                             coeff.laplacian_x * (eb(iz, iy, ix - 1, 0) + eb(iz, iy, ix + 1, 0)) +
-                             coeff.laplacian_y * (eb(iz, iy - 1, ix, 0) + eb(iz, iy + 1, ix, 0)) +
-                             coeff.laplacian_z * (eb(iz - 1, iy, ix, 0) + eb(iz + 1, iy, ix, 0))) /
-                            coeff_denom;
-        eb(iz, iy, ix, 1) = (src(iz, iy, ix, 2) +
-                             coeff.laplacian_x * (eb(iz, iy, ix - 1, 1) + eb(iz, iy, ix + 1, 1)) +
-                             coeff.laplacian_y * (eb(iz, iy - 1, ix, 1) + eb(iz, iy + 1, ix, 1)) +
-                             coeff.laplacian_z * (eb(iz - 1, iy, ix, 1) + eb(iz + 1, iy, ix, 1))) /
-                            coeff_denom;
-        eb(iz, iy, ix, 2) = (src(iz, iy, ix, 3) +
-                             coeff.laplacian_x * (eb(iz, iy, ix - 1, 2) + eb(iz, iy, ix + 1, 2)) +
-                             coeff.laplacian_y * (eb(iz, iy - 1, ix, 2) + eb(iz, iy + 1, ix, 2)) +
-                             coeff.laplacian_z * (eb(iz - 1, iy, ix, 2) + eb(iz + 1, iy, ix, 2))) /
-                            coeff_denom;
+        eb(iz, iy, ix, 0) = neighbor_sum(eb, iz, iy, ix, 0, src(iz, iy, ix, 1)) / coeff_denom;
+        eb(iz, iy, ix, 1) = neighbor_sum(eb, iz, iy, ix, 1, src(iz, iy, ix, 2)) / coeff_denom;
+        eb(iz, iy, ix, 2) = neighbor_sum(eb, iz, iy, ix, 2, src(iz, iy, ix, 3)) / coeff_denom;
       }
     }
   }
 }
 
-void gs_backward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff)
+template <typename NeighborSum>
+void gs_backward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff,
+                       const NeighborSum& neighbor_sum)
 {
   auto& eb  = workspace.field;
   auto& src = workspace.source;
@@ -56,28 +48,18 @@ void gs_backward_sweep(GsWorkspace& workspace, const OhmCoefficients& coeff)
     for (int iy = workspace.Uby; iy >= workspace.Lby; --iy) {
       for (int ix = workspace.Ubx; ix >= workspace.Lbx; --ix) {
         const float64 coeff_denom = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
-        eb(iz, iy, ix, 0)         = (src(iz, iy, ix, 1) +
-                             coeff.laplacian_x * (eb(iz, iy, ix - 1, 0) + eb(iz, iy, ix + 1, 0)) +
-                             coeff.laplacian_y * (eb(iz, iy - 1, ix, 0) + eb(iz, iy + 1, ix, 0)) +
-                             coeff.laplacian_z * (eb(iz - 1, iy, ix, 0) + eb(iz + 1, iy, ix, 0))) /
-                            coeff_denom;
-        eb(iz, iy, ix, 1) = (src(iz, iy, ix, 2) +
-                             coeff.laplacian_x * (eb(iz, iy, ix - 1, 1) + eb(iz, iy, ix + 1, 1)) +
-                             coeff.laplacian_y * (eb(iz, iy - 1, ix, 1) + eb(iz, iy + 1, ix, 1)) +
-                             coeff.laplacian_z * (eb(iz - 1, iy, ix, 1) + eb(iz + 1, iy, ix, 1))) /
-                            coeff_denom;
-        eb(iz, iy, ix, 2) = (src(iz, iy, ix, 3) +
-                             coeff.laplacian_x * (eb(iz, iy, ix - 1, 2) + eb(iz, iy, ix + 1, 2)) +
-                             coeff.laplacian_y * (eb(iz, iy - 1, ix, 2) + eb(iz, iy + 1, ix, 2)) +
-                             coeff.laplacian_z * (eb(iz - 1, iy, ix, 2) + eb(iz + 1, iy, ix, 2))) /
-                            coeff_denom;
+        eb(iz, iy, ix, 0) = neighbor_sum(eb, iz, iy, ix, 0, src(iz, iy, ix, 1)) / coeff_denom;
+        eb(iz, iy, ix, 1) = neighbor_sum(eb, iz, iy, ix, 1, src(iz, iy, ix, 2)) / coeff_denom;
+        eb(iz, iy, ix, 2) = neighbor_sum(eb, iz, iy, ix, 2, src(iz, iy, ix, 3)) / coeff_denom;
       }
     }
   }
 }
 
+template <typename NeighborSum>
 std::pair<float64, float64> gs_local_residual(const GsWorkspace&     workspace,
-                                              const OhmCoefficients& coeff)
+                                              const OhmCoefficients& coeff,
+                                              const NeighborSum&     neighbor_sum)
 {
   auto&       eb        = workspace.field;
   const auto& src       = workspace.source;
@@ -86,19 +68,10 @@ std::pair<float64, float64> gs_local_residual(const GsWorkspace&     workspace,
   for (int iz = workspace.Lbz; iz <= workspace.Ubz; ++iz) {
     for (int iy = workspace.Lby; iy <= workspace.Uby; ++iy) {
       for (int ix = workspace.Lbx; ix <= workspace.Ubx; ++ix) {
-        const float64 coefficient = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
-        const float64 laplacian_e0 =
-            coeff.laplacian_x * (eb(iz, iy, ix - 1, 0) + eb(iz, iy, ix + 1, 0)) +
-            coeff.laplacian_y * (eb(iz, iy - 1, ix, 0) + eb(iz, iy + 1, ix, 0)) +
-            coeff.laplacian_z * (eb(iz - 1, iy, ix, 0) + eb(iz + 1, iy, ix, 0));
-        const float64 laplacian_e1 =
-            coeff.laplacian_x * (eb(iz, iy, ix - 1, 1) + eb(iz, iy, ix + 1, 1)) +
-            coeff.laplacian_y * (eb(iz, iy - 1, ix, 1) + eb(iz, iy + 1, ix, 1)) +
-            coeff.laplacian_z * (eb(iz - 1, iy, ix, 1) + eb(iz + 1, iy, ix, 1));
-        const float64 laplacian_e2 =
-            coeff.laplacian_x * (eb(iz, iy, ix - 1, 2) + eb(iz, iy, ix + 1, 2)) +
-            coeff.laplacian_y * (eb(iz, iy - 1, ix, 2) + eb(iz, iy + 1, ix, 2)) +
-            coeff.laplacian_z * (eb(iz - 1, iy, ix, 2) + eb(iz + 1, iy, ix, 2));
+        const float64 coefficient  = src(iz, iy, ix, 0) + coeff.diagonal_minus_2_laplacian;
+        const float64 laplacian_e0 = neighbor_sum(eb, iz, iy, ix, 0);
+        const float64 laplacian_e1 = neighbor_sum(eb, iz, iy, ix, 1);
+        const float64 laplacian_e2 = neighbor_sum(eb, iz, iy, ix, 2);
 
         const float64 ex = eb(iz, iy, ix, 0) * coefficient - (src(iz, iy, ix, 1) + laplacian_e0);
         const float64 ey = eb(iz, iy, ix, 1) * coefficient - (src(iz, iy, ix, 2) + laplacian_e1);
@@ -153,23 +126,29 @@ int HybridOhmGs::solve(elliptic::ChunkAccessor& accessor)
   auto&      systems    = *ohm_accessor;
   const int  num_chunks = systems.get_num_chunks();
   const auto sweep      = [&](auto&& kernel) {
-    for (int i = 0; i < num_chunks; ++i) {
-      GsWorkspace workspace = make_workspace(systems.get_system(i));
-      kernel(workspace);
-    }
+    dispatch_neighbor_sum(coefficients, [&](const auto& neighbor_sum) {
+      for (int i = 0; i < num_chunks; ++i) {
+        GsWorkspace workspace = make_workspace(systems.get_system(i));
+        kernel(workspace, neighbor_sum);
+      }
+    });
   };
 
   stats = {};
   for (int iteration = 1; iteration <= config.max_iterations; ++iteration) {
-    sweep([&](GsWorkspace& workspace) { gs_forward_sweep(workspace, coefficients); });
+    sweep([&](GsWorkspace& workspace, const auto& neighbor_sum) {
+      gs_forward_sweep(workspace, coefficients, neighbor_sum);
+    });
     systems.exchange_electric();
-    sweep([&](GsWorkspace& workspace) { gs_backward_sweep(workspace, coefficients); });
+    sweep([&](GsWorkspace& workspace, const auto& neighbor_sum) {
+      gs_backward_sweep(workspace, coefficients, neighbor_sum);
+    });
     systems.exchange_electric();
 
     float64 local_error_sum = 0;
     float64 local_norm_sum  = 0;
-    sweep([&](GsWorkspace& workspace) {
-      const auto [error_sum, norm_sum] = gs_local_residual(workspace, coefficients);
+    sweep([&](GsWorkspace& workspace, const auto& neighbor_sum) {
+      const auto [error_sum, norm_sum] = gs_local_residual(workspace, coefficients, neighbor_sum);
       local_error_sum += error_sum;
       local_norm_sum += norm_sum;
     });

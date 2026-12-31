@@ -198,9 +198,8 @@ public:
     const size_t ny = dims[1] + 2 * boundary_margin;
     const size_t nx = dims[2] + 2 * boundary_margin;
 
-    // Along a dimension without extent, every ghost layer of the input holds a copy of the
-    // interior one. The solver therefore works on the interior layer only and reads its
-    // neighbors there with stride 0, which gives the same result as reading the copies.
+    // Along a dimension without extent the solver works on the interior layer only, and a cell is
+    // its own neighbor there (stride 0), so that every difference vanishes.
     const int lower[3] = {Lbz, Lby, Lbx};
     const int upper[3] = {Ubz, Uby, Ubx};
     const int size[3]  = {static_cast<int>(nz), static_cast<int>(ny), static_cast<int>(nx)};

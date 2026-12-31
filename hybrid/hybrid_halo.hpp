@@ -92,6 +92,81 @@ public:
 };
 
 ///
+/// Halo exchange of the first NumComponents components of a cell array [z, y, x, c] that copies one
+/// layer of ghost cells at the faces, all that a difference between neighbors along one dimension
+/// reads. The buffers are those of Chunk::set_mpi_buffer_face().
+///
+template <int NumComponents, typename Array, typename Chunk>
+class FaceHalo3D : public nix::Halo3D<Array, Chunk, true>
+{
+public:
+  using Base = nix::Halo3D<Array, Chunk, true>;
+  using Base::Base;
+  using Base::chunk;
+  using Base::data;
+
+  template <typename BufferPtr>
+  bool pack(BufferPtr& mpibuf, int iz, int iy, int ix, int send_bound[3][2], int recv_bound[3][2])
+  {
+    if (mpibuf->send_size(iz, iy, ix) == 0) {
+      return false;
+    }
+
+    auto* ptr = static_cast<float64*>(mpibuf->get_send_buffer(iz, iy, ix));
+    // the interior layer next to the face: the first one of the lower side, the last of the upper
+    for_each_cell({iz, iy, ix}, send_bound, 0, [&](const float64* cell) {
+      std::copy_n(cell, NumComponents, ptr);
+      ptr += NumComponents;
+    });
+    mpibuf->sendtype(iz, iy, ix) = MPI_BYTE;
+    mpibuf->recvtype(iz, iy, ix) = MPI_BYTE;
+    return true;
+  }
+
+  template <typename BufferPtr>
+  bool unpack(BufferPtr& mpibuf, int iz, int iy, int ix, int send_bound[3][2], int recv_bound[3][2])
+  {
+    if (mpibuf->recv_size(iz, iy, ix) == 0) {
+      return false;
+    }
+    if (chunk->get_nb_rank(iz - 1, iy - 1, ix - 1) == MPI_PROC_NULL) {
+      return false;
+    }
+
+    const auto* ptr = static_cast<const float64*>(mpibuf->get_recv_buffer(iz, iy, ix));
+    // the ghost layer next to the face: the last one of the lower side, the first of the upper
+    for_each_cell({iz, iy, ix}, recv_bound, 1, [&](float64* cell) {
+      std::copy_n(ptr, NumComponents, cell);
+      ptr += NumComponents;
+    });
+    return true;
+  }
+
+private:
+  /// apply op to the cells of bound in a single layer normal to the face of direction (0, 1, 2 for
+  /// lower, none, upper): the one at bound[...][lower_side] on the lower side, the other one on the
+  /// upper side
+  template <typename Op>
+  void for_each_cell(const std::array<int, 3>& direction, const int bound[3][2], int lower_side,
+                     Op&& op)
+  {
+    int layer[3][2];
+    for (int dim = 0; dim < 3; ++dim) {
+      const int side = direction[dim] == 0 ? lower_side : 1 - lower_side;
+      layer[dim][0]  = direction[dim] == 1 ? bound[dim][0] : bound[dim][side];
+      layer[dim][1]  = direction[dim] == 1 ? bound[dim][1] : bound[dim][side];
+    }
+    for (int iz = layer[0][0]; iz <= layer[0][1]; ++iz) {
+      for (int iy = layer[1][0]; iy <= layer[1][1]; ++iy) {
+        for (int ix = layer[2][0]; ix <= layer[2][1]; ++ix) {
+          op(&(*data)(iz, iy, ix, 0));
+        }
+      }
+    }
+  }
+};
+
+///
 /// Halo exchange of a cell array [z, y, x, ...] that adds the contributions accumulated in the
 /// ghost cells of the neighbors to the interior cells (deposited moments).
 ///

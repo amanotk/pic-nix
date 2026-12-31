@@ -51,6 +51,14 @@ HaloRequest StageWorkspace::halo_work_field_cell()
           MirrorPolicy::Cell};
 }
 
+HaloRequest StageWorkspace::halo_ohm_electric()
+{
+  // the electric field of one layer at the faces; the boundary condition is that of work_field_cell
+  auto request = halo_work_field_cell();
+  request.mode = BoundaryFace3;
+  return request;
+}
+
 HaloRequest StageWorkspace::halo_faraday_electric()
 {
   return {

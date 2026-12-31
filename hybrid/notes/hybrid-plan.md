@@ -43,12 +43,13 @@ The Hybrid module is experimental. This note lists what has been done since the 
 
 ### Elliptic solver
 
-- **Ohm solve through `elliptic/`** (`hybrid-elliptic-backend.md`): native CG (default), GS and PETSc are in place. Open: the default CG preconditioner on many nodes, a slimmer halo exchange in CG, PETSc with non-periodic boundaries.  
+- **Ohm solve through `elliptic/`** (`hybrid-elliptic-backend.md`): native CG (default), GS and PETSc are in place. Open: the default CG preconditioner on many nodes, PETSc with non-periodic boundaries.  
 
 ### Performance
 
-- Compile-time 1D/2D versions of the MC2 fluxes and GS sweeps, as in `pic/` (the particle kernels and filters already have them).  
-- The particle push and the moment deposit of all the schemes use the SIMD kernels for particles sorted by cell (`engine/particle.hpp`, `engine/moment.hpp`), built from the blocks in `engine/sorted_cell.hpp`. Push, deposit, count and sort stay separate kernels. The order of the shape function (`order`, 1 to 4) is a template parameter of the kernels, as in PIC. Open: a faster sort in `nix`.  
+- Compile-time 1D/2D versions of the MC2 fluxes, as in `pic/` (the particle kernels, the filters and the Ohm solvers already have them).  
+- The ghost layers along a dimension without extent are never set or copied; a cell is its own neighbor there (`HybridChunk::get_stride()`), and nothing may read those layers. Open: do not allocate them.  
+- The particle push and the moment deposit of all the schemes use the SIMD kernels for particles sorted by cell (`engine/particle.hpp`, `engine/moment.hpp`), built from the blocks in `engine/sorted_cell.hpp`. Push, deposit, count and sort stay separate kernels. The order of the shape function (`order`, 1 to 4) is a template parameter of the kernels, as in PIC.  
 - Parallel efficiency (77 % at 16 ranks for anisotropy): fewer and overlapped halo exchanges (today one per GS iteration), particle migration.  
 - Benchmarks: 2D anisotropy (128 x 128, Npc 64, 16 ranks, about 36 ms/step) and 2D vortex (100 x 100, about 2.9 ms/step); per-stage times are in `log.msgpack` (`push.stage`).  
 

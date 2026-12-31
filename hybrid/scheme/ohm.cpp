@@ -84,9 +84,10 @@ void extrapolate_electric(HybridChunk& chunk, StageWorkspace& w)
     return;
   }
   const float64* weight = weights[data.electric_history_count];
-  for (int iz = 0; iz < static_cast<int>(history.shape()[0]); ++iz) {
-    for (int iy = 0; iy < static_cast<int>(history.shape()[1]); ++iy) {
-      for (int ix = 0; ix < static_cast<int>(history.shape()[2]); ++ix) {
+  const auto     range  = chunk.cell_range_with_ghost();
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
         const float64* e = &history(iz, iy, ix, 0);
         for (int c = 0; c < num_vector_components; ++c) {
           w.work_field_cell(iz, iy, ix, field_component::electric_x + c) =
@@ -107,9 +108,10 @@ void store_electric(HybridChunk& chunk, const StageWorkspace& w)
   if (history.size() == 0) {
     return;
   }
-  for (int iz = 0; iz < static_cast<int>(history.shape()[0]); ++iz) {
-    for (int iy = 0; iy < static_cast<int>(history.shape()[1]); ++iy) {
-      for (int ix = 0; ix < static_cast<int>(history.shape()[2]); ++ix) {
+  const auto range = chunk.cell_range_with_ghost();
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
         float64* e = &history(iz, iy, ix, 0);
         for (int c = 0; c < num_vector_components; ++c) {
           e[2 * num_vector_components + c] = e[num_vector_components + c];
@@ -167,7 +169,7 @@ public:
 
   void exchange_electric() override
   {
-    services.exchange_halo({StageWorkspace::halo_work_field_cell()});
+    services.exchange_halo({StageWorkspace::halo_ohm_electric()});
   }
 
   bool has_boundary(int index) const override
