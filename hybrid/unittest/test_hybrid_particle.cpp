@@ -60,13 +60,13 @@ void set_particle(nix::XtensorParticle& particle, const std::array<double, 3>& p
     particle.xu(0, component + 3) = velocity[component];
   }
   std::memcpy(&particle.xu(0, 6), &id, sizeof(id));
-  particle.count(0, 0, true, hybrid::particle_order);
+  particle.count(0, 0, true, hybrid::default_shape_order);
   particle.sort();
 }
 
 void sort_particle(nix::XtensorParticle& particle)
 {
-  particle.count(0, particle.Np - 1, true, hybrid::particle_order);
+  particle.count(0, particle.Np - 1, true, hybrid::default_shape_order);
   particle.sort();
 }
 
@@ -76,6 +76,7 @@ int64_t particle_id(const float64& slot)
   std::memcpy(&id, &slot, sizeof(id));
   return id;
 }
+using Shape3D = hybrid::engine::ParticleShape<2, true, true, true>;
 } // namespace
 
 TEST_CASE("second-order particle shape has compact normalized support")
@@ -86,15 +87,15 @@ TEST_CASE("second-order particle shape has compact normalized support")
 
   // the stencil is the nearest cell center and its two neighbors
   const float64 at_center[3] = {1.5, 1.5, 1.5};
-  const auto    center       = hybrid::engine::particle_shape(particle, at_center);
+  const auto    center       = Shape3D(particle, at_center);
   REQUIRE(center.ix0 == particle.Lbx);
-  REQUIRE(center.sx == 3);
+  REQUIRE(Shape3D::sx == 3);
   REQUIRE(center.wx[0] == 0.125);
   REQUIRE(center.wx[1] == 0.75);
   REQUIRE(center.wx[2] == 0.125);
 
   const float64 at_face[3] = {1.0, 1.0, 1.0};
-  const auto    face       = hybrid::engine::particle_shape(particle, at_face);
+  const auto    face       = Shape3D(particle, at_face);
   REQUIRE(face.ix0 == particle.Lbx);
   REQUIRE(face.wx[0] == 0.5);
   REQUIRE(face.wx[1] == 0.5);
@@ -102,7 +103,7 @@ TEST_CASE("second-order particle shape has compact normalized support")
 
   for (double x : {0.51, 1.0, 1.23, 1.5, 1.91}) {
     const float64 position[3] = {x, x, x};
-    const auto    shape       = hybrid::engine::particle_shape(particle, position);
+    const auto    shape       = Shape3D(particle, position);
     REQUIRE(shape.wx[0] + shape.wx[1] + shape.wx[2] == Catch::Approx(1.0).margin(1.0e-14));
     // first moment: the weighted cell centers reproduce the position
     double mean = 0;
@@ -119,7 +120,7 @@ TEST_CASE("collocated interpolation reproduces uniform and linear fields")
   auto          data        = hybrid_test::chunk_data(chunk);
   auto&         particle    = *data.particles[0];
   const float64 position[3] = {1.2, 1.7, 2.1};
-  const auto    shape       = hybrid::engine::particle_shape(particle, position);
+  const auto    shape       = Shape3D(particle, position);
 
   for (int component = 0; component < hybrid::num_field_components; ++component) {
     for (int iz = 0; iz < static_cast<int>(data.field_cell.shape()[0]); ++iz) {
@@ -162,8 +163,9 @@ TEST_CASE("particle push samples a nonuniform field after the first half drift")
   }
 
   const float64 initial[3] = {1.8, 1.5, 1.5};
-  REQUIRE(hybrid::engine::particle_shape(particle, initial).ix0 == particle.Lbx);
-  hybrid::engine::push_particles(data.particles, data.field_cell, 0.4, data.light_speed);
+  REQUIRE(Shape3D(particle, initial).ix0 == particle.Lbx);
+  hybrid::engine::push_particles(data.particles, data.field_cell, 0.4, data.light_speed,
+                                 data.order);
   REQUIRE(particle.xu(0, 3) == Catch::Approx(1.4).margin(1.0e-14));
   REQUIRE(particle.xu(0, 0) == Catch::Approx(2.28).margin(1.0e-14));
 }
@@ -181,7 +183,8 @@ TEST_CASE("Buneman-Boris push preserves rollback state and raw ID bits")
   xt::view(data.field_cell, xt::all(), xt::all(), xt::all(), 0).fill(1.0);
 
   hybrid::engine::save_particles(data.particles);
-  hybrid::engine::push_particles(data.particles, data.field_cell, 0.2, data.light_speed);
+  hybrid::engine::push_particles(data.particles, data.field_cell, 0.2, data.light_speed,
+                                 data.order);
   REQUIRE(particle.xu(0, 3) == Catch::Approx(0.5).margin(1.0e-14));
   REQUIRE(particle.xu(0, 0) == Catch::Approx(1.56).margin(1.0e-14));
   REQUIRE(particle_id(particle.xu(0, 6)) == id);
@@ -218,8 +221,9 @@ TEST_CASE("first-corrector deposition preserves a bitwise accepted particle snap
   data.field_cell.fill(0);
 
   hybrid::engine::save_particles(data.particles);
-  hybrid::engine::push_particles(data.particles, data.field_cell, 0.1, data.light_speed);
-  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
+  hybrid::engine::push_particles(data.particles, data.field_cell, 0.1, data.light_speed,
+                                 data.order);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic, data.order);
   hybrid::engine::rollback_particles(data.particles);
 
   REQUIRE(std::memcmp(particle.xu.data(), accepted.data(), accepted.size() * sizeof(float64)) == 0);
@@ -240,7 +244,8 @@ TEST_CASE("Buneman-Boris magnetic rotation matches the legacy formula")
   xt::view(data.field_cell, xt::all(), xt::all(), xt::all(), hybrid::field_component::magnetic_z)
       .fill(10.0);
 
-  hybrid::engine::push_particles(data.particles, data.field_cell, 0.2, data.light_speed);
+  hybrid::engine::push_particles(data.particles, data.field_cell, 0.2, data.light_speed,
+                                 data.order);
   const double magnetic_impulse = 0.1;
   REQUIRE(particle.xu(0, 3) == Catch::Approx((1.0 - magnetic_impulse * magnetic_impulse) /
                                              (1.0 + magnetic_impulse * magnetic_impulse))
@@ -259,9 +264,9 @@ TEST_CASE("particle push enforces the cell CFL precondition")
   particle.q     = 0;
   particle.m     = 1;
   set_particle(particle, {1.5, 1.5, 1.5}, {4.0, 0.0, 0.0}, 1);
-  REQUIRE_THROWS_AS(
-      hybrid::engine::push_particles(data.particles, data.field_cell, 0.25, data.light_speed),
-      std::runtime_error);
+  REQUIRE_THROWS_AS(hybrid::engine::push_particles(data.particles, data.field_cell, 0.25,
+                                                   data.light_speed, data.order),
+                    std::runtime_error);
 }
 
 TEST_CASE("inactive axes use the center field plane but retain transverse drift and CFL")
@@ -280,7 +285,7 @@ TEST_CASE("inactive axes use the center field plane but retain transverse drift 
   }
 
   const float64 position[3] = {1.2, 17.0, -23.0};
-  const auto    shape       = hybrid::engine::particle_shape(particle, position);
+  const auto    shape = hybrid::engine::ParticleShape<2, false, false, true>(particle, position);
   REQUIRE(shape.iz0 == data.Lbz);
   REQUIRE(shape.iy0 == data.Lby);
   REQUIRE(shape.sz == 1);
@@ -291,7 +296,8 @@ TEST_CASE("inactive axes use the center field plane but retain transverse drift 
     REQUIRE(field[component] == Catch::Approx(component + 1).margin(1.0e-14));
   }
 
-  hybrid::engine::push_particles(data.particles, data.field_cell, 0.1, data.light_speed);
+  hybrid::engine::push_particles(data.particles, data.field_cell, 0.1, data.light_speed,
+                                 data.order);
   REQUIRE(particle.xu(0, 1) == Catch::Approx(0.2).margin(1.0e-14));
   REQUIRE(particle.xu(0, 2) == Catch::Approx(-0.3).margin(1.0e-14));
 }

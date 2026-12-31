@@ -70,8 +70,8 @@ TEST_CASE("HybridChunk allocates the legacy state layout")
   auto chunk = make_chunk();
   auto data  = hybrid_test::chunk_data(chunk);
 
-  REQUIRE(data.boundary_margin == hybrid::boundary_margin);
-  REQUIRE(data.order == hybrid::particle_order);
+  REQUIRE(data.boundary_margin == hybrid::required_margin(hybrid::default_shape_order));
+  REQUIRE(data.order == hybrid::default_shape_order);
   REQUIRE(data.num_species == 2);
   REQUIRE(hybrid::fluid_component::electron_density == 0);
   REQUIRE(hybrid::fluid_component::ion_pressure == 9);

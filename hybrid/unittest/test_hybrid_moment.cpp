@@ -33,7 +33,7 @@ hybrid::HybridChunk make_moment_chunk(int species = 1, bool one_dimensional = fa
 
 void sort_particle(nix::XtensorParticle& particle)
 {
-  particle.count(0, particle.Np - 1, true, hybrid::particle_order);
+  particle.count(0, particle.Np - 1, true, hybrid::default_shape_order);
   particle.sort();
 }
 } // namespace
@@ -53,7 +53,7 @@ TEST_CASE("single particle deposits the ten legacy raw moments")
   particle.xu(0, 4) = -2.3;
   particle.xu(0, 5) = 3.7;
   sort_particle(particle);
-  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic, data.order);
   const int                                               iz            = data.Lbz + 2;
   const int                                               iy            = data.Lby + 2;
   const int                                               ix            = data.Lbx + 2;
@@ -92,7 +92,7 @@ TEST_CASE("deposition includes an outbound particle before migration")
   sort_particle(particle);
   particle.xu(0, 0) = particle.xmax + 0.2;
 
-  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic, data.order);
   double total_mass = 0;
   for (auto value : xt::view(data.moment_kinetic, xt::all(), xt::all(), xt::all(), 0,
                              hybrid::moment_component::density)) {
@@ -125,7 +125,7 @@ TEST_CASE("deposition preserves the particle buffers and ID association")
   const auto accepted  = particle.xu;
   const auto temporary = particle.xv;
 
-  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic);
+  hybrid::engine::deposit_moments(data.particles, data.moment_kinetic, data.order);
 
   REQUIRE(xt::all(xt::equal(particle.xu, accepted)));
   REQUIRE(xt::all(xt::equal(particle.xv, temporary)));

@@ -82,7 +82,8 @@ void exchange_copy(hybrid::HybridChunk& chunk, Array& array, hybrid::BoundaryMod
 
 bool in_boundary_strip(int index, int lower, int upper)
 {
-  return index < lower + hybrid::boundary_margin || index > upper - hybrid::boundary_margin;
+  const int margin = hybrid::required_margin(hybrid::default_shape_order);
+  return index < lower + margin || index > upper - margin;
 }
 
 void run_boundary_test(const HybridTestGrid& grid)

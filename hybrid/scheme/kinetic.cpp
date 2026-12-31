@@ -20,7 +20,7 @@ namespace
 void deposit_moment(HybridChunk& chunk)
 {
   auto data = chunk.state();
-  engine::deposit_moments(data.particles, data.moment_kinetic);
+  engine::deposit_moments(data.particles, data.moment_kinetic, data.order);
 }
 
 /// one pass of the kinetic moment filter (needs the moment_kinetic halo)
@@ -188,7 +188,7 @@ void advance_particles(SchemeServices& services, const PushParameters& param,
         engine::save_particles(data.particles);
       }
       engine::push_particles(data.particles, resistive ? w.push_field : w.work_field_cell,
-                             param.delt, data.light_speed);
+                             param.delt, data.light_speed, data.order);
     }
   }
 
@@ -212,7 +212,7 @@ void advance_particles_once(SchemeServices& services, const PushParameters& para
     for (auto& chunk : services.chunks()) {
       auto data = chunk.state();
       engine::push_particles(data.particles, chunk.workspace<StageWorkspace>().push_field,
-                             param.delt, data.light_speed);
+                             param.delt, data.light_speed, data.order);
     }
   }
   update_kinetic_moments(services, num_kinetic_species, filter_passes);

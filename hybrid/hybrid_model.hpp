@@ -101,8 +101,9 @@ inline Units make_units(const nix::json& parameter)
 /// `hybrid` model `Ns > 0`. `scheme` defaults to the first scheme of the model and must be one of
 /// them; `integrator` is accepted as its former name and renamed to `scheme`, and giving both is
 /// an error. `moment_filter` and `electric_filter` of a `hybrid` model default to the filter
-/// passes of the scheme. `lp` is likewise the former name of `di`. `cc`, `di` and `mie` must be
-/// positive and finite, and `gamma` finite and above one, where given.
+/// passes of the scheme. `order`, also of a `hybrid` model only, must be from 1 to 4. `lp` is
+/// likewise the former name of `di`. `cc`, `di` and `mie` must be positive and finite, and `gamma`
+/// finite and above one, where given.
 ///
 /// @return false after writing the reason to error if the parameters are invalid
 ///
@@ -184,6 +185,19 @@ inline bool normalize_parameters(nix::json& parameter, std::ostream& error)
     if (!parameter[name].is_number_integer() || parameter[name].get<int>() < 0) {
       error << "Hybrid `" << name << "` (the number of filter passes) must be a nonnegative "
             << "integer\n";
+      return false;
+    }
+  }
+
+  // order of the shape function of the particles
+  if (parameter.contains("order")) {
+    if (kind == ModelKind::Qntf) {
+      error << "Hybrid `order` applies only to the model \"hybrid\"\n";
+      return false;
+    }
+    const auto& value = parameter["order"];
+    if (!value.is_number_integer() || value.get<int>() < 1 || value.get<int>() > 4) {
+      error << "Hybrid `order` (of the shape function) must be 1, 2, 3 or 4\n";
       return false;
     }
   }
