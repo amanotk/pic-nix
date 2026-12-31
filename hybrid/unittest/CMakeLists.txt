@@ -156,7 +156,7 @@ function(add_hybrid_mpi_test name target nproc)
 endfunction()
 
 foreach(target IN ITEMS test_hybrid_boundary test_hybrid_particle_transfer test_hybrid_moment_parallel
-                        test_hybrid_ohm_parallel)
+                        test_hybrid_ohm_parallel test_hybrid_profile)
   add_executable(${target} ${target}.cpp)
   target_link_libraries(${target} PRIVATE Catch2::Catch2 hybrid_obj_parallel hybrid)
   add_hybrid_mpi_test(${target}_np2 ${target} 2)
@@ -967,6 +967,28 @@ if(TARGET hybrid_mrx)
     DEPENDS ${name}_run
     PASS_REGULAR_EXPRESSION "iterations=[0-9] converged=true"
   )
+
+  # the resource and load diagnostics and the times of every process, every 5 of 20 steps
+  add_executable(hybrid_check_records hybrid_check_records.cpp)
+  target_link_libraries(hybrid_check_records PRIVATE hybrid)
+  set(name test_hybrid_mrx_records_np4)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 4 $<TARGET_FILE:hybrid_mrx>
+      -c ${HYBRID_CONFIG_DIR}/hybrid/mrx_records.toml -t 0.0999
+  )
+  set_tests_properties(${name}_run PROPERTIES
+    DEPENDS ${name}_prepare
+    LABELS MPI
+    PROCESSORS 4
+    TIMEOUT 60
+    WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(NAME ${name} COMMAND hybrid_check_records ${tmpdir}/data 4 16 4)
+  set_tests_properties(${name} PROPERTIES DEPENDS ${name}_run)
 endif()
 
 if(TARGET hybrid_shock)

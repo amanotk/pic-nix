@@ -423,6 +423,11 @@ void HybridChunk::particle_boundary_end()
   end_bc_exchange(mpibufvec[BoundaryParticle], halo);
 }
 
+void HybridChunk::particle_boundary_wait()
+{
+  wait_bc_exchange(mpibufvec[BoundaryParticle]);
+}
+
 bool HybridChunk::particle_boundary_probe(bool wait)
 {
   if (!wait) {
@@ -614,6 +619,11 @@ void HybridChunk::halo_begin(const HaloRequest& request)
 void HybridChunk::halo_end(const HaloRequest& request)
 {
   with_halo_array(*this, request, [&](auto& array) { boundary_end(array, request.mode); });
+}
+
+void HybridChunk::halo_wait(const HaloRequest& request)
+{
+  wait_bc_exchange(mpibufvec[request.mode]);
 }
 
 void HybridChunk::halo_unpack(const HaloRequest& request)

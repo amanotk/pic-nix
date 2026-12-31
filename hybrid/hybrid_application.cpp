@@ -12,6 +12,9 @@
 #include "diag/particle.hpp"
 #include "ohm/hybrid_ohm_factory.hpp"
 
+#include "nix/diag/load.hpp"
+#include "nix/diag/resource.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -28,6 +31,9 @@
 
 namespace hybrid
 {
+using LoadDiag     = nix::LoadDiag<HybridDiag, HybridPacker>;
+using ResourceDiag = nix::ResourceDiag<HybridDiag>;
+
 nix::Application::PtrChunk HybridApplicationInterface::create_chunk(Dims3D dims, Bool3D has_dim,
                                                                     int id)
 {
@@ -136,7 +142,7 @@ void HybridApplication::initialize_diagnostic()
     for (const auto& diagnostic : cfgparser->get_diagnostic()) {
       const std::string name = diagnostic.value("name", std::string{});
       if (name == FieldDiag::diag_name || name == FluidDiag::diag_name ||
-          name == ParticleDiag::diag_name) {
+          name == ParticleDiag::diag_name || name == LoadDiag::diag_name) {
         prefixes.insert(diagnostic.value("prefix", name));
       }
     }
@@ -150,6 +156,8 @@ void HybridApplication::initialize_diagnostic()
   diagvec.push_back(std::make_unique<FieldDiag>(interface));
   diagvec.push_back(std::make_unique<FluidDiag>(interface));
   diagvec.push_back(std::make_unique<ParticleDiag>(interface));
+  diagvec.push_back(std::make_unique<LoadDiag>(interface));
+  diagvec.push_back(std::make_unique<ResourceDiag>(interface));
 }
 
 ChunkRange HybridApplication::chunks()
@@ -169,18 +177,21 @@ bool HybridApplication::is_root() const
 
 void HybridApplication::allreduce_sum(float64* values, int count)
 {
+  StageProfile::WaitScope wait(profile_);
   MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 }
 
 int64 HybridApplication::allreduce_sum(int64 value)
 {
-  int64 global = 0;
+  StageProfile::WaitScope wait(profile_);
+  int64                   global = 0;
   MPI_Allreduce(&value, &global, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
   return global;
 }
 
 void HybridApplication::allreduce_max(float64* values, int count)
 {
+  StageProfile::WaitScope wait(profile_);
   MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
 }
 
@@ -223,6 +234,12 @@ void HybridApplication::exchange_halo(std::initializer_list<HaloRequest> request
   }
   for (auto& chunk_ptr : chunkvec) {
     auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
+    {
+      StageProfile::WaitScope wait(profile_);
+      for (const auto& request : requests) {
+        chunk.halo_wait(request);
+      }
+    }
     for (const auto& request : requests) {
       chunk.halo_end(request);
     }
@@ -249,6 +266,10 @@ void HybridApplication::setup_chunks()
   model_ = make_model(cfgparser->get_parameter());
   check_chunk_model();
   read_push_configuration();
+  // the examples have set the particles after the first estimate of the load
+  for (auto& chunk_ptr : chunkvec) {
+    chunk_ptr->reset_load();
+  }
   attach_workspaces();
   set_chunk_communicators();
   // a restart keeps the loaded entropy
@@ -296,6 +317,19 @@ void HybridApplication::read_push_configuration()
 
   // scheme of the model (normalize_parameters checks the `scheme` key against it)
   scheme_ = make_scheme(model_);
+
+  // sampling of the times of every process
+  const auto application = cfgparser->get_application();
+  if (!performance_.configure(application)) {
+    throw std::invalid_argument("invalid `application.performance` configuration");
+  }
+  if (application.contains("performance")) {
+    const auto rank = application["performance"].value("rank", json("stats"));
+    if (rank != "stats" && rank != "full") {
+      throw std::invalid_argument("`rank` of `application.performance` must be stats or full");
+    }
+    performance_full_ = rank == "full";
+  }
 
   // Ohm's law solver and CFL limit
   ohm_config_.name           = parameter.value("ohm_solver", std::string("cg"));
@@ -501,11 +535,18 @@ void HybridApplication::migrate_particles()
     chunk.particle_boundary_pack();
     chunk.particle_boundary_begin();
   }
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).particle_boundary_probe(true);
+  {
+    StageProfile::WaitScope wait(profile_);
+    for (auto& chunk_ptr : chunkvec) {
+      static_cast<HybridChunk&>(*chunk_ptr).particle_boundary_probe(true);
+    }
   }
   for (auto& chunk_ptr : chunkvec) {
     auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
+    {
+      StageProfile::WaitScope wait(profile_);
+      chunk.particle_boundary_wait();
+    }
     chunk.particle_boundary_end();
     chunk.particle_boundary_unpack();
     chunk.reset_load();
@@ -561,5 +602,11 @@ void HybridApplication::push()
   // wall-clock time of the push and of its stages on this rank
   json log = {{"elapsed", nix::wall_clock() - wclock1}, {"stage", profile_.get_elapsed()}};
   logger->append(curstep, "push", log);
+
+  // the times of every process on the sampled steps
+  if (performance_.is_sample(curstep)) {
+    json performance = gather_profile(profile_, performance_full_);
+    logger->append(curstep, "performance", performance);
+  }
 }
 } // namespace hybrid
