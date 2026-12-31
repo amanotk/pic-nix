@@ -70,18 +70,25 @@ public:
 
   ///
   /// @brief resize particle array
+  /// @param np_required number of particles that must fit
+  /// @note Reallocation is slow, since a large freed array returns to the OS (see memory.hpp), and
+  /// the other processes wait for it. The arrays are therefore kept while they are large enough,
+  /// but not larger than needed by more than 5 %, and are otherwise allocated with 2 % to spare.
+  /// They always have room for np_required particles afterwards, however large it is.
   ///
   void resize(int np_required)
   {
-    //
-    // resize should not be performed either of the following conditions are met:
-    //
-    // (1) np_new is equal to the original (no need to resize)
-    // (2) np_new is smaller than the current active particle number (erroneous!)
-    //
-    int np_new = Particle::round_up_alloc(np_required); // round up to alloc_unit
+    const int np_min = Particle::round_up_alloc(np_required);
+    const int np_max = Particle::round_up_alloc(np_required + np_required / 20);
+    const int np_new = Particle::round_up_alloc(np_required + np_required / 50);
 
-    if (np_new == Np_total || np_new <= Np) {
+    // large enough, and not too large
+    if (np_min <= Np_total && Np_total <= np_max) {
+      return;
+    }
+
+    // smaller than the current active particle number (erroneous!)
+    if (np_min <= Np) {
       return;
     }
 

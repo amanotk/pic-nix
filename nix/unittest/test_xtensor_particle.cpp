@@ -230,6 +230,83 @@ TEST_CASE("CreateParticle")
 }
 
 //
+// resize particle
+//
+TEST_CASE("ResizeParticle")
+{
+  MockChunk chunk(4, 4, 4);
+  Particle  particle(1000, chunk);
+
+  // number the active particles, and check that they survive a resize
+  const auto set_values = [&]() {
+    for (int ip = 0; ip < particle.Np; ip++) {
+      for (int k = 0; k < Particle::Nc; k++) {
+        particle.xu(ip, k) = ip * Particle::Nc + k;
+      }
+      particle.gindex(ip) = ip;
+    }
+  };
+  const auto check = [&](int np_required) {
+    const size_t capacity = particle.Np_total;
+    REQUIRE(particle.Np_total >= np_required);
+    REQUIRE(particle.Np_total <= Particle::round_up_alloc(np_required + np_required / 20));
+    REQUIRE(particle.xu.size() == capacity * Particle::Nc);
+    REQUIRE(particle.xv.size() == capacity * Particle::Nc);
+    REQUIRE(particle.gindex.size() == capacity);
+    bool match = true;
+    for (int ip = 0; ip < particle.Np; ip++) {
+      for (int k = 0; k < Particle::Nc; k++) {
+        match = match && particle.xu(ip, k) == ip * Particle::Nc + k;
+      }
+      match = match && particle.gindex(ip) == ip;
+    }
+    REQUIRE(match);
+  };
+
+  SECTION("always enough room, also for sudden bursts")
+  {
+    std::mt19937_64 engine(1234);
+    uniform_rand    rand(0.0, 1.0);
+
+    particle.Np = 1000;
+    for (int i = 0; i < 300; i++) {
+      set_values();
+      // mostly small fluctuations, sometimes many times more particles
+      const float64 ratio    = i % 10 == 0 ? 20.0 * rand(engine) : 0.1 * rand(engine);
+      const int     incoming = static_cast<int>(ratio * particle.Np);
+      particle.resize(particle.Np + incoming);
+      check(particle.Np + incoming);
+      // some of them stay
+      particle.Np = 1 + static_cast<int>(rand(engine) * std::min(particle.Np + incoming, 20000));
+    }
+  }
+
+  SECTION("the arrays are kept for small fluctuations")
+  {
+    particle.Np = 90000;
+    particle.resize(100000);
+    const float64* data = particle.xu.data();
+    for (int np : {101000, 99000, 101900, 98000, 100000}) {
+      particle.resize(np);
+      REQUIRE(particle.xu.data() == data);
+    }
+  }
+
+  SECTION("the arrays shrink")
+  {
+    particle.Np = 10;
+    particle.resize(100000);
+    particle.resize(5000);
+    set_values();
+    check(5000);
+    // smaller than the number of active particles
+    particle.Np = 5000;
+    particle.resize(100);
+    REQUIRE(particle.Np_total >= 5000);
+  }
+}
+
+//
 // swap particle
 //
 TEST_CASE("SwapParticle")
