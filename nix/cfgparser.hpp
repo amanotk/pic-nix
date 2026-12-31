@@ -40,6 +40,8 @@ protected:
   }
 
 public:
+  virtual ~CfgParser() = default;
+
   json get_root() const
   {
     return root;
