@@ -61,6 +61,7 @@ set(SERIAL_EXECS
 	test_xtensor_halo3d
 	test_xtensor_packer3d
 	test_diag_resource
+	test_particle_selector
 	)
 
 add_library(obj_serial OBJECT test_serial.cpp)

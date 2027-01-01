@@ -12,9 +12,8 @@ empty.
 
 ## Diagnostics
 
-- Only the `history`, `field`, `fluid`, `particle`, `load`, and `resource`
-  diagnostics exist (see [Diagnostics](models.md#diagnostics)). There is no
-  `pickup_tracker`, `tracker`, or `ascent` diagnostic.  
+- There is no `ascent` diagnostic (see [Diagnostics](models.md#diagnostics) for
+  those that exist).  
 - The [performance samples](models.md#performance-samples) have their own
   layout, which `picnix-log-analyze` skips.  
 - `history.txt` records the magnetic energy, the energies of the electron and
@@ -22,7 +21,8 @@ empty.
   energy or divergence errors. Their sum is the total energy of the model,
   which neglects the electric energy.  
 - The output is read with `picnix.hybrid.Run`, which returns named arrays (see
-  [Reading the Output](../reading.md)). The other `picnix` tools,
+  [Reading the Output](../reading.md)). Unlike `picnix.pic.Run`, it does so for
+  the `tracker` diagnostic as well. The other `picnix` tools,
   such as `picnix-hdf5-convert`, have not been tested with Hybrid output.  
 
 ## Configuration

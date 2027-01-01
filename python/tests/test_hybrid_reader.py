@@ -204,3 +204,30 @@ def test_unknown_step_raises(tmp_path, prefix):
     run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
     with pytest.raises(Exception):
         run.read_at(prefix, 99)
+
+
+def test_tracker_ids_have_no_mark(tmp_path):
+    profile = make_run(tmp_path, NS)
+    rows = particles(1, 4)
+    ids = np.array([-7, -3, -(2**40) - 1, -12])
+    rows[:, 6] = ids.astype("<i8").view("<f8")
+    write_step(
+        tmp_path / "data" / "orbit", "tracker", 2, {"up01": rows}, chunk_id_range=False
+    )
+    config = msgpack.unpackb(profile.read_bytes())
+    config["configuration"]["diagnostic"].append(
+        {"name": "tracker", "prefix": "orbit", "species": 1}
+    )
+    profile.write_bytes(msgpack.packb(config))
+
+    data = picnix.hybrid.Run(str(profile)).read_at("orbit", 2)
+    assert len(data) == 1
+    assert set(data[0]) == {"x", "u", "id"}
+    np.testing.assert_array_equal(data[0]["x"], rows[:, 0:3])
+    np.testing.assert_array_equal(data[0]["u"], rows[:, 3:6])
+    assert data[0]["id"].dtype == np.uint64
+    np.testing.assert_array_equal(data[0]["id"], -ids)
+
+    # the raw reader keeps the mark
+    raw = picnix.Run(str(profile)).read_at("orbit", 2)["up01"]
+    np.testing.assert_array_equal(raw[:, 6].copy().view(np.int64), ids)

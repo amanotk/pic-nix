@@ -6,6 +6,8 @@
 
 import re
 
+import numpy as np
+
 from .diag_storage import JsonDiagStorage, reinterpret_particle_id
 from .run import Run
 
@@ -57,6 +59,25 @@ def particles(run, prefix, step):
 def read_particles(run, prefix, step, data):
     """reader of the ``particle`` diagnostic for ``NamedRun._readers``"""
     return particles(run, prefix, step)
+
+
+def tracker(run, prefix, step, data):
+    """converter of the ``tracker`` diagnostic for ``NamedRun._converters``
+
+    The same list as ``particles()``, with one dict for the species of the diagnostic.
+    The stored IDs are negative, which marks the tracker particles; ``id`` holds the
+    IDs without the sign, as they were before the particles were marked.
+    """
+    return [
+        {
+            "x": rows[:, 0:3],
+            "u": rows[:, 3:6],
+            "id": np.abs(reinterpret_particle_id(rows[:, -1]).view(np.int64)).view(
+                np.uint64
+            ),
+        }
+        for _, _, rows in _species_items(data)
+    ]
 
 
 class NamedRun(Run):

@@ -14,6 +14,7 @@
 
 #include "nix/diag/load.hpp"
 #include "nix/diag/resource.hpp"
+#include "nix/diag/tracker.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,8 +32,10 @@
 
 namespace hybrid
 {
-using LoadDiag     = nix::LoadDiag<HybridDiag, HybridPacker>;
-using ResourceDiag = nix::ResourceDiag<HybridDiag>;
+using LoadDiag          = nix::LoadDiag<HybridDiag, HybridPacker>;
+using ResourceDiag      = nix::ResourceDiag<HybridDiag>;
+using PickupTrackerDiag = nix::PickupTrackerDiag<HybridDiag, HybridPacker>;
+using TrackerDiag       = nix::TrackerDiag<HybridDiag, HybridPacker>;
 
 nix::Application::PtrChunk HybridApplicationInterface::create_chunk(Dims3D dims, Bool3D has_dim,
                                                                     int id)
@@ -142,7 +145,8 @@ void HybridApplication::initialize_diagnostic()
     for (const auto& diagnostic : cfgparser->get_diagnostic()) {
       const std::string name = diagnostic.value("name", std::string{});
       if (name == FieldDiag::diag_name || name == FluidDiag::diag_name ||
-          name == ParticleDiag::diag_name || name == LoadDiag::diag_name) {
+          name == ParticleDiag::diag_name || name == LoadDiag::diag_name ||
+          TrackerDiag::match_name(name)) {
         prefixes.insert(diagnostic.value("prefix", name));
       }
     }
@@ -158,6 +162,8 @@ void HybridApplication::initialize_diagnostic()
   diagvec.push_back(std::make_unique<ParticleDiag>(interface));
   diagvec.push_back(std::make_unique<LoadDiag>(interface));
   diagvec.push_back(std::make_unique<ResourceDiag>(interface));
+  diagvec.push_back(std::make_unique<PickupTrackerDiag>(interface));
+  diagvec.push_back(std::make_unique<TrackerDiag>(interface));
 }
 
 ChunkRange HybridApplication::chunks()

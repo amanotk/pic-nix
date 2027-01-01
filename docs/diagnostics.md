@@ -124,14 +124,22 @@ steps. Both entries must use the same `species` index.
 | `ymin`, `ymax` | Full y range | Inclusive y selection. |
 | `zmin`, `zmax` | Full z range | Inclusive z selection. |
 | `fraction` | `0.0` | Probability of marking a particle inside the spatial selection. |
+| `random_seed` | `0` | Seed of the random choice of that fraction. |
+
+The choice depends only on the particle ID and `random_seed`, not on the number
+of processes, so the same run marks the same particles again. Marking in the
+same region at later steps therefore adds only particles that have entered it.
+Use another `random_seed` for a different choice. A particle with the ID zero
+is never marked.  
 
 Because the default fraction is zero, selection requires an explicit positive
-value:  
+value. This example marks particles once, at the first step, and then follows
+them:  
 
 ```toml
 [[diagnostic]]
   name = "pickup_tracker"
-  interval = 1000
+  end = 0
   species = 0
   xmin = 0.0
   xmax = 100.0
@@ -143,8 +151,14 @@ value:
   species = 0
 ```
 
-Once marked, a particle remains marked. The `tracker` entry accepts only the
-common scheduling keys and `species`.  
+Once marked, a particle remains marked, also after a restart. The `tracker`
+entry accepts only the common scheduling keys and `species`. To track several
+species, add a pair of entries for each and give every `tracker` its own
+`prefix`. Place `pickup_tracker` before `tracker`, since the entries are
+processed in order.  
+
+The mark is the sign of the particle ID: the IDs of marked particles are
+negative in the `tracker` output and in later `particle` output.  
 
 ## Ascent in-situ processing
 

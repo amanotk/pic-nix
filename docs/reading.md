@@ -12,8 +12,8 @@ Open a run through the reader of its module, passing
 | Fully kinetic PIC | `picnix.Run` | the datasets as stored (`uf`, `um`, `upNN`) |
 
 `read_at(prefix, step)` returns the data of one output step. The named
-readers return the arrays below; any other diagnostic, such as `load` or
-`tracker`, is returned as stored. The arrays are views of the data read from
+readers return the arrays below; any other diagnostic, such as `load` (or
+`tracker` in PIC), is returned as stored. The arrays are views of the data read from
 the files, so naming them costs no copy. `picnix.Run` keeps the stored
 datasets for existing PIC scripts.  
 
@@ -87,6 +87,33 @@ species, in species order:
 | `id` | `(Np,)` | 64-bit particle ID |
 
 Hybrid without kinetic species returns an empty list.  
+
+## Tracker particles
+
+`picnix.hybrid.Run` returns the `tracker` diagnostic as a list with one dict,
+that of the species of the diagnostic, with the keys of the table above. `id` is
+the ID without the negative sign that marks a
+[tracker particle](diagnostics.md#particle-tracking). The order of the particles
+changes from step to step, so sort them by ID to follow each one:  
+
+```python
+import numpy as np
+import picnix
+
+run = picnix.hybrid.Run("data/profile.msgpack")
+orbit = []
+for step in run.get_step("tracker"):
+    particle = run.read_at("tracker", step)[0]
+    orbit.append(particle["x"][np.argsort(particle["id"])])
+x = np.stack(orbit)                 # (number of steps, Np, 3)
+```
+
+This needs the same particles at every step: mark them only once, before the
+first `tracker` output, and note that particles can leave through an open
+boundary.  
+
+`picnix.pic.Run` and `picnix.Run` return the stored dataset `upNN` of shape
+`(Np, 7)`, whose last column holds the bits of the negative 64-bit ID.  
 
 ## Derived quantities
 

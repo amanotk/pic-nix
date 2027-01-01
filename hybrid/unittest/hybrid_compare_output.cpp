@@ -17,7 +17,8 @@
 /// where the maximum runs over the dataset. The default `rtol = 0` requires bitwise-identical
 /// values. Setting the environment variable `HYBRID_COMPARE_EXACT=1` forces `rtol = 0`, except
 /// for `--fixed-rtol R`, which sets rtol for outputs that cannot agree bitwise (e.g. runs with
-/// different Ohm's law solvers). Any non-finite value fails the comparison.
+/// different Ohm's law solvers). Any non-finite value fails the comparison. The last column of the
+/// particle datasets `upNN` [Np, 7] holds 64-bit integer IDs, which must always be identical.
 ///
 /// Exit status: 0 if the outputs match, 1 if they differ, 2 on a usage or I/O error.
 ///
@@ -169,6 +170,44 @@ bool compare_dataset(const std::string& name, const std::vector<double>& a,
   return status;
 }
 
+/// whether a dataset holds particles, with the ID in the last column
+bool is_particle_dataset(const std::string& name, const json& entry)
+{
+  const auto& shape = entry.at("shape");
+  return name.rfind("up", 0) == 0 && shape.size() == 2 && shape[1].get<int>() == 7;
+}
+
+/// compare the IDs of two particle datasets and set them to zero, since the value of an ID as a
+/// floating-point number has no meaning (a negative ID, that of a tracker particle, is a NaN);
+/// datasets without particles fail, since they would compare nothing
+bool compare_particle_id(const std::string& name, std::vector<double>& a, std::vector<double>& b)
+{
+  size_t num_diff   = 0;
+  size_t num_marked = 0;
+
+  if (a.empty()) {
+    std::cout << "  FAIL  " << name << ": no particles" << std::endl;
+    return false;
+  }
+
+  for (size_t i = 6; i < a.size(); i += 7) {
+    int64_t id_a = 0;
+    int64_t id_b = 0;
+    std::memcpy(&id_a, &a[i], sizeof(id_a));
+    std::memcpy(&id_b, &b[i], sizeof(id_b));
+    num_diff += id_a != id_b ? 1 : 0;
+    num_marked += id_a < 0 ? 1 : 0;
+    a[i] = 0;
+    b[i] = 0;
+  }
+
+  std::cout << (num_diff == 0 ? "  ok    " : "  FAIL  ") << name << ": " << a.size() / 7
+            << " particle IDs (" << num_marked << " negative), " << num_diff << " differ"
+            << std::endl;
+
+  return num_diff == 0;
+}
+
 /// compare one diagnostic of the two outputs: 0 if they match, 1 if they differ, 2 on an error
 int compare_diag(const std::string& dir_a, const std::string& dir_b, int step, double rtol)
 {
@@ -210,6 +249,9 @@ int compare_diag(const std::string& dir_a, const std::string& dir_b, int step, d
                 << b.dataset[name].at("shape") << std::endl;
       status = false;
       continue;
+    }
+    if (is_particle_dataset(name, entry)) {
+      status = compare_particle_id(name, a.values[name], b.values[name]) && status;
     }
     status = compare_dataset(name, a.values[name], b.values[name], rtol) && status;
   }
