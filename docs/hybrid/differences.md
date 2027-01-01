@@ -12,8 +12,8 @@ empty.
 
 ## Diagnostics
 
-- There is no `ascent` diagnostic (see [Diagnostics](models.md#diagnostics) for
-  those that exist).  
+- The `ascent` diagnostic publishes the fluids and no raw fields (see
+  [Ascent](../picnix/ascent.md#hybrid)).  
 - The [performance samples](models.md#performance-samples) have their own
   layout, which `picnix-log-analyze` skips.  
 - `history.txt` records the magnetic energy, the energies of the electron and

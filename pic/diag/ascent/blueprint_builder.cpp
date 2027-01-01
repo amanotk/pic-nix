@@ -5,8 +5,6 @@
 #include "nix/xtensor/xtensor_packer3d.hpp"
 
 #include <cstddef>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -24,55 +22,6 @@ std::size_t element_count(const DomainView& view)
   return static_cast<std::size_t>(view.local_cell_shape_zyx[0]) *
          static_cast<std::size_t>(view.local_cell_shape_zyx[1]) *
          static_cast<std::size_t>(view.local_cell_shape_zyx[2]);
-}
-
-std::string indexed_name(const char* prefix, std::size_t index)
-{
-  std::ostringstream stream;
-  stream << prefix << std::setfill('0') << std::setw(2) << index;
-  return stream.str();
-}
-
-void add_owned_component(BlueprintPublication& publication, conduit::Node& domain,
-                         const std::string& field_name, std::string_view component,
-                         std::vector<float64>&& values)
-{
-  auto& buffer = publication.buffers.emplace_back(std::move(values));
-  domain["fields"][field_name]["values"][std::string(component)].set_external(
-      buffer.data(), static_cast<conduit::index_t>(buffer.size()));
-}
-
-void add_owned_scalar(BlueprintPublication& publication, conduit::Node& domain,
-                      const std::string& field_name, std::vector<float64>&& values)
-{
-  auto& buffer = publication.buffers.emplace_back(std::move(values));
-  domain["fields"][field_name]["values"].set_external(buffer.data(),
-                                                      static_cast<conduit::index_t>(buffer.size()));
-}
-
-void configure_cell_mesh(conduit::Node& domain, const DomainView& view)
-{
-  const int nz           = view.local_cell_shape_zyx[0];
-  const int ny           = view.local_cell_shape_zyx[1];
-  const int nx           = view.local_cell_shape_zyx[2];
-  auto&     coordset     = domain["coordsets/cell_coords"];
-  coordset["type"]       = "uniform";
-  coordset["dims/i"]     = nx + 1;
-  coordset["origin/x"]   = view.physical_origin_xyz[0];
-  coordset["spacing/dx"] = view.spacing_xyz[0];
-  if (view.dimension >= 2) {
-    coordset["dims/j"]     = ny + 1;
-    coordset["origin/y"]   = view.physical_origin_xyz[1];
-    coordset["spacing/dy"] = view.spacing_xyz[1];
-  }
-  if (view.dimension >= 3) {
-    coordset["dims/k"]     = nz + 1;
-    coordset["origin/z"]   = view.physical_origin_xyz[2];
-    coordset["spacing/dz"] = view.spacing_xyz[2];
-  }
-
-  domain["topologies/cell_mesh/type"]     = "uniform";
-  domain["topologies/cell_mesh/coordset"] = "cell_coords";
 }
 
 void add_centered_fields(BlueprintPublication& publication, conduit::Node& domain,
@@ -99,11 +48,9 @@ void add_centered_fields(BlueprintPublication& publication, conduit::Node& domai
           }
         }
       }
-      const auto field_name                       = component < 3 ? "E" : "B";
-      domain["fields"][field_name]["association"] = "element";
-      domain["fields"][field_name]["topology"]    = "cell_mesh";
-      add_owned_component(publication, domain, field_name, vector_components[component % 3],
-                          std::move(values));
+      const auto field_name = component < 3 ? "E" : "B";
+      publication.add_component(domain, field_name, std::string(vector_components[component % 3]),
+                                std::move(values));
     }
   }
 
@@ -129,10 +76,9 @@ void add_centered_fields(BlueprintPublication& publication, conduit::Node& domai
         }
       }
       const auto field_name =
-          indexed_name("um", species) + "_" + std::string(moment_components[component]);
-      domain["fields"][field_name]["association"] = "element";
-      domain["fields"][field_name]["topology"]    = "cell_mesh";
-      add_owned_scalar(publication, domain, field_name, std::move(values));
+          nix::AscentPublication::indexed_name("um", static_cast<int>(species)) + "_" +
+          std::string(moment_components[component]);
+      publication.add_scalar(domain, field_name, std::move(values));
     }
   }
 }
@@ -163,20 +109,14 @@ void add_raw_arrays(conduit::Node& domain, const DomainView& view)
   domain["pic/neighbors/neighbor_ranks"].set(view.neighbor_ranks.data(),
                                              view.neighbor_ranks.size());
 }
+} // namespace
 
-void add_particles(conduit::Node& domain, const DomainView& view)
+void BlueprintBuilder::prepare(PicApplicationInterface& interface, const Options& options)
 {
-  for (std::size_t species = 0; species < view.particles.size(); species++) {
-    const auto& particle = view.particles[species];
-    if (particle.data == nullptr || particle.np_active == 0) {
-      continue;
-    }
-    const auto count = static_cast<conduit::index_t>(particle.np_active * 7);
-    domain["pic/particles"][indexed_name("particle", species)]["xu"].set_external(particle.data,
-                                                                                  count);
+  if (options.mass_current || options.energy_momentum) {
+    interface.calculate_moment();
   }
 }
-} // namespace
 
 BlueprintPublication BlueprintBuilder::build(const std::vector<PicChunk*>& chunks, int cycle,
                                              float64 time, const json& configuration,
@@ -200,24 +140,23 @@ BlueprintPublication BlueprintBuilder::build(const std::vector<PicChunk*>& chunk
     }
 
     DomainView view(*chunk, cycle, time);
-    auto&      domain         = publication.node["domain_" + std::to_string(view.domain_id)];
-    domain["state/domain_id"] = view.domain_id;
-    domain["state/cycle"]     = cycle;
-    domain["state/time"]      = time;
+    auto&      domain = publication.add_domain(*chunk, cycle, time);
 
-    configure_cell_mesh(domain, view);
     add_centered_fields(publication, domain, view, options);
     if (options.raw_fields) {
       add_raw_arrays(domain, view);
     }
     if (options.raw_particles) {
-      add_particles(domain, view);
+      for (std::size_t species = 0; species < view.particles.size(); species++) {
+        const auto& particle = view.particles[species];
+        publication.add_particles(domain, static_cast<int>(species), particle.data,
+                                  particle.np_active);
+      }
     }
   }
 
   auto& owner = publication.node["domain_" + std::to_string(chunks.front()->get_id())];
-  owner["pic/boundary_margin"] = boundary_margin;
-  owner["pic/config"]          = configuration.dump();
+  publication.add_metadata(owner, boundary_margin, configuration);
 
   return publication;
 }
