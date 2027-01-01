@@ -18,7 +18,11 @@
 
 - ``"particle"``: a list with one dict per kinetic species, holding the position ``x``
   and the velocity ``u`` (both of shape ``(Np, 3)``) and the particle IDs ``id``
-  (``(Np,)``).
+  (``(Np,)``);
+- ``"tracker"``: a list with the same dict for the species of the diagnostic, with the
+  tracker particles in no particular order; ``id`` is the ID of a particle before it was
+  marked. With ``field = true`` it also holds the electric and magnetic fields ``E`` and
+  ``B`` at the particles (``(Np, 3)``).
 
 Any other diagnostic is returned as by ``picnix.Run``. The arrays are views of the data
 read from the files, except the particle IDs. ``picnix.moment`` derives the bulk
@@ -51,9 +55,8 @@ def _fluid(run, prefix, step, data):
 
 
 class Run(_named.NamedRun):
-    """Hybrid run: the output of the ``field``, ``fluid`` and ``particle`` diagnostics
-    with
-    named arrays"""
+    """Hybrid run: the output of the ``field``, ``fluid``, ``particle`` and ``tracker``
+    diagnostics with named arrays"""
 
-    _converters = {"field": _field, "fluid": _fluid}
+    _converters = {"field": _field, "fluid": _fluid, "tracker": _named.tracker}
     _readers = {"particle": _named.read_particles}

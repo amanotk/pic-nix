@@ -2,11 +2,14 @@
 #include "engine/interpolation.hpp"
 #include "engine/moment.hpp"
 #include "engine/particle.hpp"
+#include "engine/particle_field.hpp"
 #include "hybrid_chunk.hpp"
+#include "scheme/scheme.hpp"
 #include "test_hybrid_data.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <array>
 #include <cstdint>
@@ -142,6 +145,98 @@ TEST_CASE("collocated interpolation reproduces uniform and linear fields")
     REQUIRE(field[component] == Catch::Approx(component + linear_value).margin(1.0e-13));
     REQUIRE(field[component + 3] == Catch::Approx(component + 3 + linear_value).margin(1.0e-13));
   }
+}
+
+TEST_CASE("field at selected particles is the field of the push without its resistive part")
+{
+  const std::string scheme = GENERATE("pcc2", "ab3");
+  const bool        is_3d  = GENERATE(true, false);
+  const int         order  = GENERATE(1, 2, 3, 4);
+  const float64     eta    = GENERATE(0.0, 0.3);
+  INFO(scheme << ", 3D " << is_3d << ", order " << order << ", eta " << eta);
+
+  const float64       light_speed = 10.0;
+  const Dims3D        dims        = {is_3d ? 4 : 1, is_3d ? 4 : 1, 4};
+  const Bool3D        has_dim     = {is_3d, is_3d, true};
+  const int           offset[3]   = {0, 0, 0};
+  const int           global[3]   = {dims[0], dims[1], dims[2]};
+  nix::json           config      = {{"Ns", 2},     {"cc", light_speed}, {"gamma", 5.0 / 3.0},
+                                     {"delh", 1.0}, {"order", order},    {"option", nix::json::object()}};
+  hybrid::HybridChunk chunk(dims, has_dim);
+  chunk.set_global_context(offset, global);
+  chunk.setup(config);
+
+  // linear E, and quadratic B with the linear curl (2y, 2z, 2x), or (0, 0, 2x) in 1D
+  auto  data     = chunk.state();
+  auto& particle = *data.particles[1];
+  for (int iz = 0; iz < static_cast<int>(data.field_cell.shape()[0]); ++iz) {
+    for (int iy = 0; iy < static_cast<int>(data.field_cell.shape()[1]); ++iy) {
+      for (int ix = 0; ix < static_cast<int>(data.field_cell.shape()[2]); ++ix) {
+        const double x = particle.xmin + particle.delx * (ix - particle.Lbx + 0.5);
+        const double y = is_3d ? particle.ymin + particle.dely * (iy - particle.Lby + 0.5) : 0.0;
+        const double z = is_3d ? particle.zmin + particle.delz * (iz - particle.Lbz + 0.5) : 0.0;
+        for (int c = 0; c < 3; ++c) {
+          data.field_cell(iz, iy, ix, c) = c + 2.0 * x + 3.0 * y + 5.0 * z;
+        }
+        data.field_cell(iz, iy, ix, 3) = z * z;
+        data.field_cell(iz, iy, ix, 4) = x * x;
+        data.field_cell(iz, iy, ix, 5) = y * y;
+        // the corner of an index is the upper one of the cell
+        const double xc                     = x + 0.5;
+        const double yc                     = is_3d ? y + 0.5 : 0.0;
+        const double zc                     = is_3d ? z + 0.5 : 0.0;
+        data.field_staggered(iz, iy, ix, 3) = zc * zc;
+        data.field_staggered(iz, iy, ix, 4) = xc * xc;
+        data.field_staggered(iz, iy, ix, 5) = yc * yc;
+      }
+    }
+  }
+  const auto field_cell = data.field_cell;
+
+  // the particles reach the ghost cells on both sides; the second one is not selected
+  const double position[3][3] = {{0.05, 3.95, 0.1}, {1.0, 1.0, 1.0}, {3.9, 0.02, 2.6}};
+  particle.Np                 = 3;
+  for (int ip = 0; ip < 3; ++ip) {
+    for (int c = 0; c < 3; ++c) {
+      particle.xu(ip, c) = position[ip][c];
+    }
+  }
+
+  const std::vector<int> index = {2, 0};
+  std::vector<float64>   eb(12);
+
+  hybrid::Model model;
+  model.scheme      = scheme;
+  model.resistivity = eta * light_speed * light_speed;
+  const auto param  = hybrid::make_push_parameters(model, chunk, 0.01, 1.0);
+  const auto field  = hybrid::make_scheme(model)->get_particle_field(
+      chunk, param, hybrid::engine::get_shape_reach(order));
+  hybrid::engine::gather_particle_field(chunk, particle, field, index, eb.data());
+
+  for (int i = 0; i < 2; ++i) {
+    const double x       = position[index[i]][0];
+    const double y       = is_3d ? position[index[i]][1] : 0.0;
+    const double z       = is_3d ? position[index[i]][2] : 0.0;
+    const double curl[3] = {2 * y, 2 * z, 2 * x};
+    for (int c = 0; c < 3; ++c) {
+      const double electric = c + 2.0 * x + 3.0 * y + 5.0 * z - eta * light_speed * curl[c];
+      REQUIRE(eb[6 * i + c] == Catch::Approx(electric).margin(1.0e-11));
+    }
+
+    // the interpolation of a quadratic function adds the second moment of the shape function,
+    // which does not depend on the position for order 2 and higher
+    const double second = eb[6 * i + 4] - x * x;
+    REQUIRE(second >= 0.0);
+    REQUIRE(second <= 0.5);
+    if (order == 2) {
+      REQUIRE(second == Catch::Approx(0.25).margin(1.0e-11));
+    }
+    if (is_3d == false) {
+      REQUIRE(eb[6 * i + 3] == 0.0);
+      REQUIRE(eb[6 * i + 5] == 0.0);
+    }
+  }
+  REQUIRE(data.field_cell == field_cell);
 }
 
 TEST_CASE("particle push samples a nonuniform field after the first half drift")

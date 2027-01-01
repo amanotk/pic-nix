@@ -877,3 +877,82 @@ TEST_CASE("PicChunk vector kernels with many particles in a cell")
     run_many_particle_case({3, 3, 3}, {true, true, true});
   }
 }
+
+TEST_CASE("PicChunk gather_field gives the field that accelerates the particles")
+{
+  constexpr float64 delt = 0.1;
+  constexpr float64 q    = -0.7;
+  constexpr float64 m    = 1.3;
+
+  struct Case {
+    nix::Dims3D dims;
+    nix::Bool3D has_dim;
+  };
+  const std::vector<Case> cases = {{{1, 1, 8}, {false, false, true}},
+                                   {{1, 4, 4}, {false, true, true}},
+                                   {{3, 3, 3}, {true, true, true}}};
+
+  std::mt19937_64 engine(12345);
+  auto            rand = [&]() { return 2 * static_cast<float64>(engine() >> 11) * 0x1.0p-53 - 1; };
+
+  for (const auto& [dims, has_dim] : cases) {
+    for (const auto& option : make_smoke_options()) {
+      if (option.pusher != "Boris") {
+        continue;
+      }
+      INFO("options=" << smoke_tag_for_options(option) << " dims=" << dims[0] << dims[1]
+                      << dims[2]);
+
+      PicChunk chunk(dims, has_dim, 0);
+      setup_chunk(chunk, dims, option, 0.1);
+
+      // random fields, so that B changes in the half step before the push
+      auto data = chunk.get_internal_data();
+      for (auto& value : data.uf) {
+        value = 0.3 * rand();
+      }
+      for (auto& value : data.ff) {
+        value = 0.3 * rand();
+      }
+
+      std::vector<std::array<float64, nix::Particle::Nc>> particles;
+      for (int ip = 0; ip < 40; ip++) {
+        particles.push_back({has_dim[2] ? 0.5 * dims[2] * (1 + 0.99 * rand()) : 0.0,
+                             has_dim[1] ? 0.5 * dims[1] * (1 + 0.99 * rand()) : 0.0,
+                             has_dim[0] ? 0.5 * dims[0] * (1 + 0.99 * rand()) : 0.0, 0.5 * rand(),
+                             0.5 * rand(), 0.5 * rand(), -1.0 - ip});
+      }
+      init_particles(chunk, data, particles);
+      data.up[0]->q = q;
+      data.up[0]->m = m;
+      chunk.sort_particle(data.up);
+
+      const std::vector<int> index = {31, 0, 7, 39};
+      std::vector<float64>   eb(6 * index.size());
+      const auto             uf = copy_flat(data.uf);
+      const auto             xu = data.up[0]->xu;
+      chunk.gather_field(0, index, delt, eb.data());
+      REQUIRE(copy_flat(data.uf) == uf);
+
+      // the velocity push of the next step
+      chunk.push_bfd(0.5 * delt);
+      chunk.push_velocity(delt);
+
+      for (size_t i = 0; i < index.size(); i++) {
+        const float64 dt1  = 0.5 * q / m * delt;
+        float64       f[6] = {};
+        float64       u[3] = {};
+        for (int c = 0; c < 6; c++) {
+          f[c] = dt1 * eb[6 * i + c];
+        }
+        for (int c = 0; c < 3; c++) {
+          u[c] = xu(index[i], c + 3);
+        }
+        nix::primitives::push_boris(u[0], u[1], u[2], f[0], f[1], f[2], f[3], f[4], f[5], 1.0);
+        for (int c = 0; c < 3; c++) {
+          REQUIRE(u[c] == Catch::Approx(data.up[0]->xu(index[i], c + 3)).margin(1.0e-13));
+        }
+      }
+    }
+  }
+}

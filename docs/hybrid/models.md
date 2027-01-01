@@ -259,7 +259,7 @@ A checkpoint can only be restarted with the order with which it was written.
 
 ## Diagnostics
 
-Hybrid provides six diagnostics, scheduled with the common keys described in
+Hybrid provides eight diagnostics, scheduled with the common keys described in
 [Scheduling output](../framework/io.md#scheduling-output):  
 
 | Name | Output | Content |
@@ -268,6 +268,8 @@ Hybrid provides six diagnostics, scheduled with the common keys described in
 | `field` | `<basedir>/<prefix>/` | Electric and magnetic fields at cell centers. |
 | `fluid` | `<basedir>/<prefix>/` | Electron and ion fluids and, with `Ns > 0`, the moments of each kinetic species. |
 | `particle` | `<basedir>/<prefix>/` | Random samples of the particles of each kinetic species: position, velocity, and ID. |
+| `pickup_tracker` | None | Marks particles of a kinetic species for tracking, as in the PIC [particle tracking](../diagnostics.md#particle-tracking). |
+| `tracker` | `<basedir>/<prefix>/` | Position, velocity, and ID of the marked particles, and optionally the fields at them. |
 | `load` | `<basedir>/<prefix>/` | Estimated work of each chunk and the process that owns it, as in the PIC [load distribution](../diagnostics.md#load-distribution). |
 | `resource` | `resource.msgpack` | Chunks, memory, and load of each node or process, with the parameters of the PIC [resource use](../diagnostics.md#resource-use). |
 
@@ -279,13 +281,24 @@ own chunks with its rank as the random seed, so a sample depends on the number
 of processes; with `fraction = 1.0` every particle is written in chunk order.
 Without kinetic species (`Ns = 0`) `particle` writes nothing.  
 
-`field`, `fluid`, `particle`, and `load` are written in every `application.iomode`
+`pickup_tracker` and `tracker` have the parameters of the PIC
+[particle tracking](../diagnostics.md#particle-tracking), where `species` counts
+the kinetic species. The velocity is the particle velocity at the same time as
+the position, and with `field = true` the electric and magnetic fields are also
+those of this time. In a run with `resistivity` the electric field is
+$`\boldsymbol{E} - \eta \boldsymbol{J}`$, which accelerates the particles, and not
+the $`\boldsymbol{E}`$ of the `field` diagnostic. Next to a wall, where the push
+uses other values of $`\eta \boldsymbol{J}`$ outside of the domain, it can differ
+slightly from the field of the push. Without kinetic species they do nothing.  
+
+`field`, `fluid`, `particle`, `tracker`, and `load` are written in every `application.iomode`
 (see
 [Output location and I/O mode](../framework/io.md#output-location-and-io-mode)).
 With `iomode = "adios"`, which needs a build with `PICNIX_ENABLE_ADIOS2=ON`,
 each dataset becomes an ADIOS2 variable of the same name: `field_cell`,
-`fluid`, and `moment` are global arrays of the chunks, and `particle` writes
-`upNN` with the IDs in `upNN_id`, as in PIC. Read the diagnostics with
+`fluid`, and `moment` are global arrays of the chunks, and `particle` and
+`tracker` write `upNN` with the IDs in `upNN_id`, as in PIC (`tracker` also `ebNN`
+with `field = true`). Read the diagnostics with
 `picnix.hybrid.Run`; see [Reading the Output](../reading.md).  
 
 ## Performance samples

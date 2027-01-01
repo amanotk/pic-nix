@@ -20,6 +20,12 @@ public:
   {
     return operator()(chunk->state(), buffer, address);
   }
+
+  /// particles of a species, for the tracker diagnostics
+  static ParticlePtr& get_particle(HybridChunk* chunk, int species)
+  {
+    return chunk->state().particles[species];
+  }
 };
 } // namespace hybrid
 

@@ -402,30 +402,3 @@ TEST_CASE("XtensorPacker3D pack_particle respects index order")
     }
   }
 }
-
-TEST_CASE("XtensorPacker3D pack_tracer packs negative IDs only")
-{
-  XtensorPacker3D packer;
-  auto            particle = std::make_shared<XtensorParticle>();
-  particle->allocate(3, true);
-  particle->Np = 3;
-
-  for (int ip = 0; ip < 3; ++ip) {
-    for (int c = 0; c < Particle::Nc; ++c) {
-      particle->xu(ip, c) = static_cast<float64>(ip * 100 + c);
-    }
-  }
-
-  set_particle_id(*particle, 0, -1);
-  set_particle_id(*particle, 1, 42);
-  set_particle_id(*particle, 2, -7);
-
-  const size_t         expected_count = 2 * Particle::get_particle_size();
-  std::vector<uint8_t> buffer(expected_count, 0);
-  REQUIRE(packer.pack_tracer(particle, buffer.data(), 0) == expected_count);
-
-  auto* out = buffer.data();
-  REQUIRE(std::memcmp(out, &particle->xu(0, 0), Particle::get_particle_size()) == 0);
-  REQUIRE(std::memcmp(out + Particle::get_particle_size(), &particle->xu(2, 0),
-                      Particle::get_particle_size()) == 0);
-}

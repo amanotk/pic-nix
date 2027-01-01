@@ -6,6 +6,8 @@
 
 import re
 
+import numpy as np
+
 from .diag_storage import JsonDiagStorage, reinterpret_particle_id
 from .run import Run
 
@@ -57,6 +59,32 @@ def particles(run, prefix, step):
 def read_particles(run, prefix, step, data):
     """reader of the ``particle`` diagnostic for ``NamedRun._readers``"""
     return particles(run, prefix, step)
+
+
+def _tracker_id(data, name):
+    """IDs of the tracker particles of the dataset ``name`` without their mark"""
+    rows = data[name]
+    # single precision: the IDs have their own dataset
+    stored = data[f"{name}_id"] if f"{name}_id" in data else rows[:, -1]
+    return np.abs(reinterpret_particle_id(stored).view(np.int64)).view(np.uint64)
+
+
+def tracker(run, prefix, step, data):
+    """converter of the ``tracker`` diagnostic for ``NamedRun._converters``
+
+    The same list as ``particles()``, with one dict for the species of the diagnostic.
+    The stored IDs are negative, which marks the tracker particles; ``id`` holds the
+    IDs without the sign, as they were before the particles were marked. With
+    ``field = true`` the dict also holds the fields ``E`` and ``B`` at the particles.
+    """
+    result = []
+    for species, name, rows in _species_items(data):
+        item = {"x": rows[:, 0:3], "u": rows[:, 3:6], "id": _tracker_id(data, name)}
+        field = data.get(f"eb{species:02d}")
+        if field is not None:
+            item.update({"E": field[:, 0:3], "B": field[:, 3:6]})
+        result.append(item)
+    return result
 
 
 class NamedRun(Run):

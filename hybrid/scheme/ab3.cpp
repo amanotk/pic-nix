@@ -446,4 +446,31 @@ void HybridAb3Scheme::step(StepContext& context)
   component::solve_ohm(services, param, context.step, 1, model.electric_filter, context.ohm_log);
   component::commit_work_to_state(services);
 }
+
+nix::Array4D<float64> HybridAb3Scheme::get_particle_field(HybridChunk&          chunk,
+                                                          const PushParameters& param,
+                                                          int                   layer) const
+{
+  auto                  data  = chunk.state();
+  nix::Array4D<float64> field = data.field_cell;
+  if (param.eta > 0) {
+    const auto    stride      = chunk.get_stride();
+    const float64 coefficient = param.eta * param.fluid.light_speed;
+    with_corner_operator(chunk, [&](auto op) {
+      for (int iz = data.Lbz - layer * stride[0]; iz <= data.Ubz + layer * stride[0]; ++iz) {
+        for (int iy = data.Lby - layer * stride[1]; iy <= data.Uby + layer * stride[1]; ++iy) {
+          for (int ix = data.Lbx - layer * stride[2]; ix <= data.Ubx + layer * stride[2]; ++ix) {
+            float64 electric[num_vector_components];
+            op.curl_at_center(data.field_staggered, iz, iy, ix, field_component::magnetic_x,
+                              param.spacing, electric);
+            for (int c = 0; c < num_vector_components; ++c) {
+              field(iz, iy, ix, field_component::electric_x + c) -= coefficient * electric[c];
+            }
+          }
+        }
+      }
+    });
+  }
+  return field;
+}
 } // namespace hybrid

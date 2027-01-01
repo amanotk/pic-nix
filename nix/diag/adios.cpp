@@ -154,6 +154,7 @@ struct AdiosWriter::Impl {
   std::optional<adios2::Variable<std::int64_t>>          step_variable;
   std::optional<adios2::Variable<double>>                time_variable;
   std::map<std::string, adios2::Variable<double>>        double_variables;
+  std::map<std::string, adios2::Variable<float>>         float_variables;
   std::map<std::string, adios2::Variable<std::int32_t>>  int32_variables;
   std::map<std::string, adios2::Variable<std::uint64_t>> uint64_variables;
 
@@ -166,6 +167,12 @@ struct AdiosWriter::Impl {
 
   explicit Impl(std::shared_ptr<Diag::info_type> info) : info(std::move(info))
   {
+  }
+
+  bool has_variable(const std::string& name) const
+  {
+    return double_variables.count(name) != 0 || float_variables.count(name) != 0 ||
+           int32_variables.count(name) != 0 || uint64_variables.count(name) != 0;
   }
 };
 
@@ -257,8 +264,7 @@ void AdiosWriter::define_global_double(const std::string& name, const Dims& shap
   if (impl->io == nullptr || impl->engine != nullptr) {
     throw std::logic_error("ADIOS2 variables must be defined before opening the engine");
   }
-  if (impl->double_variables.count(name) != 0 || impl->int32_variables.count(name) != 0 ||
-      impl->uint64_variables.count(name) != 0) {
+  if (impl->has_variable(name)) {
     throw std::invalid_argument("duplicate ADIOS2 variable: " + name);
   }
 
@@ -272,8 +278,7 @@ void AdiosWriter::define_global_int32(const std::string& name, const Dims& shape
   if (impl->io == nullptr || impl->engine != nullptr) {
     throw std::logic_error("ADIOS2 variables must be defined before opening the engine");
   }
-  if (impl->double_variables.count(name) != 0 || impl->int32_variables.count(name) != 0 ||
-      impl->uint64_variables.count(name) != 0) {
+  if (impl->has_variable(name)) {
     throw std::invalid_argument("duplicate ADIOS2 variable: " + name);
   }
 
@@ -287,8 +292,7 @@ void AdiosWriter::define_joined_double(const std::string& name, std::size_t widt
   if (impl->io == nullptr || impl->engine != nullptr) {
     throw std::logic_error("ADIOS2 variables must be defined before opening the engine");
   }
-  if (impl->double_variables.count(name) != 0 || impl->int32_variables.count(name) != 0 ||
-      impl->uint64_variables.count(name) != 0) {
+  if (impl->has_variable(name)) {
     throw std::invalid_argument("duplicate ADIOS2 variable: " + name);
   }
 
@@ -297,13 +301,26 @@ void AdiosWriter::define_joined_double(const std::string& name, std::size_t widt
                                                                   {}, {count, width}, false));
 }
 
+void AdiosWriter::define_joined_float(const std::string& name, std::size_t width, std::size_t count)
+{
+  if (impl->io == nullptr || impl->engine != nullptr) {
+    throw std::logic_error("ADIOS2 variables must be defined before opening the engine");
+  }
+  if (impl->has_variable(name)) {
+    throw std::invalid_argument("duplicate ADIOS2 variable: " + name);
+  }
+
+  impl->float_variables.emplace(
+      name,
+      impl->io->DefineVariable<float>(name, {adios2::JoinedDim, width}, {}, {count, width}, false));
+}
+
 void AdiosWriter::define_joined_uint64(const std::string& name, std::size_t count)
 {
   if (impl->io == nullptr || impl->engine != nullptr) {
     throw std::logic_error("ADIOS2 variables must be defined before opening the engine");
   }
-  if (impl->double_variables.count(name) != 0 || impl->int32_variables.count(name) != 0 ||
-      impl->uint64_variables.count(name) != 0) {
+  if (impl->has_variable(name)) {
     throw std::invalid_argument("duplicate ADIOS2 variable: " + name);
   }
 
@@ -427,6 +444,22 @@ void AdiosWriter::put_joined_double(const std::string& name, std::size_t count, 
   }
   it->second.SetSelection({{}, {count, current_count[1]}});
   static const double empty = 0.0;
+  impl->engine->Put(it->second, count == 0 ? &empty : data, adios2::Mode::Sync);
+}
+
+void AdiosWriter::put_joined_float(const std::string& name, std::size_t count, const float* data)
+{
+  auto it = impl->float_variables.find(name);
+  if (it == impl->float_variables.end() || impl->step_open == false) {
+    throw std::invalid_argument("unknown or inactive ADIOS2 variable: " + name);
+  }
+
+  const auto current_count = it->second.Count();
+  if (current_count.size() != 2) {
+    throw std::logic_error("invalid ADIOS2 joined variable dimensions: " + name);
+  }
+  it->second.SetSelection({{}, {count, current_count[1]}});
+  static const float empty = 0.0f;
   impl->engine->Put(it->second, count == 0 ? &empty : data, adios2::Mode::Sync);
 }
 

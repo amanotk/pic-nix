@@ -436,6 +436,49 @@ public:
   }
 };
 
+///
+/// @brief Electromagnetic field at selected particles of a species (see ParticleField)
+///
+template <typename T_chunk>
+class FieldGather
+{
+private:
+  using T_data = typename T_chunk::data_type;
+
+  template <int Dim, int Order>
+  static void call_entry(int interp, T_chunk& chunk, const T_data& data, float64 delt, int species,
+                         const std::vector<int>& index, float64* eb)
+  {
+    bool has_dim[3] = {chunk.has_zdim(), chunk.has_ydim(), chunk.has_xdim()};
+
+    if (interp == InterpMC) {
+      ParticleField<Dim, Order, InterpMC> field(data, has_dim);
+      field(*data.up[species], data.uf, delt, index, eb);
+    }
+
+    if (interp == InterpWT) {
+      ParticleField<Dim, Order, InterpWT> field(data, has_dim);
+      field(*data.up[species], data.uf, delt, index, eb);
+    }
+  }
+
+  template <int... Orders, typename... Args>
+  static void call_order(std::integer_sequence<int, Orders...>, int dimension, int order,
+                         Args&&... args)
+  {
+    ((order == Orders && dimension == 1 ? call_entry<1, Orders>(args...) : void()), ...);
+    ((order == Orders && dimension == 2 ? call_entry<2, Orders>(args...) : void()), ...);
+    ((order == Orders && dimension == 3 ? call_entry<3, Orders>(args...) : void()), ...);
+  }
+
+public:
+  void operator()(int dimension, int order, int interp, T_chunk& chunk, const T_data& data,
+                  float64 delt, int species, const std::vector<int>& index, float64* eb) const
+  {
+    call_order(supported_orders, dimension, order, interp, chunk, data, delt, species, index, eb);
+  }
+};
+
 } // namespace pic_engine
 
 #endif

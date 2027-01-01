@@ -9,8 +9,6 @@
 #include "diag/field.hpp"
 #include "diag/history.hpp"
 #include "diag/particle.hpp"
-#include "diag/pickup_tracker.hpp"
-#include "diag/tracker.hpp"
 
 #if PICNIX_ENABLE_ASCENT
 #include "diag/ascent.hpp"
@@ -19,8 +17,14 @@
 #include "nix/diag/adios.hpp"
 #include "nix/diag/load.hpp"
 #include "nix/diag/resource.hpp"
+#include "nix/diag/tracker.hpp"
 
 #include <set>
+
+using LoadDiag          = nix::LoadDiag<PicDiag, PicPacker>;
+using ResourceDiag      = nix::ResourceDiag<PicDiag>;
+using PickupTrackerDiag = nix::PickupTrackerDiag<PicDiag, PicPacker>;
+using TrackerDiag       = nix::TrackerDiag<PicDiag, PicPacker>;
 
 PicApplication::PtrPoissonInterface PicApplication::create_poisson_interface()
 {
@@ -38,6 +42,13 @@ int PicApplicationInterface::get_num_species()
 void PicApplicationInterface::calculate_moment()
 {
   static_cast<PicApplication*>(app_pointer)->calculate_moment();
+}
+
+void PicApplicationInterface::gather_field(PicChunk& chunk, int species,
+                                           const std::vector<int>& index, float64* eb)
+{
+  const float64 delt = static_cast<PicApplication*>(app_pointer)->cfgparser->get_delt();
+  chunk.gather_field(species, index, delt, eb);
 }
 
 PicApplication::PicApplication(int argc, char** argv, PtrInterface interface)
@@ -124,9 +135,8 @@ void PicApplication::initialize_diagnostic()
     std::set<std::string> prefixes;
     for (const auto& diagnostic : diagnostics) {
       const std::string name = diagnostic.value("name", std::string{});
-      const bool        is_tracker =
-          name == TrackerDiag::diag_name || name == TrackerDiag::legacy_diag_name;
-      if (name == "load" || name == "field" || name == "particle" || is_tracker) {
+      if (name == "load" || name == "field" || name == "particle" ||
+          TrackerDiag::match_name(name)) {
         prefixes.insert(diagnostic.value("prefix", name));
       }
     }
@@ -137,8 +147,8 @@ void PicApplication::initialize_diagnostic()
 
   auto interface = std::static_pointer_cast<PicApplicationInterface>(get_interface());
   diagvec.push_back(std::make_unique<HistoryDiag>(interface));
-  diagvec.push_back(std::make_unique<nix::ResourceDiag<PicDiag>>(interface));
-  diagvec.push_back(std::make_unique<nix::LoadDiag<PicDiag, PicPacker>>(interface));
+  diagvec.push_back(std::make_unique<ResourceDiag>(interface));
+  diagvec.push_back(std::make_unique<LoadDiag>(interface));
   diagvec.push_back(std::make_unique<FieldDiag>(interface));
   diagvec.push_back(std::make_unique<ParticleDiag>(interface));
   diagvec.push_back(std::make_unique<PickupTrackerDiag>(interface));

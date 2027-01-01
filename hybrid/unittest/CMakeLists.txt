@@ -114,7 +114,7 @@ function(add_hybrid_compare_test name dir_a dir_b step depends)
   set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
 endfunction()
 
-# compare the particle diagnostics <diags> (prefixes, e.g. "particle;particle_sample") of step
+# compare the particle diagnostics <diags> (prefixes, e.g. "particle;tracker") of step
 # <step> in the base directories <dir_a> and <dir_b> after the tests <depends>, bitwise
 function(add_hybrid_particle_compare_test name dir_a dir_b step depends diags)
   set(diag_args)
@@ -379,7 +379,8 @@ if(TARGET hybrid_beam)
           COMMAND
             ${HYBRID_ADIOS_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/compare_adios.py
             ${adios_dir}/data/profile.msgpack ${mpiio_profile}
-            --steps 0 1 2 3 --prefixes field fluid particle particle_sample
+            --steps 0 1 2 3 --prefixes field fluid particle particle_sample tracker
+              tracker_single
         )
         set_tests_properties(${name}
           PROPERTIES
@@ -623,11 +624,12 @@ if(TARGET hybrid_beam)
   add_hybrid_particle_compare_test(test_hybrid_beam_compare_decomposition_particle
     ${bindir}/test_hybrid_beam_short_run_np1/data
     ${bindir}/test_hybrid_beam_short_run_np2/data
-    3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2" particle)
+    3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2" "particle;tracker")
   add_hybrid_particle_compare_test(test_hybrid_beam_compare_decomposition_4chunk_particle
     ${bindir}/test_hybrid_beam_short_run_4chunk_np1/data
     ${bindir}/test_hybrid_beam_short_run_np4/data
-    3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4" particle)
+    3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4"
+    "particle;tracker")
 
   # I/O mode: the posix output of a single node (node000000) must match the mpiio output
   add_hybrid_compare_test(test_hybrid_beam_compare_posix
@@ -638,7 +640,7 @@ if(TARGET hybrid_beam)
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
     3 "test_hybrid_beam_short_run_np2;test_hybrid_beam_short_run_posix_np2"
-    "particle;particle_sample")
+    "particle;particle_sample;tracker;tracker_single")
   add_hybrid_history_test(test_hybrid_beam_compare_posix_history
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
@@ -649,9 +651,9 @@ if(TARGET hybrid_beam)
   foreach(nproc IN ITEMS 1 2 4)
     set(restart test_hybrid_beam_restart_np${nproc})
     if(nproc EQUAL 4)
-      set(particle_diags particle)
+      set(particle_diags "particle;tracker")
     else()
-      set(particle_diags "particle;particle_sample")
+      set(particle_diags "particle;particle_sample;tracker")
     endif()
     foreach(step IN ITEMS 1 2 3)
       add_hybrid_compare_test(${restart}_compare_step${step}
@@ -694,12 +696,13 @@ if(TARGET hybrid_beam)
       add_hybrid_particle_compare_test(${rebalance}_compare_fixed_particle_step${step}
         ${bindir}/${rebalance}/fixed/data
         ${bindir}/${rebalance}/direct/data
-        ${step} "${rebalance}_fixed;${rebalance}_direct" particle)
+        ${step} "${rebalance}_fixed;${rebalance}_direct" "particle;tracker")
       add_test(
         NAME ${rebalance}_compare_resume_particle_step${step}
         COMMAND
           $<TARGET_FILE:hybrid_compare_output> ${bindir}/${rebalance}/direct/data
-          ${bindir}/${rebalance}/resume/data ${step} --diag particle ${resume_rtol}
+          ${bindir}/${rebalance}/resume/data ${step} --diag particle --diag tracker
+          ${resume_rtol}
       )
       set_tests_properties(${rebalance}_compare_resume_particle_step${step}
         PROPERTIES DEPENDS "${rebalance}_direct;${rebalance}_resume" TIMEOUT 60)
@@ -744,6 +747,21 @@ if(TARGET hybrid_beam)
   add_hybrid_regression_test(test_hybrid_beam_regression_np2 2 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np4 4 ${beam_np4_config} beam_np4)
+
+  # --- tracker particles ---
+  # the particles marked at step 0 are those of the selection, and the tracker writes the same
+  # particles at every step, also after they moved to another chunk or process; the comparisons
+  # above cover the decomposition, the I/O modes and the restart
+  add_executable(hybrid_check_tracker hybrid_check_tracker.cpp)
+  target_link_libraries(hybrid_check_tracker PRIVATE hybrid)
+  add_test(NAME test_hybrid_beam_tracker
+    COMMAND hybrid_check_tracker ${bindir}/test_hybrid_beam_regression_np2/data 20)
+  set_tests_properties(test_hybrid_beam_tracker PROPERTIES
+    DEPENDS test_hybrid_beam_regression_np2_run TIMEOUT 60)
+  add_test(NAME test_hybrid_beam_tracker_rebalance
+    COMMAND hybrid_check_tracker ${bindir}/test_hybrid_beam_rebalance_restart_np2/direct/data 4)
+  set_tests_properties(test_hybrid_beam_tracker_rebalance PROPERTIES
+    DEPENDS test_hybrid_beam_rebalance_restart_np2_direct TIMEOUT 60)
 
   # --- di scaling test ---
   # Doubling di, delt and delh is a change of the unit of length and time: velocities, fields and

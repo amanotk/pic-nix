@@ -90,3 +90,24 @@ def test_read_at_returns_empty_joined_arrays_when_all_writers_are_empty():
 
     assert values.shape == (0, 7)
     assert storage.reader.reads == []
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_tracker_of_single_precision_keeps_ids_apart(empty):
+    storage = make_storage("tracker")
+    storage.variables["up00"]["Type"] = "float"
+    storage.reader.values = storage.reader.values.astype(np.float32)
+    storage.reader.ids = np.asarray([-100, -101], dtype=np.int64).view(np.uint64)
+    if empty:
+        storage.reader.all_blocks_info = lambda name: [
+            [{"Count": "0" if name.endswith("_id") else "0,6"}]
+        ]
+
+    data = storage.read_at(5, ".*")
+
+    count = 0 if empty else 2
+    assert set(data) == {"up00", "up00_id"}
+    assert data["up00"].dtype == np.float32
+    assert data["up00_id"].dtype == np.int64
+    np.testing.assert_array_equal(data["up00"], storage.reader.values[:count])
+    np.testing.assert_array_equal(data["up00_id"], [-100, -101][:count])

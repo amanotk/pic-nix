@@ -138,6 +138,10 @@ public:
 
   virtual void push_velocity(float64 delt);
 
+  /// electric and magnetic field eb [index.size(), 6] that will accelerate the particles index of a
+  /// species in the next step of size delt: E, and B advanced by delt/2 to the time of E
+  virtual void gather_field(int species, const std::vector<int>& index, float64 delt, float64* eb);
+
   virtual void deposit_current(float64 delt);
 
   virtual void deposit_moment();

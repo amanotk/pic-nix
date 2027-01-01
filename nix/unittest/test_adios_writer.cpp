@@ -188,11 +188,15 @@ TEST_CASE("ADIOS writer round trip")
     writer.define_global_double("field", {1, 2}, {0, 0}, {1, 2});
     writer.define_global_int32("rank", {1}, {0}, {1});
     writer.define_joined_double("particles", 2, 2);
+    writer.define_joined_float("particles_single", 2, 2);
     writer.define_joined_uint64("particles_id", 2);
+    REQUIRE_THROWS_AS(writer.define_joined_float("particles", 2, 2), std::invalid_argument);
+    REQUIRE_THROWS_AS(writer.define_joined_double("particles_single", 2, 2), std::invalid_argument);
     writer.open();
 
     for (std::int64_t step = 0; step < 2; step++) {
       writer.begin_step(step, 0.25 * step);
+      const float         single[]    = {0.1f + step, 0.2f + step, 0.3f + step, 0.4f + step};
       const double        values[]    = {1.0 + 2.0 * step, 2.0 + 2.0 * step};
       const double        particles[] = {10.0 + step, 11.0 + step, 12.0 + step, 13.0 + step};
       const std::uint64_t ids[]       = {100 + static_cast<std::uint64_t>(step),
@@ -201,6 +205,7 @@ TEST_CASE("ADIOS writer round trip")
       writer.put_global_double("field", {0, 0}, {1, 2}, values, 2);
       writer.put_global_int32("rank", {0}, {1}, &rank_value, 1);
       writer.put_joined_double("particles", 2, particles);
+      writer.put_joined_float("particles_single", 2, single);
       writer.put_joined_uint64("particles_id", 2, ids);
       writer.end_step();
     }
@@ -212,6 +217,7 @@ TEST_CASE("ADIOS writer round trip")
         io.Open((basedir / "roundtrip" / "0000.bp").string(), adios2::Mode::ReadRandomAccess);
     auto field        = io.InquireVariable<double>("field");
     auto particles    = io.InquireVariable<double>("particles");
+    auto single       = io.InquireVariable<float>("particles_single");
     auto particle_ids = io.InquireVariable<std::uint64_t>("particles_id");
     auto rank         = io.InquireVariable<std::int32_t>("rank");
     auto step         = io.InquireVariable<std::int64_t>("step");
@@ -219,12 +225,20 @@ TEST_CASE("ADIOS writer round trip")
 
     REQUIRE(field);
     REQUIRE(particles);
+    REQUIRE(single);
     REQUIRE(particle_ids);
     REQUIRE(rank);
     REQUIRE(step);
     REQUIRE(time);
 
     for (std::int64_t expected_step = 0; expected_step < 2; expected_step++) {
+      single.SetStepSelection({static_cast<std::size_t>(expected_step), 1});
+      single.SetSelection({{0, 0}, {2, 2}});
+      std::vector<float> single_values(4);
+      engine.Get(single, single_values.data(), adios2::Mode::Sync);
+      REQUIRE(single_values == std::vector<float>{0.1f + expected_step, 0.2f + expected_step,
+                                                  0.3f + expected_step, 0.4f + expected_step});
+
       field.SetStepSelection({static_cast<std::size_t>(expected_step), 1});
       particles.SetStepSelection({static_cast<std::size_t>(expected_step), 1});
       particle_ids.SetStepSelection({static_cast<std::size_t>(expected_step), 1});

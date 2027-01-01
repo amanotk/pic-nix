@@ -301,7 +301,9 @@ class Hdf5VdsDiagStorage(DiagStorage):
         with h5py.File(self.vds_path, "r") as h5fp:
             group = h5fp[self.prefix][group_name]
             for name, dataset in group.items():
-                if name.endswith("_id") or not re.match(pattern, name):
+                # the IDs of particles have their own reader
+                is_id = name.endswith("_id") and self.name != "tracker"
+                if is_id or not re.match(pattern, name):
                     continue
                 data[name] = dataset[...]
         return data
@@ -563,11 +565,15 @@ class AdiosDiagStorage(DiagStorage):
             else:
                 values = self._read_step(name, index)
             if self.name == "tracker" and f"{name}_id" in self.variables:
+                # the datasets of the raw files of the same precision
                 ids = np.ascontiguousarray(
                     self._read_joined_id_range(f"{name}_id", index, None, None)
                 )
-                ids = ids.view(np.float64)
-                values = np.concatenate((values, ids[:, None]), axis=1)
+                if values.dtype == np.float64:
+                    ids = ids.view(np.float64)
+                    values = np.concatenate((values, ids[:, None]), axis=1)
+                else:
+                    data[f"{name}_id"] = ids.view(np.int64)
             data[name] = values
         return data
 
@@ -615,7 +621,8 @@ class AdiosDiagStorage(DiagStorage):
         total, width = self._joined_shape(name, index)
         range_start, range_stop = self._normalize_range(start, stop, total)
         if range_start >= range_stop:
-            return np.empty((0, width), dtype=np.float64)
+            is_single = self.variables[name].get("Type") == "float"
+            return np.empty((0, width), dtype=np.float32 if is_single else np.float64)
         reader, local_index, _ = self._reader_step(index)
         return np.asarray(
             reader.read(
