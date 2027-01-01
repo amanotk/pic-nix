@@ -29,6 +29,7 @@
   name = 'tracker'
   interval = 1
   species = 0
+  field = true
 
 [application]
   basedir = 'data'

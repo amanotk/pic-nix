@@ -5,6 +5,8 @@
 #include "pcc2.hpp"
 #include "rk3.hpp"
 
+#include "engine/resistivity.hpp"
+
 #include <stdexcept>
 
 namespace hybrid
@@ -29,6 +31,29 @@ PushParameters make_push_parameters(const Model& model, HybridChunk& chunk, floa
       delt,      {light_speed, adiabatic_index, qme, qmi},        {delx, dely, delz},
       cfl_limit, model.resistivity / (light_speed * light_speed),
   };
+}
+
+nix::Array4D<float64> Scheme::get_particle_field(HybridChunk& chunk, const PushParameters& param,
+                                                 int layer) const
+{
+  auto                  data  = chunk.state();
+  nix::Array4D<float64> field = data.field_cell;
+  if (param.eta > 0) {
+    const auto stride = chunk.get_stride();
+    for (int iz = data.Lbz - layer * stride[0]; iz <= data.Ubz + layer * stride[0]; ++iz) {
+      for (int iy = data.Lby - layer * stride[1]; iy <= data.Uby + layer * stride[1]; ++iy) {
+        for (int ix = data.Lbx - layer * stride[2]; ix <= data.Ubx + layer * stride[2]; ++ix) {
+          float64 electric[num_vector_components];
+          engine::resistive_electric(data.field_cell, iz, iy, ix, stride, param.spacing,
+                                     param.fluid.light_speed, param.eta, electric);
+          for (int c = 0; c < num_vector_components; ++c) {
+            field(iz, iy, ix, field_component::electric_x + c) -= electric[c];
+          }
+        }
+      }
+    }
+  }
+  return field;
 }
 
 std::unique_ptr<Scheme> make_scheme(const Model& model)

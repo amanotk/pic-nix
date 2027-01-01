@@ -10,9 +10,13 @@
 #include "diag/particle_selector.hpp"
 #include "nixio.hpp"
 
+#include <algorithm>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 NIX_NAMESPACE_BEGIN
 
@@ -22,7 +26,7 @@ NIX_NAMESPACE_BEGIN
 /// particle data, and stays with the particle when it moves to another chunk or process and in a
 /// checkpoint.
 ///
-/// In addition to the contract of ChunkDiagWriter, Packer must give the particles of a species,
+/// Packer must give the particles of a species,
 ///
 ///   static ParticlePtr& get_particle(chunk_type* chunk, int species);
 ///
@@ -94,8 +98,15 @@ public:
 /// @brief Diagnostic for writing the marked particles of a species
 ///
 /// The dataset `upNN` of shape [Np, 7] has the position, the velocity and the (negative) 64-bit ID
-/// of each particle; with ADIOS2, `upNN` [Np, 6] and `upNN_id` [Np]. The particles are in chunk
-/// order.
+/// of each particle. With `field = true` the dataset `ebNN` [Np, 6] has the electric and the
+/// magnetic field at the same particles, from
+///
+///   interface->gather_field(chunk_type& chunk, int species, const std::vector<int>& index,
+///                           float64* eb);
+///
+/// With `precision = "single"` the values are 32-bit, and the IDs, which need 64 bits, move to
+/// their own dataset `upNN_id` [Np], next to `upNN` [Np, 6]. ADIOS2 output has this layout in both
+/// precisions. The particles are in chunk order.
 ///
 template <typename BaseDiag, typename Packer>
 class TrackerDiag : public ChunkDiagWriter<BaseDiag, Packer>
@@ -118,29 +129,14 @@ public:
   }
 
 protected:
-  // data packer for tracker particles
-  class TrackerPacker : public Packer
-  {
-  private:
-    int species;
+  static constexpr int num_values = Particle::Nc - 1; ///< position and velocity
+  static constexpr int num_fields = 6;                ///< electric and magnetic field
 
-  public:
-    using chunk_data_type = typename Packer::chunk_data_type;
-
-    TrackerPacker(int species) : species(species)
-    {
-    }
-
-    // the particles are taken from the chunk
-    virtual size_t operator()(chunk_data_type data, uint8_t* buffer, int address) override
-    {
-      return address;
-    }
-
-    virtual size_t operator()(chunk_type* chunk, uint8_t* buffer, int address) override
-    {
-      return this->pack_tracer(Packer::get_particle(chunk, species), buffer, address);
-    }
+  /// marked particles of this process
+  struct TrackerData {
+    std::vector<float64> xu; ///< position and velocity [Np, num_values]
+    std::vector<int64>   id; ///< (negative) ID [Np]
+    std::vector<float64> eb; ///< electromagnetic field [Np, num_fields], empty without `field`
   };
 
   std::map<std::string, std::unique_ptr<AdiosWriter>> adios_writer; ///< for each prefix
@@ -152,45 +148,108 @@ protected:
     return this->get_prefix(config, default_prefix);
   }
 
-  void write_adios(json& config, int species)
+  static bool is_single_precision(const json& config)
   {
-    auto                       data   = this->interface->get_data();
-    const std::string          prefix = get_tracker_prefix(config);
-    const std::string          name   = fmt::format("up{:02d}", species);
-    const size_t               width  = Particle::Nc - 1;
-    auto&                      writer = adios_writer[prefix];
-    std::vector<float64>       values;
-    std::vector<std::uint64_t> ids;
+    const std::string precision = config.value("precision", std::string("double"));
+    if (precision != "double" && precision != "single") {
+      throw std::invalid_argument(
+          fmt::format("tracker diagnostic: precision must be double or single, got {}", precision));
+    }
+    return precision == "single";
+  }
+
+  TrackerData collect(int species, bool has_field)
+  {
+    auto        data = this->interface->get_data();
+    TrackerData tracker;
 
     for (int i = 0; i < data.chunkvec.size(); i++) {
-      auto  chunk    = static_cast<chunk_type*>(data.chunkvec[i].get());
-      auto& particle = Packer::get_particle(chunk, species);
+      auto             chunk    = static_cast<chunk_type*>(data.chunkvec[i].get());
+      auto&            particle = Packer::get_particle(chunk, species);
+      std::vector<int> index;
       for (int ip = 0; ip < particle->get_Np_active(); ip++) {
         const float64* xu = &particle->xu(ip, 0);
         if (is_tracker_particle(xu)) {
-          values.insert(values.end(), xu, xu + width);
-          ids.push_back(static_cast<std::uint64_t>(get_particle_id(xu)));
+          index.push_back(ip);
+          tracker.xu.insert(tracker.xu.end(), xu, xu + num_values);
+          tracker.id.push_back(get_particle_id(xu));
         }
       }
+      if (has_field && index.empty() == false) {
+        const size_t offset = tracker.eb.size();
+        tracker.eb.resize(offset + index.size() * num_fields);
+        this->interface->gather_field(*chunk, species, index, tracker.eb.data() + offset);
+      }
     }
+
+    return tracker;
+  }
+
+  void write_adios(json& config, int species, bool has_field, bool is_single)
+  {
+    auto                             data    = this->interface->get_data();
+    const auto                       tracker = collect(species, has_field);
+    const size_t                     count   = tracker.id.size();
+    const std::string                prefix  = get_tracker_prefix(config);
+    const std::string                name_xu = fmt::format("up{:02d}", species);
+    const std::string                name_eb = fmt::format("eb{:02d}", species);
+    const std::vector<std::uint64_t> id(tracker.id.begin(), tracker.id.end());
+    auto&                            writer = adios_writer[prefix];
+
+    const auto define = [&](const std::string& name, int width) {
+      if (is_single) {
+        writer->define_joined_float(name, width, count);
+      } else {
+        writer->define_joined_double(name, width, count);
+      }
+    };
+    const auto put = [&](const std::string& name, const std::vector<float64>& values) {
+      if (is_single) {
+        const std::vector<float32> converted(values.begin(), values.end());
+        writer->put_joined_float(name, count, converted.data());
+      } else {
+        writer->put_joined_double(name, count, values.data());
+      }
+    };
 
     if (writer == nullptr) {
       writer = std::make_unique<AdiosWriter>(this->info);
       writer->initialize(diag_name, prefix, this->interface->get_configuration());
-      writer->define_joined_double(name, width, ids.size());
-      writer->define_joined_uint64(name + "_id", ids.size());
+      define(name_xu, num_values);
+      writer->define_joined_uint64(name_xu + "_id", count);
+      if (has_field) {
+        define(name_eb, num_fields);
+      }
       writer->open();
     }
 
     writer->begin_step(static_cast<std::int64_t>(data.curstep), data.curtime);
-    writer->put_joined_double(name, ids.size(), values.data());
-    writer->put_joined_uint64(name + "_id", ids.size(), ids.data());
+    put(name_xu, tracker.xu);
+    writer->put_joined_uint64(name_xu + "_id", count, id.data());
+    if (has_field) {
+      put(name_eb, tracker.eb);
+    }
     writer->end_step();
   }
 
-  void write_file(json& config, int species)
+  /// write the rows of all processes, each with width values of type T, as one dataset
+  template <typename T>
+  void write_dataset(json& dataset, const std::string& name, const std::string& dtype,
+                     const std::string& desc, const std::vector<T>& values, int width, size_t& disp)
   {
-    auto data = this->interface->get_data();
+    Buffer buffer(values.size() * sizeof(T));
+    std::copy_n(reinterpret_cast<const uint8_t*>(values.data()), buffer.size, buffer.get());
+
+    const size_t disp0   = disp;
+    const size_t nbyte   = this->handler->write(buffer, disp);
+    const int64  dims[2] = {static_cast<int64>(nbyte / (width * sizeof(T))), width};
+    nixio::put_metadata(dataset, name, dtype, desc, disp0, nbyte, width > 1 ? 2 : 1, dims);
+  }
+
+  void write_file(json& config, int species, bool has_field, bool is_single)
+  {
+    auto       data    = this->interface->get_data();
+    const auto tracker = collect(species, has_field);
 
     size_t      disp    = 0;
     json        dataset = {};
@@ -203,18 +262,33 @@ protected:
     this->invalidate_json(dirname + fn_json);
     this->open_file(dirname + fn_data, &disp, "w");
 
-    {
-      // write particles
-      auto   packer = TrackerPacker(species);
-      size_t disp0  = disp;
-      size_t nbyte  = this->write_packed_chunks(packer, data, disp);
+    const std::string name_xu = fmt::format("up{:02d}", species);
+    const std::string name_eb = fmt::format("eb{:02d}", species);
+    const std::string desc_xu = fmt::format("tracker particle species {:02d}", species);
+    const std::string desc_id = fmt::format("tracker particle ID species {:02d}", species);
+    const std::string desc_eb =
+        fmt::format("electromagnetic field at tracker particle species {:02d}", species);
 
-      // meta data
-      const std::string name    = fmt::format("up{:02d}", species);
-      const std::string desc    = fmt::format("tracker particle species {:02d}", species);
-      const int         size    = Particle::get_particle_size();
-      const int64       dims[2] = {static_cast<int64>(nbyte / size), Particle::Nc};
-      nixio::put_metadata(dataset, name, "f8", desc, disp0, nbyte, 2, dims);
+    if (is_single) {
+      const std::vector<float32> xu(tracker.xu.begin(), tracker.xu.end());
+      const std::vector<float32> eb(tracker.eb.begin(), tracker.eb.end());
+      write_dataset(dataset, name_xu, "f4", desc_xu, xu, num_values, disp);
+      write_dataset(dataset, name_xu + "_id", "i8", desc_id, tracker.id, 1, disp);
+      if (has_field) {
+        write_dataset(dataset, name_eb, "f4", desc_eb, eb, num_fields, disp);
+      }
+    } else {
+      // rows of the particle array, with the bits of the ID in the last component
+      std::vector<float64> rows(tracker.id.size() * Particle::Nc);
+      for (size_t i = 0; i < tracker.id.size(); i++) {
+        float64* row = rows.data() + i * Particle::Nc;
+        std::copy_n(tracker.xu.data() + i * num_values, num_values, row);
+        std::memcpy(row + num_values, &tracker.id[i], sizeof(int64));
+      }
+      write_dataset(dataset, name_xu, "f8", desc_xu, rows, Particle::Nc, disp);
+      if (has_field) {
+        write_dataset(dataset, name_eb, "f8", desc_eb, tracker.eb, num_fields, disp);
+      }
     }
 
     this->close_file();
@@ -259,10 +333,13 @@ public:
     if (species < 0)
       return;
 
+    const bool has_field = config.value("field", false);
+    const bool is_single = is_single_precision(config);
+
     if (this->info->iomode == "adios") {
-      write_adios(config, species);
+      write_adios(config, species, has_field, is_single);
     } else {
-      write_file(config, species);
+      write_file(config, species, has_field, is_single);
     }
   }
 };

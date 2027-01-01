@@ -31,6 +31,7 @@ public:
   void define_global_int32(const std::string& name, const Dims& shape, const Dims& start,
                            const Dims& count);
   void define_joined_double(const std::string& name, std::size_t width, std::size_t count);
+  void define_joined_float(const std::string& name, std::size_t width, std::size_t count);
   void define_joined_uint64(const std::string& name, std::size_t count);
 
   void open();
@@ -40,6 +41,7 @@ public:
   void put_global_int32(const std::string& name, const Dims& start, const Dims& count,
                         const std::int32_t* data, std::size_t size);
   void put_joined_double(const std::string& name, std::size_t count, const double* data);
+  void put_joined_float(const std::string& name, std::size_t count, const float* data);
   void put_joined_uint64(const std::string& name, std::size_t count, const std::uint64_t* data);
   void end_step();
   void rotate();

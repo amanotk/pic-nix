@@ -52,6 +52,10 @@ public:
 
   void step(StepContext& context) override;
 
+  /// with J from the magnetic field at the cell corners, as in the particle push
+  nix::Array4D<float64> get_particle_field(HybridChunk& chunk, const PushParameters& param,
+                                           int layer) const override;
+
 private:
   bool entropy_warned_ = false; ///< the warning of the time step for the entropy is given once
 };

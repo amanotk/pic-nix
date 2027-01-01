@@ -44,7 +44,7 @@ how to convert the data, whatever the prefix:
 | Diagnostic | Conversion |
 | --- | --- |
 | `particle` | Value and ID datasets: the last column is split off as `<name>_id`. |
-| `tracker` | Tracker records kept as written, including their ID column. |
+| `tracker` | Datasets kept as written, including the ID column and 32-bit values. |
 | others | Arrays copied with the field dtype. |
 
 Raw files written by older versions have no `meta.diagnostic`. For those, the  

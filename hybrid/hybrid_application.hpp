@@ -17,6 +17,7 @@
 #include <initializer_list>
 #include <memory>
 #include <ostream>
+#include <vector>
 
 namespace hybrid
 {
@@ -36,6 +37,11 @@ public:
   /// `Ns`, which the configuration may then leave out or must set to the same value. A negative
   /// value (the default) reads `Ns` from the configuration.
   virtual int get_species_count(const nix::json& parameter);
+
+  /// electromagnetic field eb [index.size(), 6] at the particles index of a species of a chunk, for
+  /// the tracker (see Scheme::get_particle_field)
+  virtual void gather_field(HybridChunk& chunk, int species, const std::vector<int>& index,
+                            float64* eb);
 };
 
 class HybridApplication : public nix::Application, public SchemeServices
@@ -49,6 +55,8 @@ public:
   ~HybridApplication() override = default;
 
   int get_num_species() const;
+
+  void gather_field(HybridChunk& chunk, int species, const std::vector<int>& index, float64* eb);
 
 protected:
   MpiCommVec                        mpicommvec;

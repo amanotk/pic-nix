@@ -151,11 +151,38 @@ them:
   species = 0
 ```
 
-Once marked, a particle remains marked, also after a restart. The `tracker`
-entry accepts only the common scheduling keys and `species`. To track several
+Once marked, a particle remains marked, also after a restart. To track several
 species, add a pair of entries for each and give every `tracker` its own
 `prefix`. Place `pickup_tracker` before `tracker`, since the entries are
 processed in order.  
+
+Besides the common scheduling keys, `tracker` accepts:  
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `species` | `0` | Particle species to write. |
+| `field` | `false` | Also write the electric and magnetic fields at each particle. |
+| `precision` | `"double"` | `"single"` writes 32-bit values, which halves the size of all but the IDs. |
+
+The fields are interpolated to the particle positions in the same way as in the
+particle push. In PIC, the velocity is stored half a time step before the
+position, and the fields are those that accelerate the particle from this
+velocity in the next step: the electric field of the output step, and the
+magnetic field advanced by half a step to the same time. This magnetic field
+therefore differs slightly from that of the `field` diagnostic.  
+
+The output has these datasets, where `NN` is the species index and the rows of
+all of them are the same particles in the same order:  
+
+| Dataset | Shape | Contents |
+| --- | --- | --- |
+| `upNN` | `(Np, 7)` | Position, four-velocity, and the bits of the 64-bit ID. |
+| `ebNN` | `(Np, 6)` | Electric and magnetic fields, with `field = true`. |
+
+The 64-bit ID does not fit in a 32-bit value. With `precision = "single"`,
+`upNN` has the shape `(Np, 6)` and the IDs have their own dataset `upNN_id`, as
+in the files of `iomode = "adios"` in both precisions. Keep `precision`
+and `field` the same when a run is restarted with `iomode = "adios"`.  
 
 The mark is the sign of the particle ID: the IDs of marked particles are
 negative in the `tracker` output and in later `particle` output.  

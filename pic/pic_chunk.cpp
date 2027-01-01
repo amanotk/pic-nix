@@ -544,6 +544,22 @@ void PicChunk::push_velocity(const float64 delt)
   velocity(V, D, O, P, I, *this, get_internal_data(), delt);
 }
 
+void PicChunk::gather_field(int species, const std::vector<int>& index, float64 delt, float64* eb)
+{
+  const int D = dimension;
+  const int O = order;
+  const int I = option["interpolation"].get<int>();
+
+  // the first half step of B, as in the push, which is undone afterwards
+  const nix::Array4D<float64> saved = uf;
+  push_bfd(0.5 * delt);
+
+  pic_engine::FieldGather<this_type> gather;
+  gather(D, O, I, *this, get_internal_data(), delt, species, index, eb);
+
+  uf = saved;
+}
+
 void PicChunk::deposit_current(const float64 delt)
 {
   auto      mode = option["vectorization"]["current"].get<std::string>();

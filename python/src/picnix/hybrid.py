@@ -21,7 +21,8 @@
   (``(Np,)``);
 - ``"tracker"``: a list with the same dict for the species of the diagnostic, with the
   tracker particles in no particular order; ``id`` is the ID of a particle before it was
-  marked.
+  marked. With ``field = true`` it also holds the electric and magnetic fields ``E`` and
+  ``B`` at the particles (``(Np, 3)``).
 
 Any other diagnostic is returned as by ``picnix.Run``. The arrays are views of the data
 read from the files, except the particle IDs. ``picnix.moment`` derives the bulk

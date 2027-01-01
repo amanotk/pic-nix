@@ -380,6 +380,7 @@ if(TARGET hybrid_beam)
             ${HYBRID_ADIOS_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/compare_adios.py
             ${adios_dir}/data/profile.msgpack ${mpiio_profile}
             --steps 0 1 2 3 --prefixes field fluid particle particle_sample tracker
+              tracker_single
         )
         set_tests_properties(${name}
           PROPERTIES
@@ -639,7 +640,7 @@ if(TARGET hybrid_beam)
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
     3 "test_hybrid_beam_short_run_np2;test_hybrid_beam_short_run_posix_np2"
-    "particle;particle_sample;tracker")
+    "particle;particle_sample;tracker;tracker_single")
   add_hybrid_history_test(test_hybrid_beam_compare_posix_history
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000

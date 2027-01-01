@@ -20,10 +20,10 @@ def write_step(path, diagnostic, step, arrays, chunk_id_range=True):
     offset = 0
     with raw.open("wb") as fp:
         for name, array in arrays.items():
-            data = np.ascontiguousarray(array, dtype="<f8")
+            data = np.ascontiguousarray(array)
             fp.write(data.tobytes())
             dataset[name] = {
-                "datatype": "f8",
+                "datatype": data.dtype.str[1:],
                 "description": name,
                 "offset": offset,
                 "size": data.nbytes,
@@ -231,3 +231,35 @@ def test_tracker_ids_have_no_mark(tmp_path):
     # the raw reader keeps the mark
     raw = picnix.Run(str(profile)).read_at("orbit", 2)["up01"]
     np.testing.assert_array_equal(raw[:, 6].copy().view(np.int64), ids)
+
+
+@pytest.mark.parametrize("precision", ["double", "single"])
+def test_tracker_field(tmp_path, precision):
+    profile = make_run(tmp_path, NS)
+    rows = particles(0, 3)
+    ids = np.array([-7, -3, -(2**40) - 1], dtype="<i8")
+    field = 0.1 + np.arange(18.0).reshape((3, 6))
+    if precision == "double":
+        rows[:, 6] = ids.view("<f8")
+        arrays = {"up00": rows, "eb00": field}
+    else:
+        rows = rows[:, 0:6].astype("<f4")
+        field = field.astype("<f4")
+        arrays = {"up00": rows, "up00_id": ids, "eb00": field}
+    write_step(tmp_path / "data" / "tracker", "tracker", 2, arrays, False)
+    config = msgpack.unpackb(profile.read_bytes())
+    config["configuration"]["diagnostic"].append({"name": "tracker"})
+    profile.write_bytes(msgpack.packb(config))
+
+    (data,) = picnix.hybrid.Run(str(profile)).read_at("tracker", 2)
+    assert set(data) == {"x", "u", "id", "E", "B"}
+    np.testing.assert_array_equal(data["x"], rows[:, 0:3])
+    np.testing.assert_array_equal(data["u"], rows[:, 3:6])
+    np.testing.assert_array_equal(data["E"], field[:, 0:3])
+    np.testing.assert_array_equal(data["B"], field[:, 3:6])
+    assert data["x"].dtype == data["E"].dtype == field.dtype
+    assert data["id"].dtype == np.uint64
+    np.testing.assert_array_equal(data["id"], -ids)
+
+    raw = picnix.Run(str(profile)).read_at("tracker", 2)
+    assert set(raw) == set(arrays)

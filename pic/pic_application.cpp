@@ -44,6 +44,13 @@ void PicApplicationInterface::calculate_moment()
   static_cast<PicApplication*>(app_pointer)->calculate_moment();
 }
 
+void PicApplicationInterface::gather_field(PicChunk& chunk, int species,
+                                           const std::vector<int>& index, float64* eb)
+{
+  const float64 delt = static_cast<PicApplication*>(app_pointer)->cfgparser->get_delt();
+  chunk.gather_field(species, index, delt, eb);
+}
+
 PicApplication::PicApplication(int argc, char** argv, PtrInterface interface)
     : base_type(argc, argv, interface), Ns(1), momstep(-1)
 {

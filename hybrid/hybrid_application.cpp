@@ -10,6 +10,7 @@
 #include "diag/history.hpp"
 #include "diag/hybrid_diag.hpp"
 #include "diag/particle.hpp"
+#include "engine/particle_field.hpp"
 #include "ohm/hybrid_ohm_factory.hpp"
 
 #include "nix/diag/load.hpp"
@@ -56,6 +57,20 @@ float64 HybridApplicationInterface::get_domain_length(const nix::json&)
 int HybridApplicationInterface::get_species_count(const nix::json&)
 {
   return -1;
+}
+
+void HybridApplicationInterface::gather_field(HybridChunk& chunk, int species,
+                                              const std::vector<int>& index, float64* eb)
+{
+  static_cast<HybridApplication*>(app_pointer)->gather_field(chunk, species, index, eb);
+}
+
+void HybridApplication::gather_field(HybridChunk& chunk, int species, const std::vector<int>& index,
+                                     float64* eb)
+{
+  const int  layer = engine::get_shape_reach(chunk.get_order());
+  const auto field = scheme_->get_particle_field(chunk, make_push_parameters(), layer);
+  engine::gather_particle_field(chunk, *chunk.state().particles[species], field, index, eb);
 }
 
 int HybridApplication::get_num_species() const

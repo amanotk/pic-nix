@@ -13,6 +13,8 @@
 #include <memory>
 #include <vector>
 
+class PicChunk;
+
 namespace elliptic
 {
 class Solver;
@@ -29,6 +31,10 @@ public:
   virtual int get_num_species();
 
   virtual void calculate_moment();
+
+  /// electromagnetic field at particles of a chunk, for the tracker (see PicChunk::gather_field)
+  virtual void gather_field(PicChunk& chunk, int species, const std::vector<int>& index,
+                            float64* eb);
 };
 
 ///

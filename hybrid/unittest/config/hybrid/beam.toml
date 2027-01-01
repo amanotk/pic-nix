@@ -32,6 +32,15 @@
   name = 'tracker'
   interval = 1
   species = 0
+  field = true
+
+[[diagnostic]]
+  name = 'tracker'
+  prefix = 'tracker_single'
+  interval = 1
+  species = 0
+  field = true
+  precision = 'single'
 
 [application]
   basedir = 'data'

@@ -54,6 +54,11 @@ void AdiosWriter::define_joined_double(const std::string&, std::size_t, std::siz
   unavailable();
 }
 
+void AdiosWriter::define_joined_float(const std::string&, std::size_t, std::size_t)
+{
+  unavailable();
+}
+
 void AdiosWriter::define_joined_uint64(const std::string&, std::size_t)
 {
   unavailable();
@@ -82,6 +87,11 @@ void AdiosWriter::put_global_int32(const std::string&, const Dims&, const Dims&,
 }
 
 void AdiosWriter::put_joined_double(const std::string&, std::size_t, const double*)
+{
+  unavailable();
+}
+
+void AdiosWriter::put_joined_float(const std::string&, std::size_t, const float*)
 {
   unavailable();
 }

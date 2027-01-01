@@ -117,26 +117,6 @@ public:
     return count;
   }
 
-  /// pack tracer
-  template <typename ParticlePtr>
-  size_t pack_tracer(ParticlePtr& p, uint8_t* buffer, int address)
-  {
-    size_t count = address;
-
-    auto&  xu   = p->xu;
-    size_t np   = p->get_Np_active();
-    size_t size = ParticlePtr::element_type::get_particle_size();
-    for (int i = 0; i < np; i++) {
-      int64 id64;
-      std::memcpy(&id64, &xu(i, 6), sizeof(int64));
-      if (id64 < 0) {
-        count += memcpy_count(buffer, &xu(i, 0), size, count, 0);
-      }
-    }
-
-    return count;
-  }
-
   /// calculate decimated size for each dimension
   template <typename Array, typename Data>
   static inline auto calc_decimated_size(Array& x, Data data, int decimate)

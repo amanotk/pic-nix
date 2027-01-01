@@ -91,7 +91,9 @@ Hybrid without kinetic species returns an empty list.
 ## Tracker particles
 
 `picnix.hybrid.Run` returns the `tracker` diagnostic as a list with one dict,
-that of the species of the diagnostic, with the keys of the table above. `id` is
+that of the species of the diagnostic, with the keys of the table above. With
+`field = true` it also has the electric and magnetic fields `E` and `B` at the
+particles, each of shape `(Np, 3)`. `id` is
 the ID without the negative sign that marks a
 [tracker particle](diagnostics.md#particle-tracking). The order of the particles
 changes from step to step, so sort them by ID to follow each one:  
@@ -112,8 +114,10 @@ This needs the same particles at every step: mark them only once, before the
 first `tracker` output, and note that particles can leave through an open
 boundary.  
 
-`picnix.pic.Run` and `picnix.Run` return the stored dataset `upNN` of shape
-`(Np, 7)`, whose last column holds the bits of the negative 64-bit ID.  
+`picnix.pic.Run` and `picnix.Run` return the stored datasets: `upNN` of shape
+`(Np, 7)`, whose last column holds the bits of the negative 64-bit ID, and
+`ebNN` of shape `(Np, 6)` with the fields. With `precision = "single"` `upNN` has
+the shape `(Np, 6)`, and `upNN_id` holds the IDs as `int64`.  
 
 ## Derived quantities
 

@@ -18,7 +18,8 @@
 /// values. Setting the environment variable `HYBRID_COMPARE_EXACT=1` forces `rtol = 0`, except
 /// for `--fixed-rtol R`, which sets rtol for outputs that cannot agree bitwise (e.g. runs with
 /// different Ohm's law solvers). Any non-finite value fails the comparison. The last column of the
-/// particle datasets `upNN` [Np, 7] holds 64-bit integer IDs, which must always be identical.
+/// particle datasets `upNN` [Np, 7] and the datasets `upNN_id` [Np] hold 64-bit integer IDs, which
+/// must always be identical.
 ///
 /// Exit status: 0 if the outputs match, 1 if they differ, 2 on a usage or I/O error.
 ///
@@ -62,6 +63,14 @@ std::string format_step(int step)
   return buffer;
 }
 
+/// whether a dataset holds only particle IDs, next to the particles of single precision
+bool is_id_dataset(const std::string& name)
+{
+  const std::string suffix = "_id";
+  return name.size() > suffix.size() &&
+         name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
 DiagOutput load_diag_output(const std::string& dirname, int step)
 {
   DiagOutput    output;
@@ -93,9 +102,13 @@ DiagOutput load_diag_output(const std::string& dirname, int step)
   }
 
   for (auto& [name, entry] : root.at("dataset").items()) {
-    if (entry.at("datatype").get<std::string>() != "f8") {
-      throw std::runtime_error(fn_json + ": dataset " + name + " is not f8");
+    // 64-bit integers (IDs) keep their bits, as in the last column of the particle datasets
+    const std::string datatype = entry.at("datatype").get<std::string>();
+    const bool        is_id    = datatype == "i8" && is_id_dataset(name);
+    if (datatype != "f8" && datatype != "f4" && !is_id) {
+      throw std::runtime_error(fn_json + ": unexpected type " + datatype + " of dataset " + name);
     }
+    const size_t width = datatype == "f4" ? sizeof(float) : sizeof(double);
 
     size_t offset = entry.at("offset").get<size_t>();
     size_t size   = entry.at("size").get<size_t>();
@@ -103,13 +116,19 @@ DiagOutput load_diag_output(const std::string& dirname, int step)
     for (auto& dim : entry.at("shape")) {
       count *= dim.get<size_t>();
     }
-    if (count * sizeof(double) != size) {
+    if (count * width != size) {
       throw std::runtime_error(fn_json + ": dataset " + name + " size does not match its shape");
     }
 
     std::vector<double> buffer(count);
     ifs_data.seekg(static_cast<std::streamoff>(offset));
-    ifs_data.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(size));
+    if (datatype == "f4") {
+      std::vector<float> single(count);
+      ifs_data.read(reinterpret_cast<char*>(single.data()), static_cast<std::streamsize>(size));
+      std::copy(single.begin(), single.end(), buffer.begin());
+    } else {
+      ifs_data.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(size));
+    }
     if (!ifs_data) {
       throw std::runtime_error(fn_data + ": cannot read dataset " + name);
     }
@@ -179,8 +198,10 @@ bool is_particle_dataset(const std::string& name, const json& entry)
 
 /// compare the IDs of two particle datasets and set them to zero, since the value of an ID as a
 /// floating-point number has no meaning (a negative ID, that of a tracker particle, is a NaN);
-/// datasets without particles fail, since they would compare nothing
-bool compare_particle_id(const std::string& name, std::vector<double>& a, std::vector<double>& b)
+/// the ID is the last of the width values of a particle. Datasets without particles fail, since
+/// they would compare nothing
+bool compare_particle_id(const std::string& name, std::vector<double>& a, std::vector<double>& b,
+                         size_t width)
 {
   size_t num_diff   = 0;
   size_t num_marked = 0;
@@ -190,7 +211,7 @@ bool compare_particle_id(const std::string& name, std::vector<double>& a, std::v
     return false;
   }
 
-  for (size_t i = 6; i < a.size(); i += 7) {
+  for (size_t i = width - 1; i < a.size(); i += width) {
     int64_t id_a = 0;
     int64_t id_b = 0;
     std::memcpy(&id_a, &a[i], sizeof(id_a));
@@ -201,7 +222,7 @@ bool compare_particle_id(const std::string& name, std::vector<double>& a, std::v
     b[i] = 0;
   }
 
-  std::cout << (num_diff == 0 ? "  ok    " : "  FAIL  ") << name << ": " << a.size() / 7
+  std::cout << (num_diff == 0 ? "  ok    " : "  FAIL  ") << name << ": " << a.size() / width
             << " particle IDs (" << num_marked << " negative), " << num_diff << " differ"
             << std::endl;
 
@@ -251,7 +272,10 @@ int compare_diag(const std::string& dir_a, const std::string& dir_b, int step, d
       continue;
     }
     if (is_particle_dataset(name, entry)) {
-      status = compare_particle_id(name, a.values[name], b.values[name]) && status;
+      status = compare_particle_id(name, a.values[name], b.values[name], 7) && status;
+    } else if (is_id_dataset(name)) {
+      status = compare_particle_id(name, a.values[name], b.values[name], 1) && status;
+      continue;
     }
     status = compare_dataset(name, a.values[name], b.values[name], rtol) && status;
   }
