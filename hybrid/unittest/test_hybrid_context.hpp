@@ -85,7 +85,7 @@ inline HybridExchangeContext build_hybrid_exchange_context(const HybridTestGrid&
   chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
 
   if (serialize_first) {
-    std::vector<unsigned char> buffer(static_cast<size_t>(chunk->get_size_byte()));
+    std::vector<unsigned char> buffer(static_cast<size_t>(chunk->pack(nullptr, 0)));
     REQUIRE(chunk->pack(buffer.data(), 0) == static_cast<int>(buffer.size()));
     chunk = std::make_shared<hybrid::HybridChunk>(local_dims, grid.has_dim, id);
     REQUIRE(chunk->unpack(buffer.data(), 0) == static_cast<int>(buffer.size()));

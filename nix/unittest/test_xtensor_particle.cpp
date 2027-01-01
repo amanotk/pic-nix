@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -441,5 +442,81 @@ TEST_CASE("SortParticleSpecialCases")
   {
     particle.count(0, particle.Np - 2, true, 2);
     REQUIRE_THROWS_AS(particle.sort(), std::logic_error);
+  }
+}
+
+TEST_CASE("XtensorParticle pack leaves out the temporary array")
+{
+  MockChunk chunk(1, 4, 8);
+  Particle  particle(100, chunk);
+  particle.Np = 90;
+  particle.q  = -1.5;
+  particle.m  = 2.5;
+  for (size_t i = 0; i < particle.xu.size(); i++) {
+    particle.xu.data()[i] = 0.5 * i;
+    particle.xv.data()[i] = -1.0 - i;
+  }
+  for (size_t i = 0; i < particle.gindex.size(); i++) {
+    particle.gindex.data()[i] = i;
+  }
+  for (size_t i = 0; i < particle.pindex.size(); i++) {
+    particle.pindex.data()[i] = 2 * i;
+  }
+  for (size_t i = 0; i < particle.pcount.size(); i++) {
+    particle.pcount.data()[i] = 3 * i;
+  }
+
+  const auto require_restored = [&](Particle& restored) {
+    REQUIRE(restored.Np_total == particle.Np_total);
+    REQUIRE(restored.Np == particle.Np);
+    REQUIRE(restored.Ng == particle.Ng);
+    REQUIRE(restored.q == particle.q);
+    REQUIRE(restored.m == particle.m);
+    REQUIRE(restored.ymax_global == particle.ymax_global);
+    REQUIRE(xt::all(xt::equal(restored.xu, particle.xu)));
+    REQUIRE(xt::all(xt::equal(restored.gindex, particle.gindex)));
+    REQUIRE(xt::all(xt::equal(restored.pindex, particle.pindex)));
+    REQUIRE(xt::all(xt::equal(restored.pcount, particle.pcount)));
+    REQUIRE(restored.xv.size() == particle.xv.size());
+    REQUIRE(xt::all(xt::equal(restored.xv, 0.0)));
+  };
+
+  const int            address = 5;
+  const int            end     = particle.pack(nullptr, address);
+  std::vector<uint8_t> buffer(end);
+  REQUIRE(particle.pack(buffer.data(), address) == end);
+
+  const size_t num_bytes_xu = particle.xu.size() * sizeof(float64);
+  const size_t num_bytes_index =
+      (particle.gindex.size() + particle.pindex.size() + particle.pcount.size()) * sizeof(int32);
+  REQUIRE(end - address > num_bytes_xu + num_bytes_index);
+  REQUIRE(end - address < num_bytes_xu + num_bytes_index + 1000);
+
+  {
+    Particle restored;
+    REQUIRE(restored.unpack(buffer.data(), address) == end);
+    require_restored(restored);
+  }
+
+  SECTION("data of an older version")
+  {
+    // no format at the beginning, and the temporary array after the particles
+    const auto           xu_end = buffer.end() - num_bytes_index;
+    const auto*          xv     = reinterpret_cast<const uint8_t*>(particle.xv.data());
+    std::vector<uint8_t> older(buffer.begin() + address + sizeof(int), xu_end);
+    older.insert(older.end(), xv, xv + num_bytes_xu);
+    older.insert(older.end(), xu_end, buffer.end());
+
+    Particle restored;
+    REQUIRE(restored.unpack(older.data(), 0) == static_cast<int>(older.size()));
+    require_restored(restored);
+  }
+
+  SECTION("unknown format")
+  {
+    const int format = -2;
+    std::memcpy(buffer.data() + address, &format, sizeof(int));
+    Particle restored;
+    REQUIRE_THROWS_AS(restored.unpack(buffer.data(), address), std::runtime_error);
   }
 }
