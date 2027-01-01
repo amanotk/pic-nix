@@ -20,6 +20,8 @@ empty.
   ion fluids, and the kinetic energy of each kinetic species, with no electric
   energy or divergence errors. Their sum is the total energy of the model,
   which neglects the electric energy.  
+- A `decimate` of `field` or `fluid` that does not divide the chunks stops the
+  run at the start, where the PIC `field` diagnostic does not check it.  
 - The output is read with `picnix.hybrid.Run`, which returns named arrays (see
   [Reading the Output](../reading.md)). Unlike `picnix.pic.Run`, it does so for
   the `tracker` diagnostic as well.  

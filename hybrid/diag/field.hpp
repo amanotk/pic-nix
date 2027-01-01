@@ -29,11 +29,12 @@ public:
 
   void operator()(nix::json& config) override
   {
-    write_output(config, diag_name, [&](data_type& data, size_t& disp, json& dataset) {
-      write_dataset<SelectFieldCell>(data, disp, dataset, "field_cell",
-                                     "cell-centered electromagnetic field",
-                                     {static_cast<int>(num_field_components)});
-    });
+    write_output(
+        config, diag_name, [&](data_type& data, int decimate, size_t& disp, json& dataset) {
+          write_dataset<ArrayPacker<SelectFieldCell>>(data, decimate, disp, dataset, "field_cell",
+                                                      "cell-centered electromagnetic field",
+                                                      {static_cast<int>(num_field_components)});
+        });
   }
 };
 } // namespace hybrid

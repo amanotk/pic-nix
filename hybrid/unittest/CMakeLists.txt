@@ -89,6 +89,10 @@ target_link_libraries(hybrid_shared_state PRIVATE hybrid)
 add_executable(hybrid_compare_output hybrid_compare_output.cpp)
 target_link_libraries(hybrid_compare_output PRIVATE nix)
 
+# check the block averages of the field and fluid outputs of a run (the key decimate)
+add_executable(hybrid_check_decimate hybrid_check_decimate.cpp)
+target_link_libraries(hybrid_check_decimate PRIVATE nix)
+
 # small configurations of the examples for the tests, grouped by model (config/hybrid, config/qntf);
 # the example directories hold only the physics run config.toml
 set(HYBRID_CONFIG_DIR ${CMAKE_CURRENT_LIST_DIR}/config)
@@ -114,7 +118,7 @@ function(add_hybrid_compare_test name dir_a dir_b step depends)
   set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
 endfunction()
 
-# compare the particle diagnostics <diags> (prefixes, e.g. "particle;tracker") of step
+# compare the diagnostics <diags> (prefixes, e.g. "particle;tracker") of step
 # <step> in the base directories <dir_a> and <dir_b> after the tests <depends>, bitwise
 function(add_hybrid_particle_compare_test name dir_a dir_b step depends diags)
   set(diag_args)
@@ -442,8 +446,8 @@ if(TARGET hybrid_beam)
           COMMAND
             ${HYBRID_ADIOS_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/compare_adios.py
             ${adios_dir}/data/profile.msgpack ${mpiio_profile}
-            --steps 0 1 2 3 --prefixes field fluid particle particle_sample tracker
-              tracker_single
+            --steps 0 1 2 3 --prefixes field fluid field_decimate fluid_decimate particle
+              particle_sample tracker tracker_single
         )
         set_tests_properties(${name}
           PROPERTIES
@@ -703,7 +707,7 @@ if(TARGET hybrid_beam)
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
     3 "test_hybrid_beam_short_run_np2;test_hybrid_beam_short_run_posix_np2"
-    "particle;particle_sample;tracker;tracker_single")
+    "field_decimate;fluid_decimate;particle;particle_sample;tracker;tracker_single")
   add_hybrid_history_test(test_hybrid_beam_compare_posix_history
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
@@ -826,6 +830,40 @@ if(TARGET hybrid_beam)
   set_tests_properties(test_hybrid_beam_tracker_rebalance PROPERTIES
     DEPENDS test_hybrid_beam_rebalance_restart_np2_direct TIMEOUT 60)
 
+  # --- block averages of the field and fluid diagnostics (the key decimate) ---
+  add_test(NAME test_hybrid_beam_decimate
+    COMMAND hybrid_check_decimate ${bindir}/test_hybrid_beam_regression_np2/data 20 2)
+  set_tests_properties(test_hybrid_beam_decimate PROPERTIES
+    DEPENDS test_hybrid_beam_regression_np2_run TIMEOUT 60)
+  # the output does not depend on the decomposition and the I/O mode
+  add_hybrid_particle_compare_test(test_hybrid_beam_compare_decimate
+    ${bindir}/test_hybrid_beam_short_run_np1/data
+    ${bindir}/test_hybrid_beam_short_run_np2/data
+    3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2"
+    "field_decimate;fluid_decimate")
+  # a decimate that does not divide the 4 cells of a chunk along x stops the run at the start
+  file(READ ${HYBRID_CONFIG_DIR}/hybrid/beam.toml beam_toml)
+  string(REPLACE "decimate = 2" "decimate = 3" beam_toml "${beam_toml}")
+  set(HYBRID_BEAM_DECIMATE_CONFIG ${CMAKE_CURRENT_BINARY_DIR}/config/beam_decimate_rejected.toml)
+  file(WRITE ${HYBRID_BEAM_DECIMATE_CONFIG} "${beam_toml}")
+  set(name test_hybrid_beam_decimate_rejected)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_DECIMATE_CONFIG} -t 0.01
+  )
+  set_tests_properties(${name}
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 1
+      TIMEOUT 60
+      PASS_REGULAR_EXPRESSION "decimate must be positive and divide"
+      WORKING_DIRECTORY ${tmpdir}
+  )
+
   # --- di scaling test ---
   # Doubling di, delt and delh is a change of the unit of length and time: velocities, fields and
   # densities stay the same, and the factor two is exact in floating point. So beam_di2.toml must
@@ -947,6 +985,12 @@ endif()
 if(TARGET qntf_vortex)
   # time step 2.5e-3
   add_hybrid_fluid_example_tests(qntf vortex 0.0501 0.0251)
+  # block averages along x and y of a grid without extent along z
+  add_test(NAME test_hybrid_qntf_vortex_decimate
+    COMMAND hybrid_check_decimate ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_qntf_vortex_run_np2/data
+      20 4)
+  set_tests_properties(test_hybrid_qntf_vortex_decimate PROPERTIES
+    DEPENDS test_hybrid_qntf_vortex_run_np2 TIMEOUT 60)
 endif()
 
 if(TARGET qntf_mrx)

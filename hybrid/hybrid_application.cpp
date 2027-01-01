@@ -163,6 +163,14 @@ void HybridApplication::initialize_diagnostic()
   }
 #endif
 
+  for (const auto& diagnostic : cfgparser->get_diagnostic()) {
+    const std::string name = diagnostic.value("name", std::string{});
+    if (name == FieldDiag::diag_name || name == FluidDiag::diag_name) {
+      // an error at the start and not at the first output
+      HybridGridDiag::get_decimated_dims(ndims, cdims, HybridGridDiag::get_decimate(diagnostic));
+    }
+  }
+
   base_type::initialize_diagnostic();
 
   // a fresh ADIOS2 run starts the numbered datasets of each prefix again
