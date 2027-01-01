@@ -156,7 +156,7 @@ jobs:
             -DPICNIX_BUILD_HYBRID=ON \
             -DPICNIX_ENABLE_PETSC=OFF \
             -DPICNIX_CATCH2_CONFIG="$DEPS/lib/cmake/Catch2/Catch2Config.cmake"
-          cmake --build build-ascent --parallel
+          cmake --build build-ascent --parallel 4
           ctest --test-dir build-ascent -N > ctest-list.txt
           python - <<'PY'
           from pathlib import Path
