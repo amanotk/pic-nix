@@ -257,6 +257,20 @@ TEST_CASE("HybridCfgParser accepts lp as the former name of di")
   REQUIRE_FALSE(validates({{"di", 2.0}, {"lp", 2.0}}));
 }
 
+TEST_CASE("HybridCfgParser fills in the mass ratio, which the examples read")
+{
+  hybrid::HybridCfgParser parser(fixed_length(1.0));
+
+  auto object = configuration(16, 1, 1);
+  REQUIRE(parser.validate(object));
+  REQUIRE(object["parameter"]["mie"].get<float64>() == 100.0);
+
+  auto given                = configuration(16, 1, 1);
+  given["parameter"]["mie"] = 25.0;
+  REQUIRE(parser.validate(given));
+  REQUIRE(given["parameter"]["mie"].get<float64>() == 25.0);
+}
+
 TEST_CASE("HybridCfgParser rejects invalid model parameters")
 {
   REQUIRE_FALSE(validates({{"Ns", -1}}));

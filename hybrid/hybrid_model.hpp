@@ -85,12 +85,14 @@ inline std::vector<std::string> model_schemes(ModelKind kind)
                                  : std::vector<std::string>{"ab3", "pcc2"};
 }
 
+inline constexpr float64 default_mie = 100.0; ///< ion-to-electron mass ratio (`mie` key)
+
 /// units from the configuration parameters (`cc` and `gamma` are required, `di` defaults to 1 and
 /// `mie` to 100)
 inline Units make_units(const nix::json& parameter)
 {
   return {parameter.at("cc").get<float64>(), parameter.value("di", 1.0),
-          parameter.value("mie", 100.0), parameter.at("gamma").get<float64>()};
+          parameter.value("mie", default_mie), parameter.at("gamma").get<float64>()};
 }
 
 ///
@@ -102,8 +104,8 @@ inline Units make_units(const nix::json& parameter)
 /// them; `integrator` is accepted as its former name and renamed to `scheme`, and giving both is
 /// an error. `moment_filter` and `electric_filter` of a `hybrid` model default to the filter
 /// passes of the scheme. `order`, also of a `hybrid` model only, must be from 1 to 4. `lp` is
-/// likewise the former name of `di`. `cc`, `di` and `mie` must be positive and finite, and `gamma`
-/// finite and above one, where given.
+/// likewise the former name of `di`. `mie` defaults to 100, also for an example that reads it.
+/// `cc`, `di` and `mie` must be positive and finite, and `gamma` finite and above one, where given.
 ///
 /// @return false after writing the reason to error if the parameters are invalid
 ///
@@ -220,6 +222,9 @@ inline bool normalize_parameters(nix::json& parameter, std::ostream& error)
     }
   }
 
+  if (!parameter.contains("mie")) {
+    parameter["mie"] = default_mie;
+  }
   for (const char* name : {"cc", "di", "mie"}) {
     if (parameter.contains(name)) {
       const auto& value = parameter[name];

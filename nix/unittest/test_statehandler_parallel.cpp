@@ -23,6 +23,7 @@ struct DataContainer {
 };
 
 static const int ndata    = 10;
+static int       nextra   = 0; // values that a chunk reads beyond those it has written
 static int       ndims[4] = {8, 8, 8, 8 * 8 * 8};
 static int       cdims[4] = {2, 2, 2, 2 * 2 * 2};
 
@@ -67,6 +68,10 @@ public:
 
     count += memcpy_count(&myid, buffer, sizeof(int), 0, count);
     count += memcpy_count(x.data(), buffer, sizeof(float64) * ndata, 0, count);
+
+    // a newer layout with more data
+    std::vector<float64> extra(nextra);
+    count += memcpy_count(extra.data(), buffer, sizeof(float64) * nextra, 0, count);
 
     return count;
   }
@@ -389,6 +394,27 @@ public:
     cleanup_checkpoint(prefix);
   }
 
+  void test_load_rejects_different_layout()
+  {
+    const int   numchunk = 10;
+    std::string prefix   = "foo_different_layout";
+
+    StateHandler statehandler;
+    cleanup_checkpoint(prefix);
+    prepare_chunkvec(numchunk);
+
+    statehandler.save(get_interface(), prefix);
+
+    // every process must report the failure of a single one
+    nextra    = thisrank == nprocess - 1 ? ndata : 0;
+    bool load = statehandler.load(get_interface(), prefix);
+    nextra    = 0;
+
+    REQUIRE(load == false);
+
+    cleanup_checkpoint(prefix);
+  }
+
   void test_load_rejects_incomplete_status()
   {
     const int   numchunk = 10;
@@ -452,6 +478,15 @@ TEST_CASE("test_load_rejects_malformed_status", "[np=8]")
   }
   MockApplication app;
   app.test_load_rejects_malformed_status();
+}
+
+TEST_CASE("test_load_rejects_different_layout", "[np=8]")
+{
+  if (!require_mpi_size(8)) {
+    return;
+  }
+  MockApplication app;
+  app.test_load_rejects_different_layout();
 }
 
 TEST_CASE("test_load_rejects_incomplete_status", "[np=8]")

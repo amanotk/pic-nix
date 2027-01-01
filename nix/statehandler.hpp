@@ -6,6 +6,8 @@
 #include "mpistream.hpp"
 #include "nix.hpp"
 
+#include <limits>
+
 NIX_NAMESPACE_BEGIN
 
 static constexpr int default_max_file_per_dir = 1000;
@@ -112,9 +114,10 @@ public:
       return false;
     }
 
-    load_chunkvec(interface, prefix);
+    status = load_chunkvec(interface, prefix);
+    MPI_Allreduce(MPI_IN_PLACE, &status, 1, MPI_CXX_BOOL, MPI_LAND, MPI_COMM_WORLD);
 
-    return true;
+    return status;
   }
 
   template <typename PtrInterface>
@@ -146,18 +149,19 @@ public:
     std::string filename =
         MpiStream::get_filename(path, ".data", thisrank, nprocess, max_file_per_dir);
 
+    bool status = true;
     {
       Vector id;
       Vector size;
       Vector offset;
 
       load_chunkvec_header(interface, filename, id, size, offset);
-      load_chunkvec_content(interface, filename, id, size, offset);
+      status = load_chunkvec_content(interface, filename, id, size, offset);
     }
 
     DEBUG2 << fmt::format("finish loading chunkvec with prefix {}", prefix);
 
-    return true;
+    return status;
   }
 
   std::string get_status_filename(std::string prefix)
@@ -385,14 +389,19 @@ protected:
     return true;
   }
 
+  /// @brief restore the chunks; false if a chunk does not have the layout of the checkpoint
   template <typename PtrInterface>
   bool load_chunkvec_content(PtrInterface interface, std::string filename, Vector& id, Vector& size,
                              Vector& offset)
   {
     auto data = interface->get_data();
 
+    // a chunk of a newer version may read more than an older one has written: let it read zeros
+    // until the size is checked
+    const int max_size = *std::max_element(size.begin(), size.end());
+
     Buffer buffer;
-    buffer.resize(*std::max_element(size.begin(), size.end()));
+    buffer.resize(max_size + std::min(max_size, std::numeric_limits<int>::max() - max_size));
 
     // local dimensions
     Bool3D has_dim{
@@ -423,7 +432,10 @@ protected:
       if (size[i] == chunk->unpack(buffer.get(), 0) && id[i] == chunk->get_id()) {
         data.chunkvec.push_back(std::move(chunk));
       } else {
-        ERROR << fmt::format("Error in reading Chunk ID {:08d}", id[i]);
+        ERROR << fmt::format("Error in reading Chunk ID {:08d}: the checkpoint may be damaged or "
+                             "from another version of the code",
+                             id[i]);
+        return false;
       }
     }
 
