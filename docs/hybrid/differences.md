@@ -12,24 +12,29 @@ empty.
 
 ## Diagnostics
 
-- Only the `history`, `field`, `fluid`, and `particle` diagnostics exist (see
-  [Diagnostics](models.md#diagnostics)). There is no `load`, `resource`,
-  `pickup_tracker`, `tracker`, or `ascent` diagnostic.  
+- The `ascent` diagnostic publishes the fluids and no raw fields (see
+  [Ascent](../picnix/ascent.md#hybrid)).  
+- The [performance samples](models.md#performance-samples) have their own
+  layout, which `picnix-log-analyze` skips.  
 - `history.txt` records the magnetic energy, the energies of the electron and
   ion fluids, and the kinetic energy of each kinetic species, with no electric
   energy or divergence errors. Their sum is the total energy of the model,
   which neglects the electric energy.  
+- A `decimate` of `field` or `fluid` that does not divide the chunks stops the
+  run at the start, where the PIC `field` diagnostic does not check it.  
 - The output is read with `picnix.hybrid.Run`, which returns named arrays (see
-  [Reading the Output](../reading.md)). The other `picnix` tools,
-  such as `picnix-hdf5-convert`, have not been tested with Hybrid output.  
+  [Reading the Output](../reading.md)). Unlike `picnix.pic.Run`, it does so for
+  the `tracker` diagnostic as well.  
 
 ## Configuration
 
 - The particle sampling of the kinetic examples is seeded by the
   `[application.option]` key `random_seed` (default `42`), not by the PIC key
   `seed_type`.  
-- The PIC options `vectorization`, `order`, `pusher`, `interpolation`, and
-  `friedman` do not apply.  
+- The order of the shape function is the `[parameter]` key `order`, not an
+  `[application.option]` key as in PIC, where a Hybrid run ignores it.  
+- The PIC options `vectorization`, `pusher`, `interpolation`, and `friedman` do
+  not apply.  
 - Examples with a fixed domain (`circular`, `riemann1d`, `vortex`) derive the
   framework key `delh` from the domain length and reject a configured value.  
 - Each example sets its number of kinetic species `Ns` (PIC configurations
@@ -45,8 +50,8 @@ empty.
 
 ## Numerics
 
-- The HLL fluxes use the fastest wave speed at the grid scale, the whistler at
+- The HLL fluxes (every scheme but `ab3`) use the fastest wave speed at the grid scale, the whistler at
   the Nyquist wavenumber. In kinetic runs this speed is several Alfvén speeds,
   and the resulting numerical dissipation damps the particle noise strongly
-  enough to cool the ions: the anisotropy example loses a few percent of its
+  enough to cool the ions: with `pcc2`, the anisotropy example loses a few percent of its
   total energy over a long run. More particles per cell reduce the loss.  

@@ -10,7 +10,17 @@
 #include "diag/history.hpp"
 #include "diag/hybrid_diag.hpp"
 #include "diag/particle.hpp"
+#include "engine/particle_field.hpp"
+
+#if PICNIX_ENABLE_ASCENT
+#include "diag/ascent.hpp"
+#endif
+
 #include "ohm/hybrid_ohm_factory.hpp"
+
+#include "nix/diag/load.hpp"
+#include "nix/diag/resource.hpp"
+#include "nix/diag/tracker.hpp"
 
 #include <algorithm>
 #include <array>
@@ -21,12 +31,18 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace hybrid
 {
+using LoadDiag          = nix::LoadDiag<HybridDiag, HybridPacker>;
+using ResourceDiag      = nix::ResourceDiag<HybridDiag>;
+using PickupTrackerDiag = nix::PickupTrackerDiag<HybridDiag, HybridPacker>;
+using TrackerDiag       = nix::TrackerDiag<HybridDiag, HybridPacker>;
+
 nix::Application::PtrChunk HybridApplicationInterface::create_chunk(Dims3D dims, Bool3D has_dim,
                                                                     int id)
 {
@@ -46,6 +62,20 @@ float64 HybridApplicationInterface::get_domain_length(const nix::json&)
 int HybridApplicationInterface::get_species_count(const nix::json&)
 {
   return -1;
+}
+
+void HybridApplicationInterface::gather_field(HybridChunk& chunk, int species,
+                                              const std::vector<int>& index, float64* eb)
+{
+  static_cast<HybridApplication*>(app_pointer)->gather_field(chunk, species, index, eb);
+}
+
+void HybridApplication::gather_field(HybridChunk& chunk, int species, const std::vector<int>& index,
+                                     float64* eb)
+{
+  const int  layer = engine::get_shape_reach(chunk.get_order());
+  const auto field = scheme_->get_particle_field(chunk, make_push_parameters(), layer);
+  engine::gather_particle_field(chunk, *chunk.state().particles[species], field, index, eb);
 }
 
 int HybridApplication::get_num_species() const
@@ -127,6 +157,20 @@ void HybridApplication::set_chunk_communicators()
 
 void HybridApplication::initialize_diagnostic()
 {
+#if PICNIX_ENABLE_ASCENT
+  if (AscentDiag::count_entries(cfgparser->get_diagnostic()) > 1) {
+    throw std::invalid_argument("only one ascent diagnostic is supported");
+  }
+#endif
+
+  for (const auto& diagnostic : cfgparser->get_diagnostic()) {
+    const std::string name = diagnostic.value("name", std::string{});
+    if (name == FieldDiag::diag_name || name == FluidDiag::diag_name) {
+      // an error at the start and not at the first output
+      HybridGridDiag::get_decimated_dims(ndims, cdims, HybridGridDiag::get_decimate(diagnostic));
+    }
+  }
+
   base_type::initialize_diagnostic();
 
   // a fresh ADIOS2 run starts the numbered datasets of each prefix again
@@ -135,7 +179,8 @@ void HybridApplication::initialize_diagnostic()
     for (const auto& diagnostic : cfgparser->get_diagnostic()) {
       const std::string name = diagnostic.value("name", std::string{});
       if (name == FieldDiag::diag_name || name == FluidDiag::diag_name ||
-          name == ParticleDiag::diag_name) {
+          name == ParticleDiag::diag_name || name == LoadDiag::diag_name ||
+          TrackerDiag::match_name(name)) {
         prefixes.insert(diagnostic.value("prefix", name));
       }
     }
@@ -149,6 +194,13 @@ void HybridApplication::initialize_diagnostic()
   diagvec.push_back(std::make_unique<FieldDiag>(interface));
   diagvec.push_back(std::make_unique<FluidDiag>(interface));
   diagvec.push_back(std::make_unique<ParticleDiag>(interface));
+  diagvec.push_back(std::make_unique<LoadDiag>(interface));
+  diagvec.push_back(std::make_unique<ResourceDiag>(interface));
+  diagvec.push_back(std::make_unique<PickupTrackerDiag>(interface));
+  diagvec.push_back(std::make_unique<TrackerDiag>(interface));
+#if PICNIX_ENABLE_ASCENT
+  diagvec.push_back(std::make_unique<AscentDiag>(interface));
+#endif
 }
 
 ChunkRange HybridApplication::chunks()
@@ -168,20 +220,22 @@ bool HybridApplication::is_root() const
 
 void HybridApplication::allreduce_sum(float64* values, int count)
 {
+  StageProfile::WaitScope wait(profile_);
   MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 }
 
 int64 HybridApplication::allreduce_sum(int64 value)
 {
-  int64 global = 0;
+  StageProfile::WaitScope wait(profile_);
+  int64                   global = 0;
   MPI_Allreduce(&value, &global, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
   return global;
 }
 
-float64 HybridApplication::allreduce_max(float64 value)
+void HybridApplication::allreduce_max(float64* values, int count)
 {
-  MPI_Allreduce(MPI_IN_PLACE, &value, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
-  return value;
+  StageProfile::WaitScope wait(profile_);
+  MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
 }
 
 elliptic::Solver& HybridApplication::ohm_solver()
@@ -223,6 +277,12 @@ void HybridApplication::exchange_halo(std::initializer_list<HaloRequest> request
   }
   for (auto& chunk_ptr : chunkvec) {
     auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
+    {
+      StageProfile::WaitScope wait(profile_);
+      for (const auto& request : requests) {
+        chunk.halo_wait(request);
+      }
+    }
     for (const auto& request : requests) {
       chunk.halo_end(request);
     }
@@ -237,6 +297,7 @@ void HybridApplication::restore_accepted_halos()
   exchange_halo({HybridChunk::halo_fluid()});
   exchange_halo({HybridChunk::halo_field_cell()});
   exchange_halo({HybridChunk::halo_field_staggered()});
+  exchange_halo({HybridChunk::halo_electron_entropy()});
   if (model_.num_kinetic_species > 0) {
     exchange_halo({HybridChunk::halo_moment()});
   }
@@ -248,8 +309,16 @@ void HybridApplication::setup_chunks()
   model_ = make_model(cfgparser->get_parameter());
   check_chunk_model();
   read_push_configuration();
+  // the examples have set the particles after the first estimate of the load
+  for (auto& chunk_ptr : chunkvec) {
+    chunk_ptr->reset_load();
+  }
   attach_workspaces();
   set_chunk_communicators();
+  // a restart keeps the loaded entropy
+  if (argparser->get_load() == "") {
+    initialize_electron_entropy();
+  }
   restore_accepted_halos();
   infer_ion_fluid();
   // state derived from the initial one (the kinetic moments for the initial output); a restart
@@ -292,8 +361,21 @@ void HybridApplication::read_push_configuration()
   // scheme of the model (normalize_parameters checks the `scheme` key against it)
   scheme_ = make_scheme(model_);
 
+  // sampling of the times of every process
+  const auto application = cfgparser->get_application();
+  if (!performance_.configure(application)) {
+    throw std::invalid_argument("invalid `application.performance` configuration");
+  }
+  if (application.contains("performance")) {
+    const auto rank = application["performance"].value("rank", json("stats"));
+    if (rank != "stats" && rank != "full") {
+      throw std::invalid_argument("`rank` of `application.performance` must be stats or full");
+    }
+    performance_full_ = rank == "full";
+  }
+
   // Ohm's law solver and CFL limit
-  ohm_config_.name           = parameter.value("ohm_solver", std::string("gs"));
+  ohm_config_.name           = parameter.value("ohm_solver", std::string("cg"));
   ohm_config_.preconditioner = parameter.value("ohm_preconditioner", std::string("jacobi"));
   ohm_config_.max_iterations = parameter.value("ohm_max_iterations", 100);
   ohm_config_.tolerance      = parameter.value("ohm_tolerance", 1.0e-5);
@@ -326,6 +408,7 @@ void HybridApplication::read_push_configuration()
   if (!std::isfinite(cfl_limit_) || cfl_limit_ <= 0) {
     throw std::invalid_argument("Hybrid cfl_max must be positive and finite");
   }
+  check_resistive_time_step();
   create_ohm_solver();
   if (parameter.contains("ohm_petsc")) {
     if (!parameter["ohm_petsc"].is_object() ||
@@ -333,21 +416,32 @@ void HybridApplication::read_push_configuration()
       throw std::invalid_argument("Hybrid ohm_petsc must be a table of valid PETSc options");
     }
   }
+}
 
-  // the electron entropy is a constant of the run and must agree on all chunks
-  // entropy = {min(value), -max(value)} over all chunks
-  float64 entropy[2] = {std::numeric_limits<float64>::max(), std::numeric_limits<float64>::max()};
-  for (const auto& chunk_ptr : chunkvec) {
-    const auto value = static_cast<const HybridChunk&>(*chunk_ptr).get_electron_entropy();
-    entropy[0]       = std::min(entropy[0], value);
-    entropy[1]       = std::min(entropy[1], -value);
+void HybridApplication::check_resistive_time_step() const
+{
+  if (std::string_view(scheme_->name()) == "ab3") {
+    return; // part of its Courant number
   }
-  MPI_Allreduce(MPI_IN_PLACE, entropy, 2, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
-  if (entropy[0] != -entropy[1] || !std::isfinite(entropy[0]) || entropy[0] < 0) {
-    throw std::invalid_argument("Hybrid electron entropy must be the same nonnegative finite "
-                                "value on all chunks");
+  // the explicit diffusion of the magnetic field limits resistivity delt sum_d 1 / delta_d^2 to 1/2
+  auto&   chunk = *chunkvec.front();
+  float64 sum   = 0;
+  if (ndims[2] > 1) {
+    sum += 1 / (chunk.get_delx() * chunk.get_delx());
   }
-  electron_entropy_ = entropy[0];
+  if (ndims[1] > 1) {
+    sum += 1 / (chunk.get_dely() * chunk.get_dely());
+  }
+  if (ndims[0] > 1) {
+    sum += 1 / (chunk.get_delz() * chunk.get_delz());
+  }
+  const float64 number = model_.resistivity * cfgparser->get_delt() * sum;
+  if (number > 0.5) {
+    throw std::invalid_argument(fmt::format(
+        "Hybrid `resistivity` = {} needs a smaller `delt`: resistivity * delt * sum(1 / delta^2) "
+        "= {} exceeds 0.5",
+        model_.resistivity, number));
+  }
 }
 
 void HybridApplication::check_chunk_model() const
@@ -367,6 +461,14 @@ void HybridApplication::check_chunk_model() const
                       "= {} and gamma = {}",
                       chunk_ptr->get_id(), data.light_speed, data.adiabatic_index, model_.units.cc,
                       model_.units.gamma));
+    }
+    const auto grid = model_.scheme == "ab3" ? MagneticGrid::Corner : MagneticGrid::Face;
+    if (data.magnetic_grid != grid) {
+      throw std::invalid_argument(
+          fmt::format("Hybrid chunk {} does not have the magnetic field on the grid of scheme = "
+                      "\"{}\": a checkpoint of \"ab3\" can only be restarted with \"ab3\", and "
+                      "one of another scheme not with it",
+                      chunk_ptr->get_id(), model_.scheme));
     }
     for (int species = 0; species < num_species; ++species) {
       const auto& particle = *data.particles[species];
@@ -399,6 +501,21 @@ void HybridApplication::check_chunk_model() const
           "Hybrid kinetic species {} must have the same charge-to-mass ratio on all chunks",
           species));
     }
+  }
+}
+
+void HybridApplication::initialize_electron_entropy()
+{
+  int invalid = 0;
+  for (auto& chunk_ptr : chunkvec) {
+    if (!static_cast<HybridChunk&>(*chunk_ptr).initialize_electron_entropy()) {
+      invalid = 1;
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  if (invalid != 0) {
+    throw std::invalid_argument("Hybrid initial electron fluid needs a positive density and a "
+                                "finite nonnegative pressure in every cell");
   }
 }
 
@@ -451,30 +568,8 @@ bool HybridApplication::rebalance()
 
 void HybridApplication::migrate_particles()
 {
-  HybridChunk::ParticleDisplacement local;
-  for (const auto& chunk_ptr : chunkvec) {
-    auto candidate = static_cast<const HybridChunk&>(*chunk_ptr).get_max_particle_displacement();
-    if (candidate.ratio > local.ratio) {
-      local = candidate;
-    }
-  }
-
-  struct {
-    double ratio;
-    int    rank;
-  } local_max{local.ratio, thisrank}, global_max{};
-  MPI_Allreduce(&local_max, &global_max, 1, MPI_DOUBLE_INT, MPI_MAXLOC, MPI_COMM_WORLD);
-
-  static_assert(std::is_trivially_copyable_v<HybridChunk::ParticleDisplacement>);
-  HybridChunk::ParticleDisplacement global = local;
-  MPI_Bcast(&global, sizeof(global), MPI_BYTE, global_max.rank, MPI_COMM_WORLD);
-  assert_mpi(global.ratio <= 1.0,
-             fmt::format("particle crossed more than one chunk: ratio={}, species={}, id={}, "
-                         "before=({}, {}, {}), after=({}, {}, {})",
-                         global.ratio, global.species, global.id, global.before[0],
-                         global.before[1], global.before[2], global.after[0], global.after[1],
-                         global.after[2]));
-
+  // a particle moves by less than a cell (see engine::push_particles()), hence at most to a
+  // neighbor of its chunk
   for (auto& chunk_ptr : chunkvec) {
     static_cast<HybridChunk&>(*chunk_ptr).prepare_particle_migration();
   }
@@ -483,11 +578,18 @@ void HybridApplication::migrate_particles()
     chunk.particle_boundary_pack();
     chunk.particle_boundary_begin();
   }
-  for (auto& chunk_ptr : chunkvec) {
-    static_cast<HybridChunk&>(*chunk_ptr).particle_boundary_probe(true);
+  {
+    StageProfile::WaitScope wait(profile_);
+    for (auto& chunk_ptr : chunkvec) {
+      static_cast<HybridChunk&>(*chunk_ptr).particle_boundary_probe(true);
+    }
   }
   for (auto& chunk_ptr : chunkvec) {
     auto& chunk = static_cast<HybridChunk&>(*chunk_ptr);
+    {
+      StageProfile::WaitScope wait(profile_);
+      chunk.particle_boundary_wait();
+    }
     chunk.particle_boundary_end();
     chunk.particle_boundary_unpack();
     chunk.reset_load();
@@ -506,8 +608,7 @@ void HybridApplication::field_stage_completed(const char*)
 PushParameters HybridApplication::make_push_parameters()
 {
   auto& first_chunk = static_cast<HybridChunk&>(*chunkvec.front());
-  return hybrid::make_push_parameters(model_, first_chunk, cfgparser->get_delt(), electron_entropy_,
-                                      cfl_limit_);
+  return hybrid::make_push_parameters(model_, first_chunk, cfgparser->get_delt(), cfl_limit_);
 }
 
 void HybridApplication::push()
@@ -544,5 +645,11 @@ void HybridApplication::push()
   // wall-clock time of the push and of its stages on this rank
   json log = {{"elapsed", nix::wall_clock() - wclock1}, {"stage", profile_.get_elapsed()}};
   logger->append(curstep, "push", log);
+
+  // the times of every process on the sampled steps
+  if (performance_.is_sample(curstep)) {
+    json performance = gather_profile(profile_, performance_full_);
+    logger->append(curstep, "performance", performance);
+  }
 }
 } // namespace hybrid

@@ -7,13 +7,22 @@
 #include "particle.hpp"
 #include "primitives.hpp"
 
+#include <cstring>
+#include <stdexcept>
+#include <utility>
+
 NIX_NAMESPACE_BEGIN
 
 class XtensorParticle : public Particle
 {
+private:
+  /// first integer of the packed data without the temporary array; data packed by older versions,
+  /// which have the temporary array, start with Np_total, which is not negative
+  static constexpr int format_without_xv = -1;
+
 public:
   xt::xtensor<float64, 2> xu;     ///< particle array
-  xt::xtensor<float64, 2> xv;     ///< temporary particle array
+  xt::xtensor<float64, 2> xv;     ///< temporary particle array, only valid within a time step
   xt::xtensor<int32, 1>   gindex; ///< index to grid for each particle
   xt::xtensor<int32, 1>   pindex; ///< index to first particle for each cell
   xt::xtensor<int32, 2>   pcount; ///< particle count for each cell
@@ -66,18 +75,25 @@ public:
 
   ///
   /// @brief resize particle array
+  /// @param np_required number of particles that must fit
+  /// @note Reallocation is slow, since a large freed array returns to the OS (see memory.hpp), and
+  /// the other processes wait for it. The arrays are therefore kept while they are large enough,
+  /// but not larger than needed by more than 5 %, and are otherwise allocated with 2 % to spare.
+  /// They always have room for np_required particles afterwards, however large it is.
   ///
   void resize(int np_required)
   {
-    //
-    // resize should not be performed either of the following conditions are met:
-    //
-    // (1) np_new is equal to the original (no need to resize)
-    // (2) np_new is smaller than the current active particle number (erroneous!)
-    //
-    int np_new = Particle::round_up_alloc(np_required); // round up to alloc_unit
+    const int np_min = Particle::round_up_alloc(np_required);
+    const int np_max = Particle::round_up_alloc(np_required + np_required / 20);
+    const int np_new = Particle::round_up_alloc(np_required + np_required / 50);
 
-    if (np_new == Np_total || np_new <= Np) {
+    // large enough, and not too large
+    if (np_min <= Np_total && Np_total <= np_max) {
+      return;
+    }
+
+    // smaller than the current active particle number (erroneous!)
+    if (np_min <= Np) {
       return;
     }
 
@@ -109,10 +125,15 @@ public:
 
   ///
   /// @brief pack data into buffer
+  /// @note The temporary array is left out, since it has no meaning between time steps, when the
+  /// chunks are saved or sent to another process.
   ///
   int pack(void* buffer, int address)
   {
+    int format = format_without_xv;
+
     // scalar
+    address += memcpy_count(buffer, &format, sizeof(int), address, 0);
     address += memcpy_count(buffer, &Np_total, sizeof(int), address, 0);
     address += memcpy_count(buffer, &Np, sizeof(int), address, 0);
     address += memcpy_count(buffer, &Ng, sizeof(int), address, 0);
@@ -145,7 +166,6 @@ public:
 
     // array
     address += memcpy_count(buffer, xu.data(), xu.size() * sizeof(float64), address, 0);
-    address += memcpy_count(buffer, xv.data(), xv.size() * sizeof(float64), address, 0);
     address += memcpy_count(buffer, gindex.data(), gindex.size() * sizeof(int), address, 0);
     address += memcpy_count(buffer, pindex.data(), pindex.size() * sizeof(int), address, 0);
     address += memcpy_count(buffer, pcount.data(), pcount.size() * sizeof(int), address, 0);
@@ -155,9 +175,20 @@ public:
 
   ///
   /// @brief unpack data from buffer
+  /// @note The temporary array is zero afterwards, also if the buffer is from an older version.
   ///
   int unpack(void* buffer, int address)
   {
+    // the first integer is the format or, in an older version, already Np_total
+    int format = 0;
+    memcpy_count(&format, buffer, sizeof(int), 0, address);
+    if (format < 0) {
+      if (format != format_without_xv) {
+        throw std::runtime_error("unknown format of the packed particles");
+      }
+      address += sizeof(int);
+    }
+
     // scalar
     address += memcpy_count(&Np_total, buffer, sizeof(int), 0, address);
     address += memcpy_count(&Np, buffer, sizeof(int), 0, address);
@@ -194,7 +225,9 @@ public:
 
     // array
     address += memcpy_count(xu.data(), buffer, xu.size() * sizeof(float64), 0, address);
-    address += memcpy_count(xv.data(), buffer, xv.size() * sizeof(float64), 0, address);
+    if (format != format_without_xv) {
+      address += xv.size() * sizeof(float64);
+    }
     address += memcpy_count(gindex.data(), buffer, gindex.size() * sizeof(int), 0, address);
     address += memcpy_count(pindex.data(), buffer, pindex.size() * sizeof(int), 0, address);
     address += memcpy_count(pcount.data(), buffer, pcount.size() * sizeof(int), 0, address);
@@ -239,67 +272,68 @@ public:
   ///
   /// @brief sort particle array
   ///
-  /// This routine performs counting sort of particles using pre-computed pcount and gindex.
+  /// This routine sorts the particles by cell in place, using pre-computed pcount and gindex. Only
+  /// the particles outside the range of their cell are moved, which are few if the array has been
+  /// sorted before a small displacement. The order within a cell is not kept.
   /// Out-of-bounds particles are eliminated.
   ///
   void sort()
   {
     //
-    // cumulative sum of particle count
+    // first particle index for each cell; the last one is for out-of-bounds particles
     //
+    int count = 0;
     for (int ii = 0; ii < Ng + 1; ii++) {
-      for (int jj = 0; jj < nix::simd_width - 1; jj++) {
-        pcount(ii, jj + 1) += pcount(ii, jj);
-      }
-    }
-    for (int ii = 0; ii < Ng; ii++) {
+      pindex(ii) = count;
       for (int jj = 0; jj < nix::simd_width; jj++) {
-        pcount(ii + 1, jj) += pcount(ii, nix::simd_width - 1);
+        count += pcount(ii, jj);
       }
     }
-
-    //
-    // first particle index for each cell
-    //
-    pindex(0) = 0;
-    for (int ii = 0; ii < Ng; ii++) {
-      pindex(ii + 1) = pcount(ii, nix::simd_width - 1);
-    }
-
-    //
-    // particle address for rearrangement
-    //
-    for (int ii = 0; ii < Ng + 1; ii++) {
-      for (int jj = nix::simd_width - 1; jj > 0; jj--) {
-        pcount(ii, jj) = pcount(ii, jj - 1);
-      }
-    }
-    for (int ii = 0; ii < Ng + 1; ii++) {
-      pcount(ii, 0) = pindex(ii);
+    if (count != Np) {
+      throw std::logic_error("sort of particles that have not been counted");
     }
 
     //
     // rearrange particles
     //
-    {
-      float64* v = xv.data();
-      float64* u = xu.data();
+    float64* u = xu.data();
+    int32*   g = gindex.data();
 
-      for (int ip = 0; ip < Np; ip++) {
-        int ii = gindex(ip);
-        int jj = ip % nix::simd_width;
-        int jp = pcount(ii, jj);
-
-        // copy particle to new address
-        std::memcpy(&v[Nc * jp], &u[Nc * ip], Nc * sizeof(float64));
-
-        // increment address
-        pcount(ii, jj)++;
-      }
+    // next(ii) is the first index of cell ii that may not have its final particle yet
+    const auto next = [&](int ii) -> int32& { return pcount(ii, 0); };
+    for (int ii = 0; ii < Ng + 1; ii++) {
+      next(ii) = pindex(ii);
     }
 
-    // swap two particle arrays
-    swap();
+    for (int ii = 0; ii < Ng + 1; ii++) {
+      const int end = ii < Ng ? pindex(ii + 1) : Np;
+
+      for (int ip = next(ii); ip < end; ip++) {
+        if (g[ip] == ii) {
+          continue;
+        }
+
+        // take the particle out, and follow the chain of those it displaces until one belongs here
+        float64 hand[Nc];
+        int     cell = g[ip];
+        std::memcpy(hand, &u[Nc * ip], sizeof(hand));
+        while (cell != ii) {
+          int jp = next(cell);
+          while (g[jp] == cell) {
+            jp++;
+          }
+          next(cell) = jp + 1;
+
+          float64 displaced[Nc];
+          std::memcpy(displaced, &u[Nc * jp], sizeof(hand));
+          std::memcpy(&u[Nc * jp], hand, sizeof(hand));
+          std::memcpy(hand, displaced, sizeof(hand));
+          std::swap(cell, g[jp]);
+        }
+        std::memcpy(&u[Nc * ip], hand, sizeof(hand));
+        g[ip] = ii;
+      }
+    }
 
     // particles contained in the last index are discarded
     Np = pindex(Ng);

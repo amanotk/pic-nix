@@ -66,9 +66,6 @@ public:
     // kinetic ions have the charge-to-mass ratio of the units, c / di
     const float64 qmk = hybrid::make_units(config).ion_charge_to_mass();
 
-    // adiabatic electrons with the initial pressure and density
-    electron_entropy = pre / std::pow(roe, adiabatic_index);
-
     //
     // ions: uniform in space, bi-Maxwellian with the magnetic field along x
     //

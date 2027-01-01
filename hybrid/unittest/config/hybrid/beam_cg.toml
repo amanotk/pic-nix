@@ -37,6 +37,7 @@
     random_seed = 42
 
 [parameter]
+  scheme = "pcc2"
   ohm_solver = "cg"
   ohm_preconditioner = "block_gs"
   Nx = 8

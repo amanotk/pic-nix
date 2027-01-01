@@ -6,6 +6,7 @@
 #include "engine/filter.hpp"
 #include "engine/moment.hpp"
 #include "engine/particle.hpp"
+#include "engine/resistivity.hpp"
 
 #include <array>
 #include <stdexcept>
@@ -19,7 +20,7 @@ namespace
 void deposit_moment(HybridChunk& chunk)
 {
   auto data = chunk.state();
-  engine::deposit_moments(data.particles, data.moment_kinetic);
+  engine::deposit_moments(data.particles, data.moment_kinetic, data.order);
 }
 
 /// one pass of the kinetic moment filter (needs the moment_kinetic halo)
@@ -35,6 +36,29 @@ void compute_current(HybridChunk& chunk)
 {
   auto data = chunk.state();
   engine::derive_current(data.particles, data.moment_kinetic, data.current_kinetic);
+}
+
+/// field that accelerates the particles of a resistive run, E - eta J, in the interior cells
+void compute_push_field(HybridChunk& chunk, StageWorkspace& w, const PushParameters& param)
+{
+  const auto    range       = chunk.cell_range();
+  const auto    stride      = chunk.get_stride();
+  const float64 light_speed = chunk.state().light_speed;
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
+        float64 electric[num_vector_components];
+        engine::resistive_electric(w.work_field_cell, iz, iy, ix, stride, param.spacing,
+                                   light_speed, param.eta, electric);
+        for (int c = 0; c < num_field_components; ++c) {
+          w.push_field(iz, iy, ix, c) = w.work_field_cell(iz, iy, ix, c);
+        }
+        for (int c = 0; c < num_vector_components; ++c) {
+          w.push_field(iz, iy, ix, c) -= electric[c];
+        }
+      }
+    }
+  }
 }
 
 /// add the periodic halo of the kinetic moments in place (single chunk on a single rank)
@@ -106,19 +130,19 @@ void append_periodic_moment(HybridChunk& chunk)
 }
 } // namespace
 
-void update_kinetic_moments(SchemeServices& services, int num_kinetic_species)
+void update_kinetic_moments(SchemeServices& services, int num_kinetic_species, int filter_passes)
 {
   if (num_kinetic_species == 0) {
     return;
   }
   StageProfile::Scope scope(services.profile(), "moment");
 
-  if (services.single_chunk()) {
+  if (services.single_chunk() && !services.chunks().front().has_physical_boundary()) {
     // legacy periodic accumulation for a single chunk
     auto& chunk = services.chunks().front();
     deposit_moment(chunk);
     append_periodic_moment(chunk);
-    for (int pass = 0; pass < 2; ++pass) {
+    for (int pass = 0; pass < filter_passes; ++pass) {
       filter_moment(chunk);
       services.exchange_halo({HybridChunk::halo_moment()});
     }
@@ -132,7 +156,7 @@ void update_kinetic_moments(SchemeServices& services, int num_kinetic_species)
   services.exchange_halo({HybridChunk::halo_moment_accum()});
   services.exchange_halo({HybridChunk::halo_moment()});
 
-  for (int pass = 0; pass < 2; ++pass) {
+  for (int pass = 0; pass < filter_passes; ++pass) {
     for (auto& chunk : services.chunks()) {
       filter_moment(chunk);
     }
@@ -145,20 +169,30 @@ void update_kinetic_moments(SchemeServices& services, int num_kinetic_species)
 }
 
 void advance_particles(SchemeServices& services, const PushParameters& param,
-                       int num_kinetic_species, bool rollback)
+                       int num_kinetic_species, int filter_passes, bool rollback)
 {
-  // push with the averaged work field
+  // push with the averaged work field, without its resistive part
+  const bool resistive = param.eta > 0;
+  if (resistive) {
+    for (auto& chunk : services.chunks()) {
+      compute_push_field(chunk, chunk.workspace<StageWorkspace>(), param);
+    }
+    services.exchange_halo({StageWorkspace::halo_push_field()});
+  }
   {
     StageProfile::Scope scope(services.profile(), "particle_push");
     for (auto& chunk : services.chunks()) {
-      auto data = chunk.state();
-      engine::push_particles(data.particles, chunk.workspace<StageWorkspace>().work_field_cell,
-                             param.delt, data.light_speed);
+      auto  data = chunk.state();
+      auto& w    = chunk.workspace<StageWorkspace>();
+      if (rollback) {
+        engine::save_particles(data.particles);
+      }
+      engine::push_particles(data.particles, resistive ? w.push_field : w.work_field_cell,
+                             param.delt, data.light_speed, data.order);
     }
   }
 
-  // deposit before sorting so xv remains the accepted particle snapshot
-  update_kinetic_moments(services, num_kinetic_species);
+  update_kinetic_moments(services, num_kinetic_species, filter_passes);
 
   if (rollback) {
     for (auto& chunk : services.chunks()) {
@@ -167,6 +201,35 @@ void advance_particles(SchemeServices& services, const PushParameters& param,
   } else {
     StageProfile::Scope scope(services.profile(), "particle_migrate");
     services.migrate_particles();
+  }
+}
+
+void advance_particles_once(SchemeServices& services, const PushParameters& param,
+                            int num_kinetic_species, int filter_passes)
+{
+  {
+    StageProfile::Scope scope(services.profile(), "particle_push");
+    for (auto& chunk : services.chunks()) {
+      auto data = chunk.state();
+      engine::push_particles(data.particles, chunk.workspace<StageWorkspace>().push_field,
+                             param.delt, data.light_speed, data.order);
+    }
+  }
+  update_kinetic_moments(services, num_kinetic_species, filter_passes);
+
+  StageProfile::Scope scope(services.profile(), "particle_migrate");
+  services.migrate_particles();
+}
+
+void sort_particles(SchemeServices& services)
+{
+  for (auto& chunk : services.chunks()) {
+    for (auto& particle : chunk.state().particles) {
+      if (particle->pindex(particle->Ng) != particle->Np) {
+        particle->count(0, particle->Np - 1, true, chunk.get_order());
+        particle->sort();
+      }
+    }
   }
 }
 

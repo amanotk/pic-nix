@@ -128,6 +128,44 @@ python3 -I scripts/integration/hybrid/fluid_compare.py \
 The legacy run writes 50 outputs, one every 64 steps, and the comparison uses every fifth.  
 The maximum relative difference stays below $2 \times 10^{-9}$ up to $t = 1$ (3200 steps).
 
+#### Magnetic Reconnection  
+
+The legacy code has a single electron entropy, which cannot represent the warm electrons of a Harris sheet, and its driver leaves it at zero.  
+The comparison therefore uses the limit of cold electrons, `tie = 1.0e30` in both codes.  
+The legacy drift speeds also lack the factor `1 / lcs` of the Harris sheet.  
+The walls differ too: the legacy code has a conducting wall, which is unstable with warm electrons, while the port rotates the state by 180 degrees about $x$.  
+In `bc/conducting.hpp`, do the same:  
+
+- in `set_efield_y`, reverse only the components `k = 1` and `k = 2`;  
+- in `set_bfield_y`, reverse the components `4` and `5`;  
+- in `set_fluid_y`, set the elements 3 and 8 of `A[10]` (the $z$ velocities) to `-1.0`, and `B[6] = { +1.0, -1.0, -1.0, +1.0, -1.0, -1.0}`.  
+
+Patch `fluid/mrx.cpp` as follows:  
+
+- in the initial state, set the electron pressure `ufp(iz,iy,ix,4)` to `0.0` and the ion pressure `ufp(iz,iy,ix,9)` to `(Ti + Te) * (ncs + nbg)`;  
+- divide the drift speeds `ui` and `ue` by `lcs`;  
+- add the current of the perturbation to the electron velocity: set `ufp(iz,iy,ix,kn+1)` to `(ue * ncs - 2*dA*dk*dk*cos(dk*xx)*cos(dk*yy)) / (ncs + nbg)`;  
+- set `entropy = 0.0;` just before `int_c2f<2>(ebc, ebh)`;  
+- in `main()`, replace `global.update_delt(pscalc, cfl, global.delt);` with `global.delt = 0.015625;`;  
+- construct the Ohm solver with a tight tolerance, `T_ohm ohm(global, 1000, 1.0e-10);`.  
+
+The tight tolerance makes the full grid slow in the legacy code (about 6 s per step on one core), so a coarse grid is used for the whole evolution:  
+
+```bash
+# legacy, with Ng = 32, Nt = 80, tmax = 40.0 and tie = 1.0e30 in fluid/mrx.cfg (writes mrx.h5)
+mpiexec -n 4 /path/to/hybrid3d-build/fluid/mrx -c mrx.cfg --xdomain 4
+
+# port, in a copy of hybrid/example/qntf/mrx/config.toml with Nx = 64, Ny = 32, Cx = Cy = 2,
+# delh = 0.4, delt = 0.015625, tie = 1.0e30, ohm_max_iterations = 1000, ohm_tolerance = 1.0e-10
+# and the diagnostics every 32 steps
+mpiexec -n 2 <build>/example/qntf/mrx/main.out -c config.toml -t 40.001
+
+python3 -I scripts/integration/hybrid/fluid_compare.py \
+  --legacy mrx.h5 --port data --stride 32 --rtol 1e-8
+```
+
+The maximum relative difference stays below $10^{-9}$ up to $t = 40$ (2560 steps), through the onset and the fast phase of the reconnection.  
+
 ### Kinetic Examples  
 
 The particles of the port and the legacy code come from different random sequences, so a kinetic example can only be compared statistically.  
@@ -146,9 +184,10 @@ A reduced two-dimensional problem (64 x 64 cells, 32 particles per cell, $t \le 
 # (writes field.h5 every 0.1)
 mpiexec -n 16 /path/to/hybrid3d-build/kinetic/anisotropy -c anisotropy.cfg -x 4 -y 4 -z 1
 
-# port, in a copy of hybrid/example/hybrid/anisotropy/config.toml with Nx = Ny = 64, Cx = Cy = 4,
-# delh = 0.5, delt = 0.005, mie = 25, Npc = 32, betae = 0.02 (the legacy betae = 0.01 is the electron
-# pressure), betai_para = 1, betai_perp = 4 (the thermal speeds above) and the field diagnostic
+# port, in a copy of hybrid/example/hybrid/anisotropy/config.toml with scheme = "pcc2" (the
+# one of the legacy code), Nx = Ny = 64, Cx = Cy = 4, delh = 0.5, delt = 0.005,
+# mie = 25, Npc = 32, betae = 0.02 (the legacy betae = 0.01 is the electron pressure),
+# betai_para = 1, betai_perp = 4 (the thermal speeds above) and the field diagnostic
 # every 20 steps
 mpiexec -n 16 <build>/example/hybrid/anisotropy/main.out -c config.toml -t 20.001
 

@@ -98,9 +98,13 @@ public:
   nix::Array4D<float64> moment; ///< Ohm moments of fluids and kinetic species [z, y, x, c]
   nix::Array4D<float64> source; ///< source term of Ohm's law [z, y, x, c]
 
-  /// allocate the work arrays for a chunk of dims cells with boundary_margin ghost cells
-  void allocate(const int dims[3], int boundary_margin)
+  /// allocate the work arrays for a chunk of dims cells with boundary_margin ghost cells;
+  /// has_dim (z, y, x) tells the dimensions with extent
+  void allocate(const int dims[3], int boundary_margin, const bool has_dim[3])
   {
+    for (int dim = 0; dim < 3; ++dim) {
+      stride[dim] = has_dim[dim] ? 1 : 0;
+    }
     Lbz = Lby = Lbx = boundary_margin;
     Ubz             = boundary_margin + dims[0] - 1;
     Uby             = boundary_margin + dims[1] - 1;
@@ -144,15 +148,18 @@ public:
   void compute_source(const nix::Array4D<float64>& field_cell, float64 light_speed,
                       float64 spacing_x, float64 spacing_y, float64 spacing_z)
   {
-    auto& m = moment;
+    auto&     m  = moment;
+    const int sz = stride[0];
+    const int sy = stride[1];
+    const int sx = stride[2];
     for (int iz = Lbz; iz <= Ubz; ++iz) {
       for (int iy = Lby; iy <= Uby; ++iy) {
         for (int ix = Lbx; ix <= Ubx; ++ix) {
           construct_ohm_source(&m(iz, iy, ix, 0), &field_cell(iz, iy, ix, 0), light_speed,
-                               spacing_x, spacing_y, spacing_z, &m(iz, iy, ix + 1, 0),
-                               &m(iz, iy, ix - 1, 0), &m(iz, iy + 1, ix, 0), &m(iz, iy - 1, ix, 0),
-                               &m(iz + 1, iy, ix, 0), &m(iz - 1, iy, ix, 0),
-                               &source(iz, iy, ix, 0));
+                               spacing_x, spacing_y, spacing_z, &m(iz, iy, ix + sx, 0),
+                               &m(iz, iy, ix - sx, 0), &m(iz, iy + sy, ix, 0),
+                               &m(iz, iy - sy, ix, 0), &m(iz + sz, iy, ix, 0),
+                               &m(iz - sz, iy, ix, 0), &source(iz, iy, ix, 0));
         }
       }
     }
@@ -169,6 +176,7 @@ public:
 
 private:
   int Lbz, Ubz, Lby, Uby, Lbx, Ubx;
+  int stride[3]; ///< neighbor offset along z, y, x (0 without extent)
 };
 
 } // namespace hybrid::engine

@@ -15,6 +15,27 @@
   interval = 1
   fraction = 1.0
 
+[[diagnostic]]
+  name = 'pickup_tracker'
+  end = 0
+  species = 0
+  xmin = 0.25
+  fraction = 0.5
+
+[[diagnostic]]
+  name = 'tracker'
+  interval = 1
+  species = 0
+  field = true
+
+[[diagnostic]]
+  name = 'tracker'
+  prefix = 'tracker_single'
+  interval = 1
+  species = 0
+  field = true
+  precision = 'single'
+
 [application]
   basedir = 'data'
 
@@ -29,6 +50,8 @@
     cell_load_by_chunk = [100.0, 1.0, 1.0, 1.0]
 
 [parameter]
+  ohm_solver = "gs"
+  scheme = "pcc2"
   Nx = 8
   Ny = 4
   Nz = 2

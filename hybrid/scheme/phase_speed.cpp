@@ -17,17 +17,10 @@ void compute_phase_speed_cell(HybridChunk& chunk, StageWorkspace& w,
 {
   auto       data           = chunk.state();
   const auto charge_to_mass = kinetic_charge_to_mass(data.particles);
-  // along a dimension without extent only the interior layer; the exchange of phase_cell
-  // copies it to the ghost layers
-  const int z_begin = chunk.has_zdim() ? 0 : data.Lbz;
-  const int z_end   = chunk.has_zdim() ? static_cast<int>(w.phase_cell.shape()[0]) - 1 : data.Ubz;
-  const int y_begin = chunk.has_ydim() ? 0 : data.Lby;
-  const int y_end   = chunk.has_ydim() ? static_cast<int>(w.phase_cell.shape()[1]) - 1 : data.Uby;
-  const int x_begin = chunk.has_xdim() ? 0 : data.Lbx;
-  const int x_end   = chunk.has_xdim() ? static_cast<int>(w.phase_cell.shape()[2]) - 1 : data.Ubx;
-  for (int iz = z_begin; iz <= z_end; ++iz) {
-    for (int iy = y_begin; iy <= y_end; ++iy) {
-      for (int ix = x_begin; ix <= x_end; ++ix) {
+  const auto range          = chunk.cell_range_with_ghost();
+  for (int iz = range.Lbz; iz <= range.Ubz; ++iz) {
+    for (int iy = range.Lby; iy <= range.Uby; ++iy) {
+      for (int ix = range.Lbx; ix <= range.Ubx; ++ix) {
         const float64* fluid = &data.fluid(iz, iy, ix, 0);
         const float64* field = &data.field_cell(iz, iy, ix, 0);
         float64*       phase = &w.phase_cell(iz, iy, ix, 0, 0);
@@ -87,7 +80,12 @@ void check_courant_number(SchemeServices& services, const PushParameters& param,
     courant = std::max(
         courant, get_max_courant_number(chunk, chunk.workspace<StageWorkspace>(), param.delt));
   }
-  courant = services.allreduce_max(courant);
+  services.allreduce_max(&courant, 1);
+  require_courant_number(param, step, courant);
+}
+
+void require_courant_number(const PushParameters& param, int step, float64 courant)
+{
   if (!(courant <= param.cfl_limit)) {
     throw std::runtime_error(fmt::format("Hybrid time step {} violates the CFL condition at step "
                                          "{}: Courant number {} exceeds cfl_max = {}",

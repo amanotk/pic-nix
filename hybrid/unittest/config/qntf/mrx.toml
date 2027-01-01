@@ -1,0 +1,41 @@
+# Small reconnection problem for the CTest suite (see hybrid/example/qntf/mrx/config.toml)
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[parameter]
+  ohm_solver = "gs"
+  Nx = 64
+  Ny = 32
+  Cx = 4
+  Cy = 4
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 5.0e-3
+  delh = 0.2
+  cfl_max = 0.5
+  ohm_max_iterations = 50
+  ohm_tolerance = 1.0e-3
+  mie = 25.0
+  tie = 5.0
+  nbg = 0.2
+  lcs = 0.5
+  da = 0.1

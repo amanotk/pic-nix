@@ -142,6 +142,6 @@ native environment. Add `--rendering` to either native profile for VTK-m,
 VTK-h, and APComp scene rendering; the Fugaku cross-Python mode supports the
 same rendering switch.
 
-Enable Ascent in the PIC build with `PICNIX_ENABLE_ASCENT=ON` and point
+Enable Ascent in the PIC and Hybrid builds with `PICNIX_ENABLE_ASCENT=ON` and point
 `PICNIX_ASCENT_ROOT` at the installation prefix.  The Ascent CMake package is
 located below `<prefix>/ascent-checkout/lib/cmake/ascent`.

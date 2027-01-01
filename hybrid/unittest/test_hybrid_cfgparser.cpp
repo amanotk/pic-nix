@@ -182,6 +182,7 @@ TEST_CASE("HybridCfgParser accepts a model that matches the kinetic species")
   REQUIRE(validates({{"model", "qntf"}}));
   REQUIRE(validates({{"model", "qntf"}, {"Ns", 0}, {"scheme", "rk3"}}));
   REQUIRE(validates({{"model", "hybrid"}, {"Ns", 1}, {"scheme", "pcc2"}}));
+  REQUIRE(validates({{"model", "hybrid"}, {"Ns", 1}, {"scheme", "ab3"}}));
 }
 
 TEST_CASE("HybridCfgParser fills in the scheme and accepts its former name")
@@ -192,8 +193,8 @@ TEST_CASE("HybridCfgParser fills in the scheme and accepts its former name")
   REQUIRE(qntf["parameter"]["scheme"] == "rk3");
   auto kinetic = model_configuration({{"Ns", 1}});
   REQUIRE(normalizes(kinetic));
-  REQUIRE(kinetic["parameter"]["scheme"] == "pcc2");
-  REQUIRE(hybrid::make_model(kinetic["parameter"]).scheme == "pcc2");
+  REQUIRE(kinetic["parameter"]["scheme"] == "ab3");
+  REQUIRE(hybrid::make_model(kinetic["parameter"]).scheme == "ab3");
 
   // `integrator` is renamed to `scheme`
   auto former = model_configuration({{"integrator", "rk3"}});
@@ -205,7 +206,44 @@ TEST_CASE("HybridCfgParser fills in the scheme and accepts its former name")
   REQUIRE_FALSE(validates({{"scheme", "rk3"}, {"integrator", "rk3"}}));
   REQUIRE_FALSE(validates({{"scheme", "pcc2"}}));
   REQUIRE_FALSE(validates({{"Ns", 1}, {"scheme", "rk3"}}));
+  REQUIRE_FALSE(validates({{"scheme", "ab3"}}));
   REQUIRE_FALSE(validates({{"scheme", 3}}));
+}
+
+TEST_CASE("HybridCfgParser fills in the filter passes of the scheme")
+{
+  const auto passes = [](const nix::json& parameter) {
+    auto object = model_configuration(parameter);
+    REQUIRE(normalizes(object));
+    const auto model = hybrid::make_model(object["parameter"]);
+    return std::pair<int, int>{model.moment_filter, model.electric_filter};
+  };
+  REQUIRE(passes({{"Ns", 1}}) == std::pair{2, 1});
+  REQUIRE(passes({{"Ns", 1}, {"scheme", "pcc2"}}) == std::pair{2, 2});
+  REQUIRE(passes({{"Ns", 1}, {"scheme", "ab3"}}) == std::pair{2, 1});
+  REQUIRE(passes({{"Ns", 1}, {"scheme", "ab3"}, {"moment_filter", 3}, {"electric_filter", 0}}) ==
+          std::pair{3, 0});
+
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"moment_filter", -1}}));
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"electric_filter", 1.5}}));
+  // the two-fluid model has no filter
+  REQUIRE_FALSE(validates({{"moment_filter", 2}}));
+}
+
+TEST_CASE("HybridCfgParser checks the order of the shape function")
+{
+  for (int order : {1, 2, 3, 4}) {
+    REQUIRE(validates({{"Ns", 1}, {"order", order}}));
+  }
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"order", 0}}));
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"order", 5}}));
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"order", 2.0}}));
+  // the two-fluid model has no particles
+  REQUIRE_FALSE(validates({{"order", 2}}));
+
+  // a chunk is at least as wide as the ghost layer: two cells, and three for orders 3 and 4
+  REQUIRE(validates({{"Ns", 1}, {"order", 2}, {"Nx", 16}, {"Cx", 8}}));
+  REQUIRE_FALSE(validates({{"Ns", 1}, {"order", 3}, {"Nx", 16}, {"Cx", 8}}));
 }
 
 TEST_CASE("HybridCfgParser accepts lp as the former name of di")
@@ -217,6 +255,20 @@ TEST_CASE("HybridCfgParser accepts lp as the former name of di")
   REQUIRE(hybrid::make_units(former["parameter"]).di == 2.0);
 
   REQUIRE_FALSE(validates({{"di", 2.0}, {"lp", 2.0}}));
+}
+
+TEST_CASE("HybridCfgParser fills in the mass ratio, which the examples read")
+{
+  hybrid::HybridCfgParser parser(fixed_length(1.0));
+
+  auto object = configuration(16, 1, 1);
+  REQUIRE(parser.validate(object));
+  REQUIRE(object["parameter"]["mie"].get<float64>() == 100.0);
+
+  auto given                = configuration(16, 1, 1);
+  given["parameter"]["mie"] = 25.0;
+  REQUIRE(parser.validate(given));
+  REQUIRE(given["parameter"]["mie"].get<float64>() == 25.0);
 }
 
 TEST_CASE("HybridCfgParser rejects invalid model parameters")
@@ -233,6 +285,9 @@ TEST_CASE("HybridCfgParser rejects invalid model parameters")
   REQUIRE_FALSE(validates({{"di", -1.0}}));
   REQUIRE_FALSE(validates({{"lp", 0.0}}));
   REQUIRE_FALSE(validates({{"mie", 0.0}}));
+  REQUIRE(validates({{"resistivity", 0.0}}));
+  REQUIRE_FALSE(validates({{"resistivity", -0.1}}));
+  REQUIRE_FALSE(validates({{"resistivity", "0.1"}}));
   REQUIRE_FALSE(validates({{"cc", 0.0}}));
   REQUIRE_FALSE(validates({{"gamma", 1.0}}));
 }
@@ -272,11 +327,13 @@ TEST_CASE("Hybrid models choose their scheme")
 
   hybrid::Model kinetic;
   kinetic.kind = hybrid::ModelKind::Hybrid;
-  REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "pcc2");
+  REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "ab3");
 
   // a scheme named for the model, and one the model does not have
   kinetic.scheme = "pcc2";
   REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "pcc2");
+  kinetic.scheme = "ab3";
+  REQUIRE(std::string(hybrid::make_scheme(kinetic)->name()) == "ab3");
   kinetic.scheme = "rk3";
   REQUIRE_THROWS_AS(hybrid::make_scheme(kinetic), std::invalid_argument);
 }

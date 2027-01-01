@@ -5,6 +5,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <random>
+#include <stdexcept>
+#include <vector>
+
 using namespace nix::typedefs;
 using namespace nix::primitives;
 using Particle     = nix::XtensorParticle;
@@ -129,79 +137,70 @@ public:
   }
 };
 
-// set random particle position
-void set_random_particle(Particle& particle, int k, float64 rmin, float64 rmax)
+/// particles with random positions up to a cell outside of the chunk, and with their number as ID
+Particle make_particle(MockChunk& chunk, int Np, std::mt19937_64& engine)
 {
-  std::random_device seed;
-  std::mt19937_64    engine(seed());
-  uniform_rand       rand(rmin, rmax);
+  Particle particle(Np, chunk);
+  particle.Np = Np;
+  uniform_rand rand(-1.0, 1.0);
 
+  const auto position = [&](auto range, float64 delta) {
+    return uniform_rand(range.first - delta, range.second + delta)(engine);
+  };
+  for (int ip = 0; ip < Np; ip++) {
+    particle.xu(ip, 0) = chunk.has_xdim() ? position(chunk.get_xrange(), chunk.get_delx()) : 0;
+    particle.xu(ip, 1) = chunk.has_ydim() ? position(chunk.get_yrange(), chunk.get_dely()) : 0;
+    particle.xu(ip, 2) = chunk.has_zdim() ? position(chunk.get_zrange(), chunk.get_delz()) : 0;
+    for (int k = 3; k < 6; k++) {
+      particle.xu(ip, k) = rand(engine);
+    }
+    particle.xu(ip, 6) = ip;
+  }
+  return particle;
+}
+
+/// count and sort, and check the result against the particles before
+void check_sort(Particle& particle, int order)
+{
+  using Values = std::array<float64, Particle::Nc>;
+
+  const auto values = [&](int ip) {
+    Values v;
+    std::copy_n(&particle.xu(ip, 0), v.size(), v.begin());
+    return v;
+  };
+
+  particle.count(0, particle.Np - 1, true, order);
+
+  // the particles of each cell in the order of their IDs, without those out of bounds
+  std::vector<std::vector<Values>> expected(particle.Ng);
+  int                              number = 0;
   for (int ip = 0; ip < particle.Np; ip++) {
-    particle.xu.at(ip, k) = rand(engine);
-  }
-}
-
-// check particle sort for 1D mesh
-bool check_sort1d(Particle& particle, const int Nx)
-{
-  const float64 delh = 1.0;
-  const float64 xmin = 0.0;
-
-  bool status = true;
-
-  for (int ii = 0; ii < particle.Ng; ii++) {
-    for (int ip = particle.pindex.at(ii); ip < particle.pindex.at(ii + 1); ip++) {
-      int jx = digitize(particle.xu.at(ip, 0), xmin, 1 / delh);
-      int jj = jx;
-
-      status = status & (ii == jj);
+    if (particle.gindex(ip) != particle.Ng) {
+      expected[particle.gindex(ip)].push_back(values(ip));
+      number++;
     }
   }
 
-  return status;
-}
+  particle.sort();
 
-// check particle sort for 2D mesh
-bool check_sort2d(Particle& particle, const int Nx, const int Ny)
-{
-  const float64 delh = 1.0;
-  const float64 xmin = 0.0;
+  REQUIRE(particle.Np == number);
+  REQUIRE(particle.pindex(0) == 0);
+  REQUIRE(particle.pindex(particle.Ng) == number);
 
-  bool status = true;
-
+  const auto by_id = [](const Values& a, const Values& b) { return a[6] < b[6]; };
+  bool       match = true;
   for (int ii = 0; ii < particle.Ng; ii++) {
-    for (int ip = particle.pindex.at(ii); ip < particle.pindex.at(ii + 1); ip++) {
-      int jx = digitize(particle.xu.at(ip, 0), xmin, 1 / delh);
-      int jy = digitize(particle.xu.at(ip, 1), xmin, 1 / delh);
-      int jj = jx + jy * Nx;
-
-      status = status & (ii == jj);
+    std::vector<Values> actual;
+    for (int ip = particle.pindex(ii); ip < particle.pindex(ii + 1); ip++) {
+      actual.push_back(values(ip));
+      match = match && particle.gindex(ip) == ii;
     }
+    std::sort(actual.begin(), actual.end(), by_id);
+    std::sort(expected[ii].begin(), expected[ii].end(), by_id);
+    match = match && actual == expected[ii];
   }
-
-  return status;
-}
-
-// check particle sort for 3D mesh
-bool check_sort3d(Particle& particle, const int Nx, const int Ny, const int Nz)
-{
-  const float64 delh = 1.0;
-  const float64 xmin = 0.0;
-
-  bool status = true;
-
-  for (int ii = 0; ii < particle.Ng; ii++) {
-    for (int ip = particle.pindex.at(ii); ip < particle.pindex.at(ii + 1); ip++) {
-      int jx = digitize(particle.xu.at(ip, 0), xmin, 1 / delh);
-      int jy = digitize(particle.xu.at(ip, 1), xmin, 1 / delh);
-      int jz = digitize(particle.xu.at(ip, 2), xmin, 1 / delh);
-      int jj = jx + jy * Nx + jz * Nx * Ny;
-
-      status = status & (ii == jj);
-    }
-  }
-
-  return status;
+  REQUIRE(match);
 }
 
 //
@@ -229,6 +228,83 @@ TEST_CASE("CreateParticle")
   // check particle data
   REQUIRE(xt::allclose(particle.xu, 0.0));
   REQUIRE(xt::allclose(particle.xv, 0.0));
+}
+
+//
+// resize particle
+//
+TEST_CASE("ResizeParticle")
+{
+  MockChunk chunk(4, 4, 4);
+  Particle  particle(1000, chunk);
+
+  // number the active particles, and check that they survive a resize
+  const auto set_values = [&]() {
+    for (int ip = 0; ip < particle.Np; ip++) {
+      for (int k = 0; k < Particle::Nc; k++) {
+        particle.xu(ip, k) = ip * Particle::Nc + k;
+      }
+      particle.gindex(ip) = ip;
+    }
+  };
+  const auto check = [&](int np_required) {
+    const size_t capacity = particle.Np_total;
+    REQUIRE(particle.Np_total >= np_required);
+    REQUIRE(particle.Np_total <= Particle::round_up_alloc(np_required + np_required / 20));
+    REQUIRE(particle.xu.size() == capacity * Particle::Nc);
+    REQUIRE(particle.xv.size() == capacity * Particle::Nc);
+    REQUIRE(particle.gindex.size() == capacity);
+    bool match = true;
+    for (int ip = 0; ip < particle.Np; ip++) {
+      for (int k = 0; k < Particle::Nc; k++) {
+        match = match && particle.xu(ip, k) == ip * Particle::Nc + k;
+      }
+      match = match && particle.gindex(ip) == ip;
+    }
+    REQUIRE(match);
+  };
+
+  SECTION("always enough room, also for sudden bursts")
+  {
+    std::mt19937_64 engine(1234);
+    uniform_rand    rand(0.0, 1.0);
+
+    particle.Np = 1000;
+    for (int i = 0; i < 300; i++) {
+      set_values();
+      // mostly small fluctuations, sometimes many times more particles
+      const float64 ratio    = i % 10 == 0 ? 20.0 * rand(engine) : 0.1 * rand(engine);
+      const int     incoming = static_cast<int>(ratio * particle.Np);
+      particle.resize(particle.Np + incoming);
+      check(particle.Np + incoming);
+      // some of them stay
+      particle.Np = 1 + static_cast<int>(rand(engine) * std::min(particle.Np + incoming, 20000));
+    }
+  }
+
+  SECTION("the arrays are kept for small fluctuations")
+  {
+    particle.Np = 90000;
+    particle.resize(100000);
+    const float64* data = particle.xu.data();
+    for (int np : {101000, 99000, 101900, 98000, 100000}) {
+      particle.resize(np);
+      REQUIRE(particle.xu.data() == data);
+    }
+  }
+
+  SECTION("the arrays shrink")
+  {
+    particle.Np = 10;
+    particle.resize(100000);
+    particle.resize(5000);
+    set_values();
+    check(5000);
+    // smaller than the number of active particles
+    particle.Np = 5000;
+    particle.resize(100);
+    REQUIRE(particle.Np_total >= 5000);
+  }
 }
 
 //
@@ -276,92 +352,171 @@ TEST_CASE("SwapParticle")
   REQUIRE(std::equal(particle.xv.begin(), particle.xv.end(), ptr1));
 }
 
-//
-// sort particle 1D
-//
-TEST_CASE("SortParticle1D")
+TEST_CASE("CountParticle")
 {
-  const int Np = GENERATE(100, 1000, 10000);
-  const int Nx = GENERATE(8, 64, 256);
-  const int Ny = 1;
-  const int Nz = 1;
+  // cells start at the faces for an even order, and at the cell centers for an odd one
+  const int order  = GENERATE(1, 2, 3, 4);
+  const int is_odd = order % 2;
 
-  MockChunk chunk(Nz, Ny, Nx);
-  Particle  particle(Np, chunk);
+  std::mt19937_64 engine(1);
+  MockChunk       chunk(4, 6, 8);
+  Particle        particle = make_particle(chunk, 5000, engine);
 
-  auto [xmin, xmax] = chunk.get_xrange();
-  auto delx         = chunk.get_delx();
-
-  // set random particle position
-  set_random_particle(particle, 0, xmin - delx, xmax + delx);
-
-  // count and sort
-  particle.count(0, particle.Np, true, 1);
-  particle.sort();
-
-  // check result
-  REQUIRE(check_sort1d(particle, Nx) == true);
+  particle.count(0, particle.Np - 1, true, order);
+  int number = 0;
+  for (int ip = 0; ip < particle.Np; ip++) {
+    const float64 x = particle.xu(ip, 0);
+    const float64 y = particle.xu(ip, 1);
+    const float64 z = particle.xu(ip, 2);
+    if (x < 0 || x >= 8 || y < 0 || y >= 6 || z < 0 || z >= 4) {
+      REQUIRE(particle.gindex(ip) == particle.Ng);
+      continue;
+    }
+    const int ix = static_cast<int>(std::floor(x + 0.5 * is_odd));
+    const int iy = static_cast<int>(std::floor(y + 0.5 * is_odd));
+    const int iz = static_cast<int>(std::floor(z + 0.5 * is_odd));
+    REQUIRE(particle.gindex(ip) == ix + 9 * (iy + 7 * iz));
+    number++;
+  }
+  REQUIRE(number > 0);
+  REQUIRE(number < particle.Np);
 }
 
-//
-// sort particle 2D
-//
-TEST_CASE("SortParticle2D")
+TEST_CASE("SortParticle")
 {
-  const int Np = GENERATE(100, 1000, 10000);
-  const int Nx = GENERATE(8, 16);
-  const int Ny = GENERATE(8, 16);
-  const int Nz = 1;
+  const Dims3D dims  = GENERATE(Dims3D{1, 1, 8}, Dims3D{1, 1, 256}, Dims3D{1, 8, 16},
+                                Dims3D{1, 16, 8}, Dims3D{8, 8, 16}, Dims3D{16, 8, 8});
+  const int    Np    = GENERATE(1, 100, 1000, 10000);
+  const int    order = GENERATE(1, 2);
 
-  MockChunk chunk(Nz, Ny, Nx);
-  Particle  particle(Np, chunk);
+  std::mt19937_64 engine(Np + order);
+  MockChunk       chunk(dims[0], dims[1], dims[2]);
+  Particle        particle = make_particle(chunk, Np, engine);
 
-  auto [xmin, xmax] = chunk.get_xrange();
-  auto [ymin, ymax] = chunk.get_yrange();
-  auto delx         = chunk.get_delx();
-  auto dely         = chunk.get_dely();
+  // from a random order, and then after small displacements of the sorted particles
+  check_sort(particle, order);
+  for (int step = 0; step < 3; step++) {
+    for (int ip = 0; ip < particle.Np; ip++) {
+      for (int k = 0; k < 3; k++) {
+        particle.xu(ip, k) += 0.1 * particle.xu(ip, k + 3);
+      }
+    }
+    check_sort(particle, order);
+  }
 
-  // set random particle position
-  set_random_particle(particle, 0, xmin - delx, xmax + delx);
-  set_random_particle(particle, 1, ymin - dely, ymax + dely);
-
-  // count and sort
-  particle.count(0, particle.Np, true, 1);
+  // sorted particles stay where they are
+  const auto before = particle.xu;
+  particle.count(0, particle.Np - 1, true, order);
   particle.sort();
-
-  // check result
-  REQUIRE(check_sort2d(particle, Nx, Ny) == true);
+  REQUIRE(particle.xu == before);
 }
 
-//
-// sort particle 3D
-//
-TEST_CASE("SortParticle3D")
+TEST_CASE("SortParticleSpecialCases")
 {
-  const int Np = GENERATE(100, 1000, 10000);
-  const int Nx = GENERATE(8, 16);
-  const int Ny = GENERATE(8, 16);
-  const int Nz = GENERATE(8, 16);
+  std::mt19937_64 engine(1);
+  MockChunk       chunk(1, 1, 8);
+  Particle        particle = make_particle(chunk, 100, engine);
 
-  MockChunk chunk(Nz, Ny, Nx);
-  Particle  particle(Np, chunk);
+  SECTION("no particle")
+  {
+    particle.Np = 0;
+    check_sort(particle, 2);
+  }
+  SECTION("all particles in one cell")
+  {
+    for (int ip = 0; ip < particle.Np; ip++) {
+      particle.xu(ip, 0) = 3.5;
+    }
+    check_sort(particle, 2);
+    REQUIRE(particle.Np == 100);
+  }
+  SECTION("all particles out of bounds")
+  {
+    for (int ip = 0; ip < particle.Np; ip++) {
+      particle.xu(ip, 0) = -0.5;
+    }
+    check_sort(particle, 2);
+    REQUIRE(particle.Np == 0);
+  }
+  SECTION("particles that have not been counted")
+  {
+    particle.count(0, particle.Np - 2, true, 2);
+    REQUIRE_THROWS_AS(particle.sort(), std::logic_error);
+  }
+}
 
-  auto [xmin, xmax] = chunk.get_xrange();
-  auto [ymin, ymax] = chunk.get_yrange();
-  auto [zmin, zmax] = chunk.get_zrange();
-  auto delx         = chunk.get_delx();
-  auto dely         = chunk.get_dely();
-  auto delz         = chunk.get_delz();
+TEST_CASE("XtensorParticle pack leaves out the temporary array")
+{
+  MockChunk chunk(1, 4, 8);
+  Particle  particle(100, chunk);
+  particle.Np = 90;
+  particle.q  = -1.5;
+  particle.m  = 2.5;
+  for (size_t i = 0; i < particle.xu.size(); i++) {
+    particle.xu.data()[i] = 0.5 * i;
+    particle.xv.data()[i] = -1.0 - i;
+  }
+  for (size_t i = 0; i < particle.gindex.size(); i++) {
+    particle.gindex.data()[i] = i;
+  }
+  for (size_t i = 0; i < particle.pindex.size(); i++) {
+    particle.pindex.data()[i] = 2 * i;
+  }
+  for (size_t i = 0; i < particle.pcount.size(); i++) {
+    particle.pcount.data()[i] = 3 * i;
+  }
 
-  // set random particle position
-  set_random_particle(particle, 0, xmin - delx, xmax + delx);
-  set_random_particle(particle, 1, ymin - dely, ymax + dely);
-  set_random_particle(particle, 2, zmin - delz, zmax + delz);
+  const auto require_restored = [&](Particle& restored) {
+    REQUIRE(restored.Np_total == particle.Np_total);
+    REQUIRE(restored.Np == particle.Np);
+    REQUIRE(restored.Ng == particle.Ng);
+    REQUIRE(restored.q == particle.q);
+    REQUIRE(restored.m == particle.m);
+    REQUIRE(restored.ymax_global == particle.ymax_global);
+    REQUIRE(xt::all(xt::equal(restored.xu, particle.xu)));
+    REQUIRE(xt::all(xt::equal(restored.gindex, particle.gindex)));
+    REQUIRE(xt::all(xt::equal(restored.pindex, particle.pindex)));
+    REQUIRE(xt::all(xt::equal(restored.pcount, particle.pcount)));
+    REQUIRE(restored.xv.size() == particle.xv.size());
+    REQUIRE(xt::all(xt::equal(restored.xv, 0.0)));
+  };
 
-  // count and sort
-  particle.count(0, particle.Np, true, 1);
-  particle.sort();
+  const int            address = 5;
+  const int            end     = particle.pack(nullptr, address);
+  std::vector<uint8_t> buffer(end);
+  REQUIRE(particle.pack(buffer.data(), address) == end);
 
-  // check result
-  REQUIRE(check_sort3d(particle, Nx, Ny, Nz) == true);
+  const size_t num_bytes_xu = particle.xu.size() * sizeof(float64);
+  const size_t num_bytes_index =
+      (particle.gindex.size() + particle.pindex.size() + particle.pcount.size()) * sizeof(int32);
+  REQUIRE(end - address > num_bytes_xu + num_bytes_index);
+  REQUIRE(end - address < num_bytes_xu + num_bytes_index + 1000);
+
+  {
+    Particle restored;
+    REQUIRE(restored.unpack(buffer.data(), address) == end);
+    require_restored(restored);
+  }
+
+  SECTION("data of an older version")
+  {
+    // no format at the beginning, and the temporary array after the particles
+    const auto           xu_end = buffer.end() - num_bytes_index;
+    const auto*          xv     = reinterpret_cast<const uint8_t*>(particle.xv.data());
+    std::vector<uint8_t> older(buffer.begin() + address + sizeof(int), xu_end);
+    older.insert(older.end(), xv, xv + num_bytes_xu);
+    older.insert(older.end(), xu_end, buffer.end());
+
+    Particle restored;
+    REQUIRE(restored.unpack(older.data(), 0) == static_cast<int>(older.size()));
+    require_restored(restored);
+  }
+
+  SECTION("unknown format")
+  {
+    const int format = -2;
+    std::memcpy(buffer.data() + address, &format, sizeof(int));
+    Particle restored;
+    REQUIRE_THROWS_AS(restored.unpack(buffer.data(), address), std::runtime_error);
+  }
 }

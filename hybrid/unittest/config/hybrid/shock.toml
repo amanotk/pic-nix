@@ -1,0 +1,48 @@
+# Small oblique shock for the CTest suite (see hybrid/example/hybrid/shock/config.toml)
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+  [application.option]
+    random_seed = 42
+
+[parameter]
+  ohm_solver = "gs"
+  scheme = "pcc2"
+  Nx = 64
+  Ny = 1
+  Nz = 1
+  Cx = 8
+  Cy = 1
+  Cz = 1
+  Ns = 1
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 0.005
+  delh = 0.5
+  Npc = 32
+  mie = 25.0
+  u0 = 5.0
+  theta = 60.0
+  phi = 30.0
+  betae = 1.0
+  betai = 1.0
+  taper = 4.0

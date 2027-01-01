@@ -22,6 +22,10 @@ add_executable(test_hybrid_particle test_hybrid_particle.cpp)
 target_link_libraries(test_hybrid_particle PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_particle COMMAND test_hybrid_particle)
 
+add_executable(test_hybrid_particle_sorted test_hybrid_particle_sorted.cpp)
+target_link_libraries(test_hybrid_particle_sorted PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_particle_sorted COMMAND test_hybrid_particle_sorted)
+
 add_executable(test_hybrid_moment test_hybrid_moment.cpp)
 target_link_libraries(test_hybrid_moment PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_moment COMMAND test_hybrid_moment)
@@ -29,6 +33,10 @@ add_test(NAME test_hybrid_moment COMMAND test_hybrid_moment)
 add_executable(test_hybrid_fluid test_hybrid_fluid.cpp)
 target_link_libraries(test_hybrid_fluid PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_fluid COMMAND test_hybrid_fluid)
+
+add_executable(test_hybrid_entropy test_hybrid_entropy.cpp)
+target_link_libraries(test_hybrid_entropy PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_entropy COMMAND test_hybrid_entropy)
 
 add_executable(test_hybrid_field test_hybrid_field.cpp)
 target_link_libraries(test_hybrid_field PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
@@ -38,9 +46,17 @@ add_executable(test_hybrid_phasespeed test_hybrid_phasespeed.cpp)
 target_link_libraries(test_hybrid_phasespeed PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_phasespeed COMMAND test_hybrid_phasespeed)
 
+add_executable(test_hybrid_ab3_stability test_hybrid_ab3_stability.cpp)
+target_link_libraries(test_hybrid_ab3_stability PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_ab3_stability COMMAND test_hybrid_ab3_stability)
+
 add_executable(test_hybrid_mc2 test_hybrid_mc2.cpp)
 target_link_libraries(test_hybrid_mc2 PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
 add_test(NAME test_hybrid_mc2 COMMAND test_hybrid_mc2)
+
+add_executable(test_hybrid_corner test_hybrid_corner.cpp)
+target_link_libraries(test_hybrid_corner PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+add_test(NAME test_hybrid_corner COMMAND test_hybrid_corner)
 
 add_executable(test_hybrid_stage test_hybrid_stage.cpp)
 target_link_libraries(test_hybrid_stage PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
@@ -73,6 +89,10 @@ target_link_libraries(hybrid_shared_state PRIVATE hybrid)
 add_executable(hybrid_compare_output hybrid_compare_output.cpp)
 target_link_libraries(hybrid_compare_output PRIVATE nix)
 
+# check the block averages of the field and fluid outputs of a run (the key decimate)
+add_executable(hybrid_check_decimate hybrid_check_decimate.cpp)
+target_link_libraries(hybrid_check_decimate PRIVATE nix)
+
 # small configurations of the examples for the tests, grouped by model (config/hybrid, config/qntf);
 # the example directories hold only the physics run config.toml
 set(HYBRID_CONFIG_DIR ${CMAKE_CURRENT_LIST_DIR}/config)
@@ -98,7 +118,7 @@ function(add_hybrid_compare_test name dir_a dir_b step depends)
   set_tests_properties(${name} PROPERTIES DEPENDS "${depends}" TIMEOUT 60)
 endfunction()
 
-# compare the particle diagnostics <diags> (prefixes, e.g. "particle;particle_sample") of step
+# compare the diagnostics <diags> (prefixes, e.g. "particle;tracker") of step
 # <step> in the base directories <dir_a> and <dir_b> after the tests <depends>, bitwise
 function(add_hybrid_particle_compare_test name dir_a dir_b step depends diags)
   set(diag_args)
@@ -140,7 +160,7 @@ function(add_hybrid_mpi_test name target nproc)
 endfunction()
 
 foreach(target IN ITEMS test_hybrid_boundary test_hybrid_particle_transfer test_hybrid_moment_parallel
-                        test_hybrid_ohm_parallel)
+                        test_hybrid_ohm_parallel test_hybrid_profile)
   add_executable(${target} ${target}.cpp)
   target_link_libraries(${target} PRIVATE Catch2::Catch2 hybrid_obj_parallel hybrid)
   add_hybrid_mpi_test(${target}_np2 ${target} 2)
@@ -148,20 +168,33 @@ foreach(target IN ITEMS test_hybrid_boundary test_hybrid_particle_transfer test_
   add_hybrid_mpi_test(${target}_np8 ${target} 8)
 endforeach()
 
-set(shared_state_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_shared_state)
-file(MAKE_DIRECTORY ${shared_state_dir})
-add_test(
-  NAME test_hybrid_shared_state_run
-  COMMAND
-    ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_shared_state>
-    -c ${CMAKE_CURRENT_LIST_DIR}/config_shared.toml -t 0.01
-)
-set_tests_properties(test_hybrid_shared_state_run PROPERTIES
-  LABELS MPI
-  PROCESSORS 1
-  TIMEOUT 120
-  WORKING_DIRECTORY ${shared_state_dir}
-)
+# config_shared.toml sets the scheme pcc2; the same run with ab3
+file(READ ${CMAKE_CURRENT_LIST_DIR}/config_shared.toml shared_state_toml)
+string(REPLACE "scheme = \"pcc2\"" "scheme = \"ab3\"" shared_state_ab3_toml "${shared_state_toml}")
+if(shared_state_ab3_toml STREQUAL shared_state_toml)
+  message(FATAL_ERROR "config_shared.toml does not set the scheme pcc2")
+endif()
+foreach(scheme pcc2 ab3)
+  set(shared_state_dir ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_shared_state_${scheme})
+  file(MAKE_DIRECTORY ${shared_state_dir})
+  if(scheme STREQUAL "ab3")
+    file(WRITE ${shared_state_dir}/config.toml "${shared_state_ab3_toml}")
+  else()
+    file(WRITE ${shared_state_dir}/config.toml "${shared_state_toml}")
+  endif()
+  add_test(
+    NAME test_hybrid_shared_state_run_${scheme}
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_shared_state>
+      -c ${shared_state_dir}/config.toml -t 0.01
+  )
+  set_tests_properties(test_hybrid_shared_state_run_${scheme} PROPERTIES
+    LABELS MPI
+    PROCESSORS 1
+    TIMEOUT 120
+    WORKING_DIRECTORY ${shared_state_dir}
+  )
+endforeach()
 
 if(TARGET hybrid_beam)
   function(add_hybrid_zero_step_test name nproc)
@@ -260,6 +293,69 @@ if(TARGET hybrid_beam)
       WORKING_DIRECTORY ${tmpdir}
   )
 
+  # Ascent (Ascent-enabled builds): the published data of every chunk must be those in the output
+  # files of the same step, and the example actions of PIC must render Hybrid data. The
+  # configuration is beam.toml with an `ascent` entry after the other diagnostics.
+  if(PICNIX_ENABLE_ASCENT)
+    add_executable(test_hybrid_ascent test_hybrid_ascent.cpp)
+    target_link_libraries(test_hybrid_ascent PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+    add_test(NAME test_hybrid_ascent COMMAND test_hybrid_ascent)
+    set_tests_properties(test_hybrid_ascent PROPERTIES LABELS ASCENT)
+
+    # run <name> on <nproc> processes for the steps 0 and 1 with the actions file <actions>; the
+    # test <name>_output requires the files <outputs>, each of them written by the actions
+    function(add_hybrid_ascent_test name nproc actions outputs)
+      string(REPLACE "[application]\n"
+        "[[diagnostic]]\n  name = 'ascent'\n  interval = 1\n  actions = '${actions}'\n  publish_momentum_flux = true\n  publish_raw_particles = true\n\n[application]\n"
+        beam_ascent_toml "${beam_toml}")
+      set(config ${CMAKE_CURRENT_BINARY_DIR}/config/${name}.toml)
+      file(WRITE ${config} "${beam_ascent_toml}")
+
+      set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+      add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+      add_test(NAME ${name}
+        COMMAND ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam> -c ${config} -t 0.02)
+      add_test(NAME ${name}_output COMMAND ${CMAKE_COMMAND} -E md5sum ${outputs})
+      set_tests_properties(${name}_prepare PROPERTIES LABELS ASCENT)
+      set_tests_properties(${name} PROPERTIES
+        DEPENDS ${name}_prepare
+        LABELS "MPI;ASCENT"
+        PROCESSORS ${nproc}
+        TIMEOUT 120
+        WORKING_DIRECTORY ${tmpdir}
+      )
+      set_tests_properties(${name}_output PROPERTIES
+        DEPENDS ${name}
+        LABELS ASCENT
+        WORKING_DIRECTORY ${tmpdir}
+      )
+    endfunction()
+
+    if(ASCENT_PYTHON_ENABLED AND CONDUIT_PYTHON_ENABLED)
+      set(extract ${CMAKE_CURRENT_BINARY_DIR}/ascent_compare_extract)
+      configure_file(ascent_compare_extract.py ${extract}.py COPYONLY)
+      file(WRITE ${extract}.yaml "- action: 'add_extracts'
+  extracts:
+    compare:
+      type: 'python'
+      params:
+        file: '${extract}.py'
+")
+      add_hybrid_ascent_test(test_hybrid_beam_ascent_extract_np2 2 ${extract}.yaml
+        "ascent_compare_0.txt;ascent_compare_1.txt")
+      set_tests_properties(test_hybrid_beam_ascent_extract_np2 PROPERTIES
+        ENVIRONMENT_MODIFICATION
+          "PYTHONPATH=path_list_prepend:${PICNIX_DIR}/python/src;PYTHONPATH=path_list_prepend:${CONDUIT_PYTHON_MODULE_DIR}"
+      )
+    endif()
+
+    if(ASCENT_VTKH_ENABLED)
+      add_hybrid_ascent_test(test_hybrid_beam_ascent_render_np1 1
+        ${PICNIX_DIR}/pic/example/diagnostics/ascent/render.yaml
+        "ascent_B_magnitude_000000.png;ascent_um00_M0_000000.png")
+    endif()
+  endif()
+
   # the same short run with application.iomode = "adios" (ADIOS2-enabled builds), fresh and
   # restarted from a checkpoint in the same directory (which adds the segment 0001.bp): its
   # output, read with picnix.hybrid.Run, must match the mpiio short run bitwise. The comparison
@@ -350,7 +446,8 @@ if(TARGET hybrid_beam)
           COMMAND
             ${HYBRID_ADIOS_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/compare_adios.py
             ${adios_dir}/data/profile.msgpack ${mpiio_profile}
-            --steps 0 1 2 3 --prefixes field fluid particle particle_sample
+            --steps 0 1 2 3 --prefixes field fluid field_decimate fluid_decimate particle
+              particle_sample tracker tracker_single
         )
         set_tests_properties(${name}
           PROPERTIES
@@ -533,7 +630,10 @@ if(TARGET hybrid_beam)
   endfunction()
 
   add_hybrid_rebalance_restart_test(test_hybrid_beam_rebalance_restart_np2 2)
-  set(rebalance_restart_tests test_hybrid_beam_rebalance_restart_np2)
+  # with the time history of the ab3 scheme
+  add_hybrid_rebalance_restart_test(test_hybrid_beam_rebalance_restart_ab3_np2 2 _ab3)
+  set(rebalance_restart_tests test_hybrid_beam_rebalance_restart_np2
+    test_hybrid_beam_rebalance_restart_ab3_np2)
   if(PICNIX_ENABLE_PETSC)
     # the PETSc Ohm's law solver rebuilds its scatter after a migration; its global vectors do
     # not depend on the chunks, so the result does not change either
@@ -591,11 +691,12 @@ if(TARGET hybrid_beam)
   add_hybrid_particle_compare_test(test_hybrid_beam_compare_decomposition_particle
     ${bindir}/test_hybrid_beam_short_run_np1/data
     ${bindir}/test_hybrid_beam_short_run_np2/data
-    3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2" particle)
+    3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2" "particle;tracker")
   add_hybrid_particle_compare_test(test_hybrid_beam_compare_decomposition_4chunk_particle
     ${bindir}/test_hybrid_beam_short_run_4chunk_np1/data
     ${bindir}/test_hybrid_beam_short_run_np4/data
-    3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4" particle)
+    3 "test_hybrid_beam_short_run_4chunk_np1;test_hybrid_beam_short_run_np4"
+    "particle;tracker")
 
   # I/O mode: the posix output of a single node (node000000) must match the mpiio output
   add_hybrid_compare_test(test_hybrid_beam_compare_posix
@@ -606,7 +707,7 @@ if(TARGET hybrid_beam)
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
     3 "test_hybrid_beam_short_run_np2;test_hybrid_beam_short_run_posix_np2"
-    "particle;particle_sample")
+    "field_decimate;fluid_decimate;particle;particle_sample;tracker;tracker_single")
   add_hybrid_history_test(test_hybrid_beam_compare_posix_history
     ${bindir}/test_hybrid_beam_short_run_np2/data
     ${bindir}/test_hybrid_beam_short_run_posix_np2/data/node000000
@@ -617,9 +718,9 @@ if(TARGET hybrid_beam)
   foreach(nproc IN ITEMS 1 2 4)
     set(restart test_hybrid_beam_restart_np${nproc})
     if(nproc EQUAL 4)
-      set(particle_diags particle)
+      set(particle_diags "particle;tracker")
     else()
-      set(particle_diags "particle;particle_sample")
+      set(particle_diags "particle;particle_sample;tracker")
     endif()
     foreach(step IN ITEMS 1 2 3)
       add_hybrid_compare_test(${restart}_compare_step${step}
@@ -662,12 +763,13 @@ if(TARGET hybrid_beam)
       add_hybrid_particle_compare_test(${rebalance}_compare_fixed_particle_step${step}
         ${bindir}/${rebalance}/fixed/data
         ${bindir}/${rebalance}/direct/data
-        ${step} "${rebalance}_fixed;${rebalance}_direct" particle)
+        ${step} "${rebalance}_fixed;${rebalance}_direct" "particle;tracker")
       add_test(
         NAME ${rebalance}_compare_resume_particle_step${step}
         COMMAND
           $<TARGET_FILE:hybrid_compare_output> ${bindir}/${rebalance}/direct/data
-          ${bindir}/${rebalance}/resume/data ${step} --diag particle ${resume_rtol}
+          ${bindir}/${rebalance}/resume/data ${step} --diag particle --diag tracker
+          ${resume_rtol}
       )
       set_tests_properties(${rebalance}_compare_resume_particle_step${step}
         PROPERTIES DEPENDS "${rebalance}_direct;${rebalance}_resume" TIMEOUT 60)
@@ -701,7 +803,7 @@ if(TARGET hybrid_beam)
         WORKING_DIRECTORY ${tmpdir}
     )
     add_hybrid_compare_test(${name}_compare
-      ${HYBRID_REFERENCE_DIR}/${reference}
+      ${HYBRID_REFERENCE_DIR}/hybrid/${reference}
       ${tmpdir}/data
       20 ${name}_run ${HYBRID_REFERENCE_RTOL})
   endfunction()
@@ -712,6 +814,55 @@ if(TARGET hybrid_beam)
   add_hybrid_regression_test(test_hybrid_beam_regression_np2 2 ${beam_config} beam)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np1 1 ${beam_np4_config} beam_np4)
   add_hybrid_regression_test(test_hybrid_beam_np4_regression_np4 4 ${beam_np4_config} beam_np4)
+
+  # --- tracker particles ---
+  # the particles marked at step 0 are those of the selection, and the tracker writes the same
+  # particles at every step, also after they moved to another chunk or process; the comparisons
+  # above cover the decomposition, the I/O modes and the restart
+  add_executable(hybrid_check_tracker hybrid_check_tracker.cpp)
+  target_link_libraries(hybrid_check_tracker PRIVATE hybrid)
+  add_test(NAME test_hybrid_beam_tracker
+    COMMAND hybrid_check_tracker ${bindir}/test_hybrid_beam_regression_np2/data 20)
+  set_tests_properties(test_hybrid_beam_tracker PROPERTIES
+    DEPENDS test_hybrid_beam_regression_np2_run TIMEOUT 60)
+  add_test(NAME test_hybrid_beam_tracker_rebalance
+    COMMAND hybrid_check_tracker ${bindir}/test_hybrid_beam_rebalance_restart_np2/direct/data 4)
+  set_tests_properties(test_hybrid_beam_tracker_rebalance PROPERTIES
+    DEPENDS test_hybrid_beam_rebalance_restart_np2_direct TIMEOUT 60)
+
+  # --- block averages of the field and fluid diagnostics (the key decimate) ---
+  add_test(NAME test_hybrid_beam_decimate
+    COMMAND hybrid_check_decimate ${bindir}/test_hybrid_beam_regression_np2/data 20 2)
+  set_tests_properties(test_hybrid_beam_decimate PROPERTIES
+    DEPENDS test_hybrid_beam_regression_np2_run TIMEOUT 60)
+  # the output does not depend on the decomposition and the I/O mode
+  add_hybrid_particle_compare_test(test_hybrid_beam_compare_decimate
+    ${bindir}/test_hybrid_beam_short_run_np1/data
+    ${bindir}/test_hybrid_beam_short_run_np2/data
+    3 "test_hybrid_beam_short_run_np1;test_hybrid_beam_short_run_np2"
+    "field_decimate;fluid_decimate")
+  # a decimate that does not divide the 4 cells of a chunk along x stops the run at the start
+  file(READ ${HYBRID_CONFIG_DIR}/hybrid/beam.toml beam_toml)
+  string(REPLACE "decimate = 2" "decimate = 3" beam_toml "${beam_toml}")
+  set(HYBRID_BEAM_DECIMATE_CONFIG ${CMAKE_CURRENT_BINARY_DIR}/config/beam_decimate_rejected.toml)
+  file(WRITE ${HYBRID_BEAM_DECIMATE_CONFIG} "${beam_toml}")
+  set(name test_hybrid_beam_decimate_rejected)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_DECIMATE_CONFIG} -t 0.01
+  )
+  set_tests_properties(${name}
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 1
+      TIMEOUT 60
+      PASS_REGULAR_EXPRESSION "decimate must be positive and divide"
+      WORKING_DIRECTORY ${tmpdir}
+  )
 
   # --- di scaling test ---
   # Doubling di, delt and delh is a change of the unit of length and time: velocities, fields and
@@ -736,28 +887,38 @@ if(TARGET hybrid_beam)
       WORKING_DIRECTORY ${tmpdir}
   )
   add_hybrid_compare_test(${name}_compare
-    ${HYBRID_REFERENCE_DIR}/beam
+    ${HYBRID_REFERENCE_DIR}/hybrid/beam
     ${tmpdir}/data
     20 ${name}_run ${HYBRID_REFERENCE_RTOL})
 endif()
+
+# prefix of the test names of an example: test_hybrid_<example> for the hybrid model and
+# test_hybrid_qntf_<example> for the two-fluid one, so that the models can share example names
+function(hybrid_test_prefix variable group example)
+  if(group STREQUAL "hybrid")
+    set(${variable} test_hybrid_${example} PARENT_SCOPE)
+  else()
+    set(${variable} test_hybrid_${group}_${example} PARENT_SCOPE)
+  endif()
+endfunction()
 
 #
 # --- Examples with a test configuration ---
 #
 # Each example runs config/<group>/<example>.toml for steps 0 to 20 with outputs every 4 steps on 1, 2 and 4
 # ranks; the restart saves midway at <tsave> and resumes to <tmax>. The runs are compared
-# across the decompositions, with the restart, and with the reference in reference/<example>.
+# across the decompositions, with the restart, and with the reference in reference/<group>/<example>.
 # The configuration fixes the chunk layout, so the result does not depend on the rank count.
 #
-# an optional fifth argument names the executable when it differs from the example (a variant
-# configuration of another example)
+# The target is <group>_<example>; an optional fifth argument names another one (a variant
+# configuration of another example, or a test problem of this directory).
 function(add_hybrid_fluid_example_tests group example tmax tsave)
-  set(target hybrid_${example})
+  set(target ${group}_${example})
   if(ARGC GREATER 4)
-    set(target hybrid_${ARGV4})
+    set(target ${ARGV4})
   endif()
   set(config ${HYBRID_CONFIG_DIR}/${group}/${example}.toml)
-  set(prefix test_hybrid_${example})
+  hybrid_test_prefix(prefix ${group} ${example})
   set(bindir ${CMAKE_CURRENT_BINARY_DIR})
 
   # run <name> on <nproc> ranks in <rundir> after <depends> with the extra arguments ARGN
@@ -807,33 +968,190 @@ function(add_hybrid_fluid_example_tests group example tmax tsave)
     ${bindir}/${prefix}_run_np2/data ${tmpdir}/resume/data 2
     "${prefix}_run_np2;${restart}_resume")
   add_hybrid_compare_test(${prefix}_regression_np1
-    ${HYBRID_REFERENCE_DIR}/${example} ${bindir}/${run_np1}/data 20 ${run_np1}
+    ${HYBRID_REFERENCE_DIR}/${group}/${example} ${bindir}/${run_np1}/data 20 ${run_np1}
     ${HYBRID_REFERENCE_RTOL})
 endfunction()
 
-if(TARGET hybrid_circular)
+if(TARGET qntf_circular)
   # time step 0.03324820682908495
   add_hybrid_fluid_example_tests(qntf circular 0.68 0.34)
 endif()
 
-if(TARGET hybrid_riemann1d)
+if(TARGET qntf_riemann1d)
   # time step 9.765625e-4
   add_hybrid_fluid_example_tests(qntf riemann1d 0.0196 0.0098)
 endif()
 
-if(TARGET hybrid_vortex)
+if(TARGET qntf_vortex)
   # time step 2.5e-3
   add_hybrid_fluid_example_tests(qntf vortex 0.0501 0.0251)
+  # block averages along x and y of a grid without extent along z
+  add_test(NAME test_hybrid_qntf_vortex_decimate
+    COMMAND hybrid_check_decimate ${CMAKE_CURRENT_BINARY_DIR}/test_hybrid_qntf_vortex_run_np2/data
+      20 4)
+  set_tests_properties(test_hybrid_qntf_vortex_decimate PROPERTIES
+    DEPENDS test_hybrid_qntf_vortex_run_np2 TIMEOUT 60)
 endif()
+
+if(TARGET qntf_mrx)
+  # with walls; time step 5.0e-3
+  add_hybrid_fluid_example_tests(qntf mrx 0.1001 0.0501)
+endif()
+
+# test problem of the electron entropy: a variation in space, carried by the flow
+add_executable(hybrid_entropy_wave hybrid_entropy_wave.cpp)
+target_link_libraries(hybrid_entropy_wave PRIVATE hybrid)
+# time step 2.5e-3
+add_hybrid_fluid_example_tests(qntf entropy_wave 0.0501 0.0251 hybrid_entropy_wave)
+
+# test problem of the resistivity, with a fluid and with kinetic ions
+add_executable(hybrid_resistive_decay hybrid_resistive_decay.cpp)
+target_link_libraries(hybrid_resistive_decay PRIVATE hybrid)
+# time step 5.0e-3
+add_hybrid_fluid_example_tests(qntf resistive_decay 0.1001 0.0501 hybrid_resistive_decay)
+add_hybrid_fluid_example_tests(hybrid resistive_decay_kinetic 0.1001 0.0501 hybrid_resistive_decay)
+add_hybrid_fluid_example_tests(hybrid resistive_decay_ab3 0.1001 0.0501 hybrid_resistive_decay)
+
+# the decay rate eta k^2 / (1 + k^2 d_e^2) = 0.19093 with k = 2 pi / 6.4, eta = 0.2 and d_e = 0.1;
+# the energy of the perturbation is bw^2 / 4 in each of the 32 cells. The grid and the filter of
+# the electric field change the rate by up to 2 %.
+add_executable(hybrid_check_decay hybrid_check_decay.cpp)
+foreach(example IN ITEMS qntf/resistive_decay hybrid/resistive_decay_kinetic hybrid/resistive_decay_ab3)
+  get_filename_component(name ${example} NAME)
+  set(name test_hybrid_${name}_rate)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_resistive_decay>
+      -c ${HYBRID_CONFIG_DIR}/${example}.toml -t 1.0
+  )
+  set_tests_properties(${name}_run PROPERTIES
+    DEPENDS ${name}_prepare
+    LABELS MPI
+    PROCESSORS 1
+    TIMEOUT 120
+    WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(NAME ${name} COMMAND hybrid_check_decay ${tmpdir}/data/history.txt 0.08 0.19093 0.03)
+  set_tests_properties(${name} PROPERTIES DEPENDS ${name}_run)
+endforeach()
 
 if(TARGET hybrid_anisotropy)
   # time step 5.0e-3
   add_hybrid_fluid_example_tests(hybrid anisotropy 0.1001 0.0501)
+
+  # total energy of a firehose instability to t = 20: it changes by 0.04 % with ab3, and by 0.16 %
+  # with the numerical dissipation of pcc2
+  add_executable(hybrid_check_energy hybrid_check_energy.cpp)
+  set(name test_hybrid_anisotropy_energy)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_anisotropy>
+      -c ${HYBRID_CONFIG_DIR}/hybrid/anisotropy_energy.toml -t 20.005
+  )
+  set_tests_properties(${name}_run PROPERTIES
+    DEPENDS ${name}_prepare
+    LABELS MPI
+    PROCESSORS 2
+    TIMEOUT 300
+    WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(NAME ${name} COMMAND hybrid_check_energy ${tmpdir}/data/history.txt 19.99 8.0e-4)
+  set_tests_properties(${name} PROPERTIES DEPENDS ${name}_run)
+endif()
+
+if(TARGET hybrid_mrx)
+  # time step 5.0e-3
+  add_hybrid_fluid_example_tests(hybrid mrx 0.1001 0.0501)
+  add_hybrid_fluid_example_tests(hybrid mrx_ab3 0.1001 0.0501 hybrid_mrx)
+
+  # the start of the Ohm solver from the last three solutions: 6 or 7 iterations of CG instead of 23
+  set(name test_hybrid_mrx_iterations)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 2 $<TARGET_FILE:hybrid_mrx>
+      -c ${HYBRID_CONFIG_DIR}/hybrid/mrx_iterations.toml -t 0.1001
+  )
+  set_tests_properties(${name}_run PROPERTIES
+    DEPENDS ${name}_prepare
+    LABELS MPI
+    PROCESSORS 2
+    TIMEOUT 60
+    WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -E cat ${tmpdir}/data/ohm/step_20.log)
+  set_tests_properties(${name} PROPERTIES
+    DEPENDS ${name}_run
+    PASS_REGULAR_EXPRESSION "iterations=[0-9] converged=true"
+  )
+
+  # the resource and load diagnostics and the times of every process, every 5 of 20 steps
+  add_executable(hybrid_check_records hybrid_check_records.cpp)
+  target_link_libraries(hybrid_check_records PRIVATE hybrid)
+  set(name test_hybrid_mrx_records_np4)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}_run
+    COMMAND
+      ${MPIEXEC} -n 4 $<TARGET_FILE:hybrid_mrx>
+      -c ${HYBRID_CONFIG_DIR}/hybrid/mrx_records.toml -t 0.0999
+  )
+  set_tests_properties(${name}_run PROPERTIES
+    DEPENDS ${name}_prepare
+    LABELS MPI
+    PROCESSORS 4
+    TIMEOUT 60
+    WORKING_DIRECTORY ${tmpdir}
+  )
+  add_test(NAME ${name} COMMAND hybrid_check_records ${tmpdir}/data 4 16 4)
+  set_tests_properties(${name} PROPERTIES DEPENDS ${name}_run)
+endif()
+
+if(TARGET hybrid_shock)
+  # time step 5.0e-3
+  add_hybrid_fluid_example_tests(hybrid shock 0.1001 0.0501)
+  # two-dimensional
+  add_hybrid_fluid_example_tests(hybrid shock_ab3 0.1001 0.0501 hybrid_shock)
 endif()
 
 if(TARGET hybrid_beam)
   # the beam with a fluid core (generalized hybrid); time step 1.0e-2
-  add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 beam)
+  add_hybrid_fluid_example_tests(hybrid beam_fluid 0.2001 0.1001 hybrid_beam)
+
+  # the default scheme, ab3, rejects the fluid core
+  file(READ ${HYBRID_CONFIG_DIR}/hybrid/beam_fluid.toml beam_fluid_toml)
+  string(REPLACE "  scheme = \"pcc2\"\n" "" beam_fluid_ab3_toml "${beam_fluid_toml}")
+  if(beam_fluid_ab3_toml STREQUAL beam_fluid_toml)
+    message(FATAL_ERROR "beam_fluid.toml does not set the scheme pcc2 for the ab3 test")
+  endif()
+  set(HYBRID_BEAM_FLUID_AB3_CONFIG ${CMAKE_CURRENT_BINARY_DIR}/config/beam_fluid_ab3.toml)
+  file(WRITE ${HYBRID_BEAM_FLUID_AB3_CONFIG} "${beam_fluid_ab3_toml}")
+  set(name test_hybrid_beam_fluid_ab3_rejected)
+  set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+  add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+  add_test(
+    NAME ${name}
+    COMMAND
+      ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_beam> -c ${HYBRID_BEAM_FLUID_AB3_CONFIG} -t 0.01
+  )
+  set_tests_properties(${name}
+    PROPERTIES
+      DEPENDS ${name}_prepare
+      LABELS MPI
+      PROCESSORS 1
+      TIMEOUT 60
+      PASS_REGULAR_EXPRESSION "\"ab3\" has no ion fluid"
+      WORKING_DIRECTORY ${tmpdir}
+  )
 endif()
 
 #
@@ -844,7 +1162,8 @@ endif()
 # solvers stop at different residuals, so the outputs cannot be bitwise identical; --fixed-rtol
 # keeps the tolerance under HYBRID_COMPARE_EXACT=1.
 function(add_hybrid_solver_variant_test group example variant target tmax rtol)
-  set(name test_hybrid_${example}_${variant}_np2)
+  hybrid_test_prefix(prefix ${group} ${example})
+  set(name ${prefix}_${variant}_np2)
   set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
   add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
   add_test(
@@ -864,7 +1183,7 @@ function(add_hybrid_solver_variant_test group example variant target tmax rtol)
   add_test(
     NAME ${name}_compare
     COMMAND
-      $<TARGET_FILE:hybrid_compare_output> ${HYBRID_REFERENCE_DIR}/${example} ${tmpdir}/data 20
+      $<TARGET_FILE:hybrid_compare_output> ${HYBRID_REFERENCE_DIR}/${group}/${example} ${tmpdir}/data 20
       --fixed-rtol ${rtol}
   )
   set_tests_properties(${name}_compare PROPERTIES DEPENDS ${name}_run TIMEOUT 60)
@@ -876,15 +1195,22 @@ if(TARGET hybrid_beam)
   add_hybrid_solver_variant_test(hybrid beam cg hybrid_beam 0.205 1.0e-5)
 endif()
 
-if(TARGET hybrid_circular)
+if(TARGET qntf_circular)
   # Gauss-Seidel preconditioner in the red-black ordering
-  add_hybrid_solver_variant_test(qntf circular cg hybrid_circular 0.68 1.0e-9)
+  add_hybrid_solver_variant_test(qntf circular cg qntf_circular 0.68 1.0e-9)
 endif()
 
-if(TARGET hybrid_riemann1d)
+if(TARGET qntf_riemann1d)
   # Jacobi preconditioner, with the non-periodic boundary
-  add_hybrid_solver_variant_test(qntf riemann1d cg hybrid_riemann1d 0.0196 1.0e-9)
+  add_hybrid_solver_variant_test(qntf riemann1d cg qntf_riemann1d 0.0196 1.0e-9)
 endif()
+
+# the defaults of the hybrid model, ab3 and CG with the Jacobi preconditioner
+if(TARGET hybrid_shock)
+  # with a wall and an inflow; the default Ohm tolerance 1e-5 sets the agreement
+  add_hybrid_solver_variant_test(hybrid shock_ab3 cg hybrid_shock 0.1001 1.0e-5)
+endif()
+add_hybrid_solver_variant_test(hybrid resistive_decay_ab3 cg hybrid_resistive_decay 0.1001 1.0e-9)
 
 # PETSc (CG with GAMG by default)
 if(PICNIX_ENABLE_PETSC)
@@ -892,19 +1218,19 @@ if(PICNIX_ENABLE_PETSC)
     add_hybrid_solver_variant_test(hybrid beam petsc hybrid_beam 0.205 1.0e-5)
   endif()
 
-  if(TARGET hybrid_circular)
-    add_hybrid_solver_variant_test(qntf circular petsc hybrid_circular 0.68 1.0e-9)
+  if(TARGET qntf_circular)
+    add_hybrid_solver_variant_test(qntf circular petsc qntf_circular 0.68 1.0e-9)
   endif()
 
-  if(TARGET hybrid_riemann1d)
+  if(TARGET qntf_riemann1d)
     # the PETSc solver rejects the non-periodic domain
-    set(name test_hybrid_riemann1d_petsc_rejected)
+    set(name test_hybrid_qntf_riemann1d_petsc_rejected)
     set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
     add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
     add_test(
       NAME ${name}
       COMMAND
-        ${MPIEXEC} -n 1 $<TARGET_FILE:hybrid_riemann1d>
+        ${MPIEXEC} -n 1 $<TARGET_FILE:qntf_riemann1d>
         -c ${HYBRID_CONFIG_DIR}/qntf/riemann1d_petsc.toml -t 0.001
     )
     set_tests_properties(${name}

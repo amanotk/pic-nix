@@ -15,6 +15,19 @@
   interval = 1
   fraction = 1.0
 
+[[diagnostic]]
+  name = 'pickup_tracker'
+  end = 0
+  species = 0
+  xmin = 0.25
+  fraction = 0.5
+
+[[diagnostic]]
+  name = 'tracker'
+  interval = 1
+  species = 0
+  field = true
+
 [application]
   basedir = 'data'
 
@@ -28,6 +41,8 @@
     random_seed = 42
 
 [parameter]
+  ohm_solver = "gs"
+  scheme = "pcc2"
   Nx = 8
   Ny = 4
   Nz = 2

@@ -51,6 +51,36 @@ HaloRequest StageWorkspace::halo_work_field_cell()
           MirrorPolicy::Cell};
 }
 
+HaloRequest StageWorkspace::halo_ohm_electric()
+{
+  // the electric field of one layer at the faces; the boundary condition is that of work_field_cell
+  auto request = halo_work_field_cell();
+  request.mode = BoundaryFace3;
+  return request;
+}
+
+HaloRequest StageWorkspace::halo_faraday_electric()
+{
+  return {
+      "faraday_electric", BoundaryCopy6,
+      HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return stage(c).work_field_cell; }},
+      MirrorPolicy::None};
+}
+
+HaloRequest StageWorkspace::halo_push_field()
+{
+  return {"push_field", BoundaryCopy6,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return stage(c).push_field; }},
+          MirrorPolicy::Cell};
+}
+
+HaloRequest StageWorkspace::halo_work_entropy()
+{
+  return {"work_entropy", BoundaryCopy1,
+          HaloRequest::Accessor4D{[](HybridChunk& c) -> Array4D& { return stage(c).work_entropy; }},
+          MirrorPolicy::Cell};
+}
+
 HaloRequest StageWorkspace::halo_work_field_staggered()
 {
   return {"work_field_staggered", BoundaryCopy6,

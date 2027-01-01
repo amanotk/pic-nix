@@ -27,6 +27,7 @@ struct PushParameters {
   engine::FluidParameters fluid;
   engine::GridSpacing     spacing;
   float64                 cfl_limit; ///< largest Courant number of the phase speeds
+  float64                 eta;       ///< resistivity of Ohm's law, E = eta J (0: none)
 };
 
 ///
@@ -124,8 +125,8 @@ public:
   /// global sum
   virtual int64 allreduce_sum(int64 value) = 0;
 
-  /// global maximum
-  virtual float64 allreduce_max(float64 value) = 0;
+  /// global maxima of count values, in place
+  virtual void allreduce_max(float64* values, int count) = 0;
 
   /// solver of Ohm's law (a HybridOhm behind elliptic::Solver)
   virtual elliptic::Solver& ohm_solver() = 0;

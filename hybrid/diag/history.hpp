@@ -41,11 +41,13 @@ public:
     std::fill(history.begin(), history.end(), 0.0);
 
     for (int i = 0; i < data.chunkvec.size(); i++) {
-      auto  chunk     = static_cast<HybridChunk*>(data.chunkvec[i].get());
-      auto  chunkdata = chunk->state();
-      auto& field     = chunkdata.field_cell;
-      auto& fluid     = chunkdata.fluid;
-      auto  thermal   = 1.0 / (chunkdata.adiabatic_index - 1.0);
+      auto chunk     = static_cast<HybridChunk*>(data.chunkvec[i].get());
+      auto chunkdata = chunk->state();
+      // corner values are the magnetic field of the scheme: their cell average has less energy
+      const bool corner  = chunkdata.magnetic_grid == MagneticGrid::Corner;
+      auto&      field   = corner ? chunkdata.field_staggered : chunkdata.field_cell;
+      auto&      fluid   = chunkdata.fluid;
+      auto       thermal = 1.0 / (chunkdata.adiabatic_index - 1.0);
 
       // the kinetic and thermal energy of a fluid from its density, velocity and pressure; an
       // inactive fluid (zero density: the ion fluid of standard hybrid) has none, since its

@@ -11,6 +11,18 @@
   interval = 1
 
 [[diagnostic]]
+  name = 'field'
+  prefix = 'field_decimate'
+  interval = 1
+  decimate = 2
+
+[[diagnostic]]
+  name = 'fluid'
+  prefix = 'fluid_decimate'
+  interval = 1
+  decimate = 2
+
+[[diagnostic]]
   name = 'particle'
   interval = 1
   fraction = 1.0
@@ -20,6 +32,27 @@
   prefix = 'particle_sample'
   interval = 1
   fraction = 0.25
+
+[[diagnostic]]
+  name = 'pickup_tracker'
+  end = 0
+  species = 0
+  xmin = 0.25
+  fraction = 0.5
+
+[[diagnostic]]
+  name = 'tracker'
+  interval = 1
+  species = 0
+  field = true
+
+[[diagnostic]]
+  name = 'tracker'
+  prefix = 'tracker_single'
+  interval = 1
+  species = 0
+  field = true
+  precision = 'single'
 
 [application]
   basedir = 'data'
@@ -34,6 +67,8 @@
     random_seed = 42
 
 [parameter]
+  ohm_solver = "gs"
+  scheme = "pcc2"
   Nx = 8
   Ny = 2
   Nz = 2

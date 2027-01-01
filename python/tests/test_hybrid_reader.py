@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import picnix
+from picnix import hdf5_converter
 
 NX, CX, NS = 4, 2, 2
 
@@ -20,10 +21,10 @@ def write_step(path, diagnostic, step, arrays, chunk_id_range=True):
     offset = 0
     with raw.open("wb") as fp:
         for name, array in arrays.items():
-            data = np.ascontiguousarray(array, dtype="<f8")
+            data = np.ascontiguousarray(array)
             fp.write(data.tobytes())
             dataset[name] = {
-                "datatype": "f8",
+                "datatype": data.dtype.str[1:],
                 "description": name,
                 "offset": offset,
                 "size": data.nbytes,
@@ -126,6 +127,23 @@ def test_field_is_split_into_e_and_b(tmp_path):
     np.testing.assert_allclose(data["xc"], 0.25 * (ix + 0.5))
 
 
+def test_decimated_field_has_block_coordinates(tmp_path):
+    profile = make_run(tmp_path, 0)
+    average = np.arange(CX * 6.0).reshape((CX, 1, 1, 1, 6))
+    write_step(tmp_path / "data/average", "field", 2, {"field_cell": average})
+    config = msgpack.unpackb(profile.read_bytes())
+    config["configuration"]["diagnostic"].append(
+        {"name": "field", "prefix": "average", "decimate": 2}
+    )
+    profile.write_bytes(msgpack.packb(config))
+
+    data = picnix.hybrid.Run(str(profile)).read_at("average", 2)
+    assert data["E"].shape == (1, 1, NX // 2, 3)
+    np.testing.assert_array_equal(data["B"][0, 0], [[3, 4, 5], [9, 10, 11]])
+    np.testing.assert_allclose(data["xc"], [0.25, 0.75])
+    np.testing.assert_allclose(data["yc"], [0.125])
+
+
 def test_fluid_without_kinetic_species(tmp_path):
     run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
     data = run.read_at("fluid", 2)
@@ -204,3 +222,115 @@ def test_unknown_step_raises(tmp_path, prefix):
     run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
     with pytest.raises(Exception):
         run.read_at(prefix, 99)
+
+
+def test_tracker_ids_have_no_mark(tmp_path):
+    profile = make_run(tmp_path, NS)
+    rows = particles(1, 4)
+    ids = np.array([-7, -3, -(2**40) - 1, -12])
+    rows[:, 6] = ids.astype("<i8").view("<f8")
+    write_step(
+        tmp_path / "data" / "orbit", "tracker", 2, {"up01": rows}, chunk_id_range=False
+    )
+    config = msgpack.unpackb(profile.read_bytes())
+    config["configuration"]["diagnostic"].append(
+        {"name": "tracker", "prefix": "orbit", "species": 1}
+    )
+    profile.write_bytes(msgpack.packb(config))
+
+    data = picnix.hybrid.Run(str(profile)).read_at("orbit", 2)
+    assert len(data) == 1
+    assert set(data[0]) == {"x", "u", "id"}
+    np.testing.assert_array_equal(data[0]["x"], rows[:, 0:3])
+    np.testing.assert_array_equal(data[0]["u"], rows[:, 3:6])
+    assert data[0]["id"].dtype == np.uint64
+    np.testing.assert_array_equal(data[0]["id"], -ids)
+
+    # the raw reader keeps the mark
+    raw = picnix.Run(str(profile)).read_at("orbit", 2)["up01"]
+    np.testing.assert_array_equal(raw[:, 6].copy().view(np.int64), ids)
+
+
+@pytest.mark.parametrize("precision", ["double", "single"])
+def test_tracker_field(tmp_path, precision):
+    profile = make_run(tmp_path, NS)
+    rows = particles(0, 3)
+    ids = np.array([-7, -3, -(2**40) - 1], dtype="<i8")
+    field = 0.1 + np.arange(18.0).reshape((3, 6))
+    if precision == "double":
+        rows[:, 6] = ids.view("<f8")
+        arrays = {"up00": rows, "eb00": field}
+    else:
+        rows = rows[:, 0:6].astype("<f4")
+        field = field.astype("<f4")
+        arrays = {"up00": rows, "up00_id": ids, "eb00": field}
+    write_step(tmp_path / "data" / "tracker", "tracker", 2, arrays, False)
+    config = msgpack.unpackb(profile.read_bytes())
+    config["configuration"]["diagnostic"].append({"name": "tracker"})
+    profile.write_bytes(msgpack.packb(config))
+
+    (data,) = picnix.hybrid.Run(str(profile)).read_at("tracker", 2)
+    assert set(data) == {"x", "u", "id", "E", "B"}
+    np.testing.assert_array_equal(data["x"], rows[:, 0:3])
+    np.testing.assert_array_equal(data["u"], rows[:, 3:6])
+    np.testing.assert_array_equal(data["E"], field[:, 0:3])
+    np.testing.assert_array_equal(data["B"], field[:, 3:6])
+    assert data["x"].dtype == data["E"].dtype == field.dtype
+    assert data["id"].dtype == np.uint64
+    np.testing.assert_array_equal(data["id"], -ids)
+
+    raw = picnix.Run(str(profile)).read_at("tracker", 2)
+    assert set(raw) == set(arrays)
+
+
+def assert_same(actual, expected):
+    """compare nested dicts and lists of arrays, with the types of the arrays"""
+    if isinstance(expected, dict):
+        assert set(actual) == set(expected)
+        for key in expected:
+            assert_same(actual[key], expected[key])
+    elif isinstance(expected, list):
+        assert len(actual) == len(expected)
+        for a, b in zip(actual, expected, strict=True):
+            assert_same(a, b)
+    else:
+        assert actual.dtype == expected.dtype
+        np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("num_tracker", [0, 3])
+def test_converted_output_is_the_same(tmp_path, monkeypatch, num_tracker):
+    profile = make_run(tmp_path, NS, particle=True)
+    data_dir = tmp_path / "data"
+    rows = particles(1, num_tracker)
+    rows[:, 6] = (-1 - np.arange(num_tracker)).astype("<i8").view("<f8")
+    field = 0.1 + np.arange(6.0 * num_tracker).reshape((num_tracker, 6))
+    write_step(data_dir / "tracker", "tracker", 2, {"up01": rows, "eb01": field}, False)
+    load = {
+        "load": np.arange(CX * 2.0).reshape((CX, 2)),
+        "rank": np.array([2**24 + 1, 7], dtype="<i4"),
+    }
+    write_step(data_dir / "load", "load", 2, load, False)
+    config = msgpack.unpackb(profile.read_bytes())
+    config["configuration"]["diagnostic"] += [{"name": "tracker"}, {"name": "load"}]
+    profile.write_bytes(msgpack.packb(config))
+
+    def read_all():
+        run = picnix.hybrid.Run(str(profile))
+        names = ("field", "fluid", "particle", "tracker", "load")
+        kinds = {run.get_diag_handler(name).storage.kind for name in names}
+        return kinds, {name: run.read_at(name, 2) for name in names}
+
+    kinds, expected = read_all()
+    assert kinds == {"json"}
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["picnix-hdf5-convert", "--input-dir", str(data_dir)]
+        + ["--field-dtype", "source", "--particle-dtype", "source"],
+    )
+    hdf5_converter.main()
+
+    kinds, actual = read_all()
+    assert kinds == {"hdf5-vds"}
+    assert_same(actual, expected)

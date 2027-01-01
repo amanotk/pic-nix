@@ -134,7 +134,7 @@ void PicChunk::reset_load()
   load[LoadField]    = option.value("cell_load", 1.0);
   load[LoadParticle] = 0;
   for (int is = 0; is < up.size(); is++) {
-    load[LoadParticle] += up[is]->Np / Ng;
+    load[LoadParticle] += static_cast<float64>(up[is]->Np) / Ng;
   }
 }
 
@@ -542,6 +542,22 @@ void PicChunk::push_velocity(const float64 delt)
 
   pic_engine::Velocity<this_type> velocity;
   velocity(V, D, O, P, I, *this, get_internal_data(), delt);
+}
+
+void PicChunk::gather_field(int species, const std::vector<int>& index, float64 delt, float64* eb)
+{
+  const int D = dimension;
+  const int O = order;
+  const int I = option["interpolation"].get<int>();
+
+  // the first half step of B, as in the push, which is undone afterwards
+  const nix::Array4D<float64> saved = uf;
+  push_bfd(0.5 * delt);
+
+  pic_engine::FieldGather<this_type> gather;
+  gather(D, O, I, *this, get_internal_data(), delt, species, index, eb);
+
+  uf = saved;
 }
 
 void PicChunk::deposit_current(const float64 delt)

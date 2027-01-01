@@ -319,7 +319,10 @@ def discover_prefixes(input_dir):
     )
     if prefixes:
         return prefixes
-    raise FileNotFoundError(f"no diagnostic prefixes found under {input_dir}")
+    message = f"no diagnostic prefixes found under {input_dir}"
+    if any(input_dir.glob("*/*.bp")):
+        message += " (ADIOS2 output is not converted; read it with picnix directly)"
+    raise FileNotFoundError(message)
 
 
 def load_json(path):
@@ -463,7 +466,8 @@ def check_consistent_kinds(prefix, step_infos):
 
 
 def direct_dtype_for_kind(args, kind, source_dtype):
-    if kind == "tracker":
+    # integers, such as the ranks of the load diagnostic, are kept as they are
+    if kind == "tracker" or np.dtype(source_dtype).kind != "f":
         return np.dtype(source_dtype)
     return dtype_choice(args.field_dtype, source_dtype)
 

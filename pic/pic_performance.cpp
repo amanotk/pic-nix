@@ -3,8 +3,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cmath>
-#include <numeric>
 
 namespace
 {
@@ -27,37 +25,12 @@ constexpr int metric_count =
 
 bool PicPerformance::configure(const nix::json& application)
 {
-  enabled = false;
-
-  if (application.contains("performance") == false) {
-    return true;
-  }
-
-  const auto& config = application["performance"];
-  if (config.is_object() == false) {
-    return false;
-  }
-
-  if ((config.contains("enabled") && config["enabled"].is_boolean() == false) ||
-      (config.contains("interval") && config["interval"].is_number_integer() == false) ||
-      (config.contains("offset") && config["offset"].is_number_integer() == false)) {
-    return false;
-  }
-
-  enabled  = config.value("enabled", true);
-  interval = config.value("interval", 100);
-  offset   = config.value("offset", 0);
-
-  if (interval <= 0 || offset < 0 || offset >= interval) {
-    return false;
-  }
-
-  return true;
+  return schedule.configure(application);
 }
 
 bool PicPerformance::begin_step(int step, int nthread)
 {
-  sampling = enabled && step >= offset && (step - offset) % interval == 0;
+  sampling = schedule.is_sample(step);
   if (sampling == false) {
     return false;
   }
@@ -187,34 +160,6 @@ void PicPerformance::record_operation_summary(Operation operation, nix::float64 
       std::max(thread_timing[thread].operation_max_call[index], max_call);
 }
 
-nix::json PicPerformance::summarize(const std::vector<nix::float64>& values)
-{
-  std::vector<nix::float64> sorted = values;
-  std::sort(sorted.begin(), sorted.end());
-
-  const auto percentile = [&](nix::float64 q) {
-    nix::float64 position = q * static_cast<nix::float64>(sorted.size() - 1);
-    size_t       lower    = static_cast<size_t>(std::floor(position));
-    size_t       upper    = static_cast<size_t>(std::ceil(position));
-    nix::float64 weight   = position - static_cast<nix::float64>(lower);
-    return sorted[lower] * (1.0 - weight) + sorted[upper] * weight;
-  };
-
-  auto min_it = std::min_element(values.begin(), values.end());
-  auto max_it = std::max_element(values.begin(), values.end());
-
-  return {
-      {"size", values.size()},
-      {"min", *min_it},
-      {"max", *max_it},
-      {"mean", std::accumulate(values.begin(), values.end(), 0.0) / values.size()},
-      {"median", percentile(0.5)},
-      {"p95", percentile(0.95)},
-      {"min_rank", std::distance(values.begin(), min_it)},
-      {"max_rank", std::distance(values.begin(), max_it)},
-  };
-}
-
 nix::json PicPerformance::finish_step(nix::float64 local_push, nix::float64 barrier_wait,
                                       MPI_Comm comm)
 {
@@ -292,8 +237,8 @@ nix::json PicPerformance::finish_step(nix::float64 local_push, nix::float64 barr
       {"schema_version", 3},
       {"push",
        {
-           {"local", summarize(metric_values(0))},
-           {"barrier", summarize(metric_values(1))},
+           {"local", nix::summarize_ranks(metric_values(0))},
+           {"barrier", nix::summarize_ranks(metric_values(1))},
        }},
       {"phase", nix::json::object()},
       {"operation", nix::json::object()},
@@ -302,18 +247,18 @@ nix::json PicPerformance::finish_step(nix::float64 local_push, nix::float64 barr
   for (int phase = 0; phase < NumPhases; phase++) {
     int base                            = push_metric_count + phase * phase_metric_count;
     result["phase"][phase_names[phase]] = {
-        {"wall", summarize(metric_values(base + 0))},
-        {"omp_efficiency", summarize(metric_values(base + 1))},
-        {"max_chunk", summarize(metric_values(base + 2))},
+        {"wall", nix::summarize_ranks(metric_values(base + 0))},
+        {"omp_efficiency", nix::summarize_ranks(metric_values(base + 1))},
+        {"max_chunk", nix::summarize_ranks(metric_values(base + 2))},
     };
   }
 
   for (int operation = 0; operation < NumOperations; operation++) {
     int base = operation_metric_offset + operation * operation_metric_count;
     result["operation"][operation_names[operation]] = {
-        {"total", summarize(metric_values(base + 0))},
-        {"thread_max", summarize(metric_values(base + 1))},
-        {"max_call", summarize(metric_values(base + 2))},
+        {"total", nix::summarize_ranks(metric_values(base + 0))},
+        {"thread_max", nix::summarize_ranks(metric_values(base + 1))},
+        {"max_call", nix::summarize_ranks(metric_values(base + 2))},
     };
   }
 

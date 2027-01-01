@@ -20,6 +20,7 @@ namespace hybrid::engine
 ///   field[num_field_components]          electric and magnetic fields
 ///   conserved[num_conserved_components]  total density, momentum and energy
 ///   current[num_current_components]      kinetic charge and current densities
+///   electron_entropy                     p / n^gamma of the electron fluid in the cell
 ///
 /// Inputs come first and outputs last; an output must not overlap any input.
 ///
@@ -28,7 +29,6 @@ struct FluidParameters {
   float64 adiabatic_index;
   float64 electron_charge_to_mass;
   float64 ion_charge_to_mass;
-  float64 electron_entropy;
 };
 
 /// grid spacing along x, y and z
@@ -58,10 +58,10 @@ inline void conservative(const float64          fluid[num_fluid_components],
                  (ion[4] + electron[4]) / (parameters.adiabatic_index - 1.0) + magnetic;
 }
 
-inline void primitive(const float64          conserved[num_conserved_components],
-                      const float64          field[num_field_components],
-                      const float64          curl_b[num_vector_components],
-                      const float64          current[num_current_components],
+inline void primitive(const float64 conserved[num_conserved_components],
+                      const float64 field[num_field_components],
+                      const float64 curl_b[num_vector_components],
+                      const float64 current[num_current_components], float64 electron_entropy,
                       const FluidParameters& parameters, float64 fluid[num_fluid_components])
 {
   constexpr float64 epsilon = 1.0e-32;
@@ -89,8 +89,34 @@ inline void primitive(const float64          conserved[num_conserved_components]
   const float64 magnetic = 0.5 * (field[3] * field[3] + field[4] * field[4] + field[5] * field[5]);
   const float64 pressure = (conserved[4] - ion_kinetic - electron_kinetic - magnetic) *
                            (parameters.adiabatic_index - 1.0);
-  electron[4] = parameters.electron_entropy * std::pow(electron[0], parameters.adiabatic_index);
+  electron[4] = electron_entropy * std::pow(electron[0], parameters.adiabatic_index);
   ion[4]      = pressure - electron[4];
+}
+
+///
+/// Electron fluid without an ion fluid: the density from quasi-neutrality with the kinetic charge
+/// density, the velocity from the total current curl_b = c rot B, and the pressure from the
+/// entropy. The components of the ion fluid are set to zero.
+///
+inline void electron_fluid(const float64 current[num_current_components],
+                           const float64 curl_b[num_vector_components], float64 electron_entropy,
+                           const FluidParameters& parameters, float64 fluid[num_fluid_components])
+{
+  constexpr float64 epsilon         = 1.0e-32;
+  const float64     charge_to_mass  = parameters.electron_charge_to_mass;
+  const float64     density         = -current[current_component::charge] / charge_to_mass;
+  const float64     inverse_density = 1.0 / (density + epsilon);
+
+  fluid[fluid_component::electron_density] = density;
+  for (int c = 0; c < num_vector_components; ++c) {
+    fluid[fluid_component::electron_velocity_x + c] =
+        (curl_b[c] - current[current_component::current_x + c]) / charge_to_mass * inverse_density;
+  }
+  fluid[fluid_component::electron_pressure] =
+      electron_entropy * std::pow(density, parameters.adiabatic_index);
+  for (int c = fluid_component::ion_density; c <= fluid_component::ion_pressure; ++c) {
+    fluid[c] = 0;
+  }
 }
 
 /// Lorentz force and electric work of the kinetic current, times the time step

@@ -3,11 +3,10 @@
 #define _HYBRID_ENGINE_PARTICLE_HPP_
 
 #include "interpolation.hpp"
+#include "sorted_cell.hpp"
 
 #include "nix/primitives.hpp"
 
-#include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -15,27 +14,8 @@
 
 namespace hybrid::engine
 {
-///
-/// largest displacement of a particle with velocity during time_step, in units of the cell size
-/// (all three directions, also those without extent, as in the legacy code)
-///
-inline float64 particle_courant_number(const nix::XtensorParticle& particle,
-                                       const float64 velocity[3], float64 time_step)
-{
-  return std::max({std::abs(velocity[0] * time_step / particle.delx),
-                   std::abs(velocity[1] * time_step / particle.dely),
-                   std::abs(velocity[2] * time_step / particle.delz)});
-}
-
-/// copy the particles [first, Np) of xu to xv
-inline void snapshot_particles(nix::XtensorParticle& particle, int first)
-{
-  if (first < particle.Np) {
-    std::memcpy(&particle.xv(first, 0), &particle.xu(first, 0),
-                static_cast<size_t>(particle.Np - first) * nix::Particle::Nc * sizeof(float64));
-  }
-}
-
+/// courant is the displacement of a particle in a step in units of the cell size, in each of the
+/// three directions (also those without extent, as in the legacy code)
 inline void check_particle_courant_number(float64 courant)
 {
   if (!(courant < 1.0)) {
@@ -45,103 +25,153 @@ inline void check_particle_courant_number(float64 courant)
 }
 
 ///
-/// Push the particles of one species by time_step in the cell-centered field, with the stencil
-/// fixed at compile time by the dimensions with extent, and keep the state before the push in xv.
-/// Returns the largest Courant number after the push; throws std::runtime_error if a Courant
-/// number is not below one, after copying the particles not pushed yet to xv as well.
+/// cell-centered field at the positions of a batch, from the stencil of its cell; a particle
+/// outside of it is interpolated one by one
 ///
-template <bool HasZ, bool HasY, bool HasX>
-float64 push_species(nix::XtensorParticle& particle, const nix::Array4D<float64>& field,
-                     float64 time_step, float64 light_speed)
+template <int Order, bool HasZ, bool HasY, bool HasX>
+void interpolate_batch(const nix::XtensorParticle& particle, const nix::Array4D<float64>& field,
+                       const SortedCell<Order, HasZ, HasY, HasX>& cell,
+                       const nix::simd_f64 position[3], nix::simd_f64 result[num_field_components])
 {
-  const float64 charge_impulse   = 0.5 * time_step * particle.q / particle.m;
-  const float64 magnetic_impulse = charge_impulse / light_speed;
+  using nix::simd_f64;
+  const auto&    stride = field.strides();
+  const float64* origin = cell.get_origin(field.data(), stride);
+  const auto     w      = cell.get_weights(position);
 
-  float64 max_courant = 0;
-  int     ip          = 0;
-  try {
-    for (; ip < particle.Np; ++ip) {
-      float64* xu = &particle.xu(ip, 0);
-      float64* xv = &particle.xv(ip, 0);
-      for (int component = 0; component < nix::Particle::Nc; ++component) {
-        xv[component] = xu[component];
-      }
-      float64 position[3] = {xu[0], xu[1], xu[2]};
-      float64 velocity[3] = {xu[3], xu[4], xu[5]};
-      check_particle_courant_number(particle_courant_number(particle, velocity, time_step));
-
-      // field at the half-step position
-      for (int component = 0; component < 3; ++component) {
-        position[component] += 0.5 * time_step * velocity[component];
-      }
-      float64 eb[num_field_components];
-      interpolate_field(field, StaticShape<HasZ, HasY, HasX>(particle, position), eb);
-
-      nix::primitives::push_boris_nonrelativistic(
-          velocity[0], velocity[1], velocity[2], eb[0] * charge_impulse, eb[1] * charge_impulse,
-          eb[2] * charge_impulse, eb[3] * magnetic_impulse, eb[4] * magnetic_impulse,
-          eb[5] * magnetic_impulse);
-      for (int component = 0; component < 3; ++component) {
-        position[component] += 0.5 * time_step * velocity[component];
-        xu[component]     = position[component];
-        xu[component + 3] = velocity[component];
-      }
-      const float64 courant = particle_courant_number(particle, velocity, time_step);
-      check_particle_courant_number(courant);
-      max_courant = std::max(max_courant, courant);
-    }
-  } catch (...) {
-    snapshot_particles(particle, ip + 1);
-    throw;
+  for (int c = 0; c < num_field_components; ++c) {
+    result[c] = 0.0;
   }
-  return max_courant;
+  for (int jz = 0; jz < cell.sz; ++jz) {
+    for (int jy = 0; jy < cell.sy; ++jy) {
+      const simd_f64 wzy = w.z[jz] * w.y[jy];
+      for (int jx = 0; jx < cell.sx; ++jx) {
+        const simd_f64 weight = wzy * w.x[jx];
+        const float64* value  = origin + jz * stride[0] + jy * stride[1] + jx * stride[2];
+        for (int c = 0; c < num_field_components; ++c) {
+          result[c] += weight * simd_f64(value[c]);
+        }
+      }
+    }
+  }
+  if (xsimd::all(w.inside)) {
+    return;
+  }
+
+  // all the lanes, also those of copies, since the push checks the velocity of each
+  const ParticleLanes inside(xsimd::select(w.inside, simd_f64(1.0), simd_f64(0.0)));
+  const ParticleLanes x(position[0]), y(position[1]), z(position[2]);
+  ParticleLanes       lanes[num_field_components];
+  for (int c = 0; c < num_field_components; ++c) {
+    lanes[c] = ParticleLanes(result[c]);
+  }
+  for (int k = 0; k < particle_batch_size; ++k) {
+    if (inside.value[k] == 0) {
+      const float64 point[3] = {x.value[k], y.value[k], z.value[k]};
+      float64       value[num_field_components];
+      interpolate_field(field, ParticleShape<Order, HasZ, HasY, HasX>(particle, point), value);
+      for (int c = 0; c < num_field_components; ++c) {
+        lanes[c].value[k] = value[c];
+      }
+    }
+  }
+  for (int c = 0; c < num_field_components; ++c) {
+    result[c] = lanes[c].load();
+  }
 }
 
 ///
-/// Push the particles by time_step in the cell-centered field, keeping the previous state in xv
-/// for rollback_particles(). Every particle must move less than one cell before and after the
-/// push, so that the interpolation and deposition stencils stay within the ghost cells; otherwise
-/// all particles are restored and std::runtime_error is thrown. Returns the largest Courant number
-/// after the push.
+/// Push the particles of one species, sorted by cell, by time_step in the cell-centered field, with
+/// the stencil fixed at compile time by the order and the dimensions with extent
 ///
-inline float64 push_particles(ParticleVec& particles, const nix::Array4D<float64>& field,
-                              float64 time_step, float64 light_speed)
+template <int Order, bool HasZ, bool HasY, bool HasX>
+void push_species(nix::XtensorParticle& particle, const nix::Array4D<float64>& field,
+                  float64 time_step, float64 light_speed)
+{
+  using nix::simd_f64;
+  const float64  impulse          = 0.5 * time_step * particle.q / particle.m;
+  const simd_f64 electric_impulse = impulse;
+  const simd_f64 magnetic_impulse = impulse / light_speed;
+  const simd_f64 half_step        = 0.5 * time_step;
+  const simd_f64 courant[3]       = {std::abs(time_step / particle.delx),
+                                     std::abs(time_step / particle.dely),
+                                     std::abs(time_step / particle.delz)};
+
+  const auto check_velocity = [&](const simd_f64 v[3]) {
+    // false also for a velocity that is not a number
+    if (!xsimd::all(xsimd::abs(v[0]) * courant[0] < simd_f64(1.0) &&
+                    xsimd::abs(v[1]) * courant[1] < simd_f64(1.0) &&
+                    xsimd::abs(v[2]) * courant[2] < simd_f64(1.0))) {
+      for (int c = 0; c < 3; ++c) {
+        for (float64 lane : ParticleLanes(xsimd::abs(v[c]) * courant[c]).value) {
+          check_particle_courant_number(lane);
+        }
+      }
+    }
+  };
+
+  for_each_batch<Order, HasZ, HasY, HasX>(
+      particle,
+      [&](const auto& cell, ParticleBatch& batch) {
+        simd_f64 x[6];
+        batch.load(x);
+        simd_f64* v = x + 3;
+        check_velocity(v);
+
+        // field at the half-step position
+        for (int c = 0; c < 3; ++c) {
+          x[c] += half_step * v[c];
+        }
+        simd_f64 eb[num_field_components];
+        interpolate_batch(particle, field, cell, x, eb);
+
+        nix::primitives::push_boris_nonrelativistic(
+            v[0], v[1], v[2], eb[0] * electric_impulse, eb[1] * electric_impulse,
+            eb[2] * electric_impulse, eb[3] * magnetic_impulse, eb[4] * magnetic_impulse,
+            eb[5] * magnetic_impulse);
+        check_velocity(v);
+        for (int c = 0; c < 3; ++c) {
+          x[c] += half_step * v[c];
+        }
+        batch.store(x);
+      },
+      [](const auto&) {});
+}
+
+///
+/// Push the particles, sorted by cell, by time_step in the cell-centered field with the shape
+/// function of the given order. Every particle must move less than one cell before and after the
+/// push, so that the interpolation and deposition stencils stay within the ghost cells; otherwise
+/// std::runtime_error is thrown, and the particles are left in the middle of the push.
+///
+inline void push_particles(ParticleVec& particles, const nix::Array4D<float64>& field,
+                           float64 time_step, float64 light_speed, int order)
 {
   if (light_speed == 0) {
     throw std::invalid_argument("Hybrid particle push requires nonzero light speed");
   }
-
   for (const auto& particle : particles) {
     if (particle->m == 0) {
       throw std::invalid_argument("Hybrid particle push requires nonzero particle mass");
     }
   }
-
-  float64 max_courant = 0;
-  size_t  species     = 0;
-  try {
-    for (; species < particles.size(); ++species) {
-      auto&         particle = *particles[species];
-      const float64 courant  = dispatch_dimensions(
-          particle.has_zdim, particle.has_ydim, particle.has_xdim, [&](auto z, auto y, auto x) {
-            return push_species<decltype(z)::value, decltype(y)::value, decltype(x)::value>(
-                particle, field, time_step, light_speed);
-          });
-      max_courant = std::max(max_courant, courant);
-    }
-  } catch (...) {
-    // xv holds the state before the push of every particle: restore it
-    for (size_t other = species + 1; other < particles.size(); ++other) {
-      snapshot_particles(*particles[other], 0);
-    }
-    for (auto& particle : particles) {
-      particle->swap();
-    }
-    throw;
+  for (auto& particle : particles) {
+    dispatch_shape(order, particle->has_zdim, particle->has_ydim, particle->has_xdim,
+                   [&](auto n, auto z, auto y, auto x) {
+                     push_species<n(), z(), y(), x()>(*particle, field, time_step, light_speed);
+                   });
   }
-  return max_courant;
 }
 
+/// keep the state of the particles for rollback_particles()
+inline void save_particles(ParticleVec& particles)
+{
+  for (auto& particle : particles) {
+    std::memcpy(particle->xv.data(), particle->xu.data(),
+                static_cast<size_t>(particle->Np) * nix::Particle::Nc * sizeof(float64));
+  }
+}
+
+/// back to the state of save_particles()
 inline void rollback_particles(ParticleVec& particles)
 {
   for (auto& particle : particles) {

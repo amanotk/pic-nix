@@ -4,6 +4,7 @@
 
 #include "hybrid.hpp"
 
+#include "engine/interpolation.hpp"
 #include "engine/ohm_bridge.hpp"
 
 #include "elliptic/chunk_accessor.hpp"
@@ -27,7 +28,7 @@ struct OhmSolveStats {
 
 /// solver of Ohm's law and its stopping criteria
 struct OhmSolverConfig {
-  std::string name           = "gs"; ///< backend (see make_ohm_solver)
+  std::string name           = "cg"; ///< backend (see make_ohm_solver)
   int         max_iterations = 100;
   float64     tolerance      = 1.0e-5;   ///< relative residual at which the solver stops
   std::string preconditioner = "jacobi"; ///< of the "cg" backend (see HybridOhmCg)
@@ -36,16 +37,52 @@ struct OhmSolverConfig {
 ///
 /// Coefficients of the discrete Ohm's law: the Laplacian (c / delta)^2 along each dimension and
 /// the constant part 2 * sum of the diagonal (the charge moment of the cell is the other part).
-/// Along a dimension without extent the ghost cells copy the interior, so the Laplacian vanishes
-/// there; its coefficient is zero, which only removes a term that slows the convergence of
-/// GS (the ghost cells hold the previous iterate during a sweep).
+/// The Laplacian vanishes along a dimension without extent: its coefficient is zero there, and the
+/// native solvers do not read the neighbors.
 ///
 struct OhmCoefficients {
   float64 laplacian_x;
   float64 laplacian_y;
   float64 laplacian_z;
   float64 diagonal_minus_2_laplacian;
+
+  /// add the neighbors of a cell weighted with the Laplacian to sum, for component c of
+  /// v [z, y, x, c], along the dimensions with extent
+  template <bool HasZ, bool HasY, bool HasX>
+  float64 neighbor_sum(const nix::Array4D<float64>& v, int iz, int iy, int ix, int c,
+                       float64 sum = 0) const
+  {
+    if constexpr (HasX) {
+      sum += laplacian_x * (v(iz, iy, ix - 1, c) + v(iz, iy, ix + 1, c));
+    }
+    if constexpr (HasY) {
+      sum += laplacian_y * (v(iz, iy - 1, ix, c) + v(iz, iy + 1, ix, c));
+    }
+    if constexpr (HasZ) {
+      sum += laplacian_z * (v(iz - 1, iy, ix, c) + v(iz + 1, iy, ix, c));
+    }
+    return sum;
+  }
 };
+
+///
+/// Call function(neighbor_sum) with OhmCoefficients::neighbor_sum() of the dimensions with extent,
+/// so that a loop of a solver is compiled for each combination of them.
+///
+template <typename Function>
+void dispatch_neighbor_sum(const OhmCoefficients& coefficients, Function&& function)
+{
+  engine::dispatch_dimensions(
+      coefficients.laplacian_z != 0, coefficients.laplacian_y != 0, coefficients.laplacian_x != 0,
+      [&](auto z, auto y, auto x) {
+        function([&coefficients](const nix::Array4D<float64>& v, int iz, int iy, int ix, int c,
+                                 float64 sum = 0) {
+          return coefficients
+              .template neighbor_sum<decltype(z)::value, decltype(y)::value, decltype(x)::value>(
+                  v, iz, iy, ix, c, sum);
+        });
+      });
+}
 
 inline OhmCoefficients compute_ohm_coefficients(float64 light_speed, float64 spacing_x,
                                                 float64 spacing_y, float64 spacing_z,
@@ -95,8 +132,23 @@ public:
     /// the system of a chunk
     virtual engine::OhmSystemView get_system(int index) const = 0;
 
-    /// refresh the ghost cells of the electric field of every chunk
+    /// refresh the ghost cells of the electric field of every chunk that the stencil reads: one
+    /// layer at each face along the dimensions with extent
     virtual void exchange_electric() = 0;
+
+    /// whether the chunk touches a non-periodic domain boundary
+    virtual bool has_boundary(int index) const
+    {
+      static_cast<void>(index);
+      return false;
+    }
+
+    /// apply only the boundary condition of the domain to the electric field of a chunk, without
+    /// any communication
+    virtual void set_boundary_electric(int index)
+    {
+      static_cast<void>(index);
+    }
 
     /// global sums of count values, in place
     virtual void allreduce_sum(float64* values, int count) = 0;

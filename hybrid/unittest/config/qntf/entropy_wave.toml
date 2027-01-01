@@ -1,0 +1,46 @@
+# Electron entropy wave for the CTest suite (see hybrid/unittest/hybrid_entropy_wave.cpp)
+#
+# The density varies at uniform pressure, so that the electron entropy varies in space. The tight
+# Ohm tolerance makes the result insensitive to round-off in the iteration count.
+
+[[diagnostic]]
+  name = 'history'
+  interval = 4
+
+[[diagnostic]]
+  name = 'field'
+  interval = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  interval = 4
+
+[application]
+  basedir = 'data'
+
+  [application.log]
+    interval = 4
+
+  [application.rebalance]
+    interval = 1000
+
+[parameter]
+  ohm_solver = "gs"
+  Nx = 16
+  Ny = 16
+  Nz = 1
+  Cx = 2
+  Cy = 2
+  Cz = 1
+  Ns = 0
+  cc = 1.0e+4
+  gamma = 1.666666666666667
+  delt = 2.5e-3
+  cfl_max = 0.5
+  ohm_max_iterations = 1000
+  ohm_tolerance = 1.0e-10
+  mie = 100.0
+  di = 8.333333333333336e-2
+  amplitude = 0.2
+  ux = 1.0
+  uy = 0.5

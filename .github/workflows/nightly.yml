@@ -153,9 +153,10 @@ jobs:
             -DPICNIX_USE_SYSTEM_LIBS=ON \
             -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
             -DPICNIX_ENABLE_ASCENT=ON \
+            -DPICNIX_BUILD_HYBRID=ON \
             -DPICNIX_ENABLE_PETSC=OFF \
             -DPICNIX_CATCH2_CONFIG="$DEPS/lib/cmake/Catch2/Catch2Config.cmake"
-          cmake --build build-ascent --parallel
+          cmake --build build-ascent --parallel 4
           ctest --test-dir build-ascent -N > ctest-list.txt
           python - <<'PY'
           from pathlib import Path
@@ -166,6 +167,8 @@ jobs:
               "test_pic_ascent_extract_np2",
               "test_pic_ascent_render_np1",
               "test_pic_application_ascent_np1",
+              "test_hybrid_beam_ascent_extract_np2",
+              "test_hybrid_beam_ascent_render_np1",
           ]
           missing = [name for name in required if name not in listed]
           if missing:

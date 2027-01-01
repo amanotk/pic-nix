@@ -3,10 +3,11 @@
 #define _PIC_ASCENT_BLUEPRINT_BUILDER_HPP_
 
 #include "domain_view.hpp"
+#include "nix/diag/ascent/publication.hpp"
+#include "pic/pic_application.hpp"
 
-#include <conduit.hpp>
-
-#include <deque>
+#include <array>
+#include <utility>
 #include <vector>
 
 namespace pic_ascent
@@ -20,14 +21,26 @@ struct BlueprintOptions {
   bool raw_particles   = false;
 };
 
-struct BlueprintPublication {
-  conduit::Node                    node;
-  std::deque<std::vector<float64>> buffers;
-};
+using BlueprintPublication = nix::AscentPublication;
 
 class BlueprintBuilder
 {
 public:
+  using Options = BlueprintOptions;
+
+  /// keys of the options in the configuration (see nix::AscentDiag)
+  static constexpr std::array<std::pair<const char*, bool Options::*>, 6> option_keys = {{
+      {"publish_electric_field", &Options::electric_field},
+      {"publish_magnetic_field", &Options::magnetic_field},
+      {"publish_mass_current", &Options::mass_current},
+      {"publish_energy_momentum", &Options::energy_momentum},
+      {"publish_raw_fields", &Options::raw_fields},
+      {"publish_raw_particles", &Options::raw_particles},
+  }};
+
+  /// calculate the moments if they are published
+  static void prepare(PicApplicationInterface& interface, const Options& options);
+
   static BlueprintPublication build(const std::vector<PicChunk*>& chunks, int cycle, float64 time,
                                     const json&             configuration,
                                     const BlueprintOptions& options = {});

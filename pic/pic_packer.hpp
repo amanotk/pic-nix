@@ -19,6 +19,12 @@ public:
   {
     return operator()(chunk->get_internal_data(), buffer, address);
   }
+
+  /// particles of a species, for the tracker diagnostics
+  static ParticlePtr& get_particle(PicChunk* chunk, int species)
+  {
+    return chunk->get_internal_data().up[species];
+  }
 };
 
 #endif

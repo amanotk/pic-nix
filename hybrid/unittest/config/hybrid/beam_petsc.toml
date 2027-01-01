@@ -37,6 +37,7 @@
     random_seed = 42
 
 [parameter]
+  scheme = "pcc2"
   ohm_solver = "petsc"
   Nx = 8
   Ny = 2

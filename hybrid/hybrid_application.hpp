@@ -17,6 +17,7 @@
 #include <initializer_list>
 #include <memory>
 #include <ostream>
+#include <vector>
 
 namespace hybrid
 {
@@ -36,6 +37,11 @@ public:
   /// `Ns`, which the configuration may then leave out or must set to the same value. A negative
   /// value (the default) reads `Ns` from the configuration.
   virtual int get_species_count(const nix::json& parameter);
+
+  /// electromagnetic field eb [index.size(), 6] at the particles index of a species of a chunk, for
+  /// the tracker (see Scheme::get_particle_field)
+  virtual void gather_field(HybridChunk& chunk, int species, const std::vector<int>& index,
+                            float64* eb);
 };
 
 class HybridApplication : public nix::Application, public SchemeServices
@@ -50,6 +56,8 @@ public:
 
   int get_num_species() const;
 
+  void gather_field(HybridChunk& chunk, int species, const std::vector<int>& index, float64* eb);
+
 protected:
   MpiCommVec                        mpicommvec;
   bool                              communicators_initialized = false;
@@ -59,8 +67,9 @@ protected:
   std::unique_ptr<elliptic::Solver> ohm_solver_; ///< Ohm's law solver (a HybridOhm)
   float64                           cfl_limit_ = 1.0;
   bool                              ohm_log_   = false; ///< write the Ohm solver history per step
-  float64                           electron_entropy_ = 0;
-  StageProfile                      profile_; ///< wall-clock time of the push stages
+  StageProfile                      profile_;           ///< wall-clock time of the push stages
+  nix::PerformanceSchedule          performance_;       ///< steps with times of every process
+  bool                              performance_full_ = false; ///< also list every process
 
   void initialize(int argc, char** argv) override;
 
@@ -95,6 +104,12 @@ protected:
 
   void restore_accepted_halos();
 
+  /// std::invalid_argument if delt is too large for the explicit resistive term
+  void check_resistive_time_step() const;
+
+  /// entropy of the electron fluid from the initial state of the chunks
+  void initialize_electron_entropy();
+
   //
   // SchemeServices
   //
@@ -113,7 +128,7 @@ protected:
 
   int64 allreduce_sum(int64 value) override;
 
-  float64 allreduce_max(float64 value) override;
+  void allreduce_max(float64* values, int count) override;
 
   elliptic::Solver& ohm_solver() override;
 

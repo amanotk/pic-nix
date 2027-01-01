@@ -5,7 +5,12 @@
 #include "nix/nix.hpp"
 
 #include "nix/interp.hpp"
+#include "nix/particle.hpp"
 #include "nix/primitives.hpp"
+
+#include <algorithm>
+#include <array>
+#include <vector>
 
 namespace pic_engine
 {
@@ -35,6 +40,7 @@ public:
   static constexpr int Sy     = Dim > 1 ? Order + 2 : 1;
   static constexpr int Sz     = Dim > 2 ? Order + 2 : 1;
   static constexpr int is_odd = Order % 2 == 0 ? 0 : 1;
+  static constexpr int Nc     = ParticleType::Nc;
 
   bool    has_xdim;
   bool    has_ydim;
@@ -140,7 +146,6 @@ public:
   {
     using namespace nix;
     using namespace nix::primitives;
-    const simd_i64 index = xsimd::detail::make_sequence_as_batch<simd_i64>() * 7;
 
     const int ubx = has_xdim ? this->ubx + is_odd : this->ubx;
     const int uby = has_ydim ? this->uby + is_odd : this->uby;
@@ -190,19 +195,13 @@ public:
               simd_f64 xu[6];
 
               // load particles to SIMD register
-              xu[0] = simd_f64::gather(&up[is]->xu(ip, 0), index);
-              xu[1] = simd_f64::gather(&up[is]->xu(ip, 1), index);
-              xu[2] = simd_f64::gather(&up[is]->xu(ip, 2), index);
-              xu[3] = simd_f64::gather(&up[is]->xu(ip, 3), index);
-              xu[4] = simd_f64::gather(&up[is]->xu(ip, 4), index);
-              xu[5] = simd_f64::gather(&up[is]->xu(ip, 5), index);
+              load_particle<3, Nc>(&up[is]->xu(ip, 0), xu);
+              load_particle<3, Nc>(&up[is]->xu(ip, 3), xu + 3);
 
               push(uf, iz, iy, ix, xu, simd_f64(qmdt));
 
               // store particles to memory
-              xu[3].scatter(&up[is]->xu(ip, 3), index);
-              xu[4].scatter(&up[is]->xu(ip, 4), index);
-              xu[5].scatter(&up[is]->xu(ip, 5), index);
+              store_particle<3, Nc>(&up[is]->xu(ip, 3), xu + 3);
             }
 
             //
@@ -358,8 +357,9 @@ public:
     return std::make_tuple(ix0, iy0, iz0, hx0, hy0, hz0);
   }
 
+  /// electromagnetic field at the position of a particle, multiplied by dt
   template <typename T_array>
-  void push_scalar1d(T_array& uf, float64 xu[], float64 dt)
+  std::array<float64, 6> gather_scalar1d(T_array& uf, float64 xu[], float64 dt)
   {
     constexpr int Stencil = Order - 1;
     using nix::interp::interp1d;
@@ -383,11 +383,20 @@ public:
     auto by = interp1d<Stencil>(uf, iz0, iy0, hx0, 4, whx, dt);
     auto bz = interp1d<Stencil>(uf, iz0, iy0, hx0, 5, whx, dt);
 
-    push_impl(xu, ex, ey, ez, bx, by, bz);
+    return {ex, ey, ez, bx, by, bz};
   }
 
   template <typename T_array>
-  void push_scalar2d(T_array& uf, float64 xu[], float64 dt)
+  void push_scalar1d(T_array& uf, float64 xu[], float64 dt)
+  {
+    const auto [ex, ey, ez, bx, by, bz] = gather_scalar1d(uf, xu, dt);
+
+    push_impl(xu, ex, ey, ez, bx, by, bz);
+  }
+
+  /// electromagnetic field at the position of a particle, multiplied by dt
+  template <typename T_array>
+  std::array<float64, 6> gather_scalar2d(T_array& uf, float64 xu[], float64 dt)
   {
     constexpr int Stencil = Order - 1;
     using nix::interp::interp2d;
@@ -414,11 +423,20 @@ public:
     auto by = interp2d<Stencil>(uf, iz0, iy0, hx0, 4, wiy, whx, dt);
     auto bz = interp2d<Stencil>(uf, iz0, hy0, hx0, 5, why, whx, dt);
 
-    push_impl(xu, ex, ey, ez, bx, by, bz);
+    return {ex, ey, ez, bx, by, bz};
   }
 
   template <typename T_array>
-  void push_scalar3d(T_array& uf, float64 xu[], float64 dt)
+  void push_scalar2d(T_array& uf, float64 xu[], float64 dt)
+  {
+    const auto [ex, ey, ez, bx, by, bz] = gather_scalar2d(uf, xu, dt);
+
+    push_impl(xu, ex, ey, ez, bx, by, bz);
+  }
+
+  /// electromagnetic field at the position of a particle, multiplied by dt
+  template <typename T_array>
+  std::array<float64, 6> gather_scalar3d(T_array& uf, float64 xu[], float64 dt)
   {
     constexpr int Stencil = Order - 1;
     using nix::interp::interp3d;
@@ -445,6 +463,14 @@ public:
     auto bx = interp3d<Stencil>(uf, hz0, hy0, ix0, 3, whz, why, wix, dt);
     auto by = interp3d<Stencil>(uf, hz0, iy0, hx0, 4, whz, wiy, whx, dt);
     auto bz = interp3d<Stencil>(uf, iz0, hy0, hx0, 5, wiz, why, whx, dt);
+
+    return {ex, ey, ez, bx, by, bz};
+  }
+
+  template <typename T_array>
+  void push_scalar3d(T_array& uf, float64 xu[], float64 dt)
+  {
+    const auto [ex, ey, ez, bx, by, bz] = gather_scalar3d(uf, xu, dt);
 
     push_impl(xu, ex, ey, ez, bx, by, bz);
   }
@@ -540,6 +566,40 @@ public:
     auto bz = interp3d<Stencil>(uf, iz, iy, ix, 5, wiz, why, whx, dt);
 
     push_impl(xu, ex, ey, ez, bx, by, bz);
+  }
+};
+
+///
+/// @brief Electromagnetic field at the particles, as the velocity push interpolates it
+///
+template <int Dim, int Order, int Interp>
+class ParticleField : public BaseVelocity<Dim, Order, PusherBoris, Interp>
+{
+public:
+  using BaseVelocity<Dim, Order, PusherBoris, Interp>::BaseVelocity; // inherit constructor
+
+  /// field eb [index.size(), 6] of the particles index of a species
+  template <typename T_particle, typename T_array>
+  void operator()(T_particle& particle, T_array& uf, float64 delt, const std::vector<int>& index,
+                  float64* eb)
+  {
+    // cache for WT interpolation
+    this->cflx = this->cc * delt / this->dx;
+    this->cfly = this->cc * delt / this->dy;
+    this->cflz = this->cc * delt / this->dz;
+
+    for (const int ip : index) {
+      float64*               xu    = &particle.xu(ip, 0);
+      std::array<float64, 6> field = {};
+      if constexpr (Dim == 1) {
+        field = this->gather_scalar1d(uf, xu, 1.0);
+      } else if constexpr (Dim == 2) {
+        field = this->gather_scalar2d(uf, xu, 1.0);
+      } else {
+        field = this->gather_scalar3d(uf, xu, 1.0);
+      }
+      eb = std::copy(field.begin(), field.end(), eb);
+    }
   }
 };
 

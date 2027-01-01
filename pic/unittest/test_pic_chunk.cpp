@@ -6,11 +6,13 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <random>
 #include <vector>
 
 namespace
@@ -531,6 +533,113 @@ void run_smoke_case_full_sweep(const SmokeCase& smoke_case)
     }
   }
 }
+
+///
+/// @brief compare the vector kernels with the scalar ones for many particles in each cell
+///
+/// The smoke cases have fewer particles in a cell than the SIMD width, so that only the scalar
+/// loops for the remainder are used there. The number of particles here gives both full SIMD
+/// registers and a remainder for any width up to 16.
+///
+void run_many_particle_case(const nix::Dims3D& dims, const nix::Bool3D& has_dim)
+{
+  constexpr int                               num_per_cell = 19;
+  constexpr float64                           delt         = 0.1;
+  const std::array<float64, 6>                field        = {0.1, -0.05, 0.02, 0.3, 0.2, -0.4};
+  std::mt19937_64                             engine(12345);
+  std::map<std::string, SmokeState>           scalar_state;
+  std::map<std::string, std::vector<float64>> scalar_moment;
+
+  // uniform random number in (-1, 1)
+  auto rand = [&]() { return 2 * static_cast<float64>(engine() >> 11) * 0x1.0p-53 - 1; };
+
+  // particles do not leave the chunk or the box
+  std::vector<std::array<float64, nix::Particle::Nc>> particles;
+  for (int ic = 0; ic < dims[0] * dims[1] * dims[2]; ic++) {
+    for (int ip = 0; ip < num_per_cell; ip++) {
+      const int     iz = ic / (dims[1] * dims[2]);
+      const int     iy = ic / dims[2] % dims[1];
+      const int     ix = ic % dims[2];
+      const float64 x  = 0.1 + 0.8 * (ix + 0.5 + 0.5 * rand()) / dims[2];
+      const float64 y  = 0.1 + 0.8 * (iy + 0.5 + 0.5 * rand()) / dims[1];
+      const float64 z  = 0.1 + 0.8 * (iz + 0.5 + 0.5 * rand()) / dims[0];
+      particles.push_back({has_dim[2] ? x * dims[2] : 0.0, has_dim[1] ? y * dims[1] : 0.0,
+                           has_dim[0] ? z * dims[0] : 0.0, 0.5 * rand(), 0.5 * rand(), 0.5 * rand(),
+                           -1.0 - static_cast<float64>(particles.size())});
+    }
+  }
+
+  for (const auto& option : make_smoke_options()) {
+    INFO("options=" << smoke_tag_for_options(option));
+
+    PicChunk chunk(dims, has_dim, 0);
+    setup_chunk(chunk, dims, option, 0.0);
+
+    auto data = chunk.get_internal_data();
+    data.cc   = 1.0;
+
+    data.uf.fill(0.0);
+    data.uj.fill(0.0);
+    data.ff.fill(0.0);
+
+    apply_sinusoidal_field(data, has_dim, field);
+    init_particles(chunk, data, particles);
+    data.up[0]->q = -0.7;
+    data.up[0]->m = 1.3;
+    chunk.sort_particle(data.up);
+    run_smoke_step(chunk, delt);
+    SmokeState state = capture_smoke_state(data);
+
+    // moments need particles sorted at the new position
+    chunk.sort_particle(data.up);
+    chunk.deposit_moment();
+    const auto moment = copy_flat(data.um);
+
+    // sum over the grid must be equal to the sum over particles
+    std::array<float64, 14> sum_grid     = {};
+    std::array<float64, 14> sum_particle = {};
+    for (size_t i = 0; i < moment.size(); i++) {
+      sum_grid[i % 14] += moment[i];
+    }
+    for (int ip = 0; ip < data.up[0]->Np; ip++) {
+      const float64  cc = data.cc;
+      const float64  m  = data.up[0]->m;
+      const float64* u  = &data.up[0]->xu(ip, 3);
+      const float64  gm = std::sqrt(1 + (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / (cc * cc));
+      const std::array<float64, 14> value = {1,
+                                             u[0] / gm,
+                                             u[1] / gm,
+                                             u[2] / gm,
+                                             gm * cc,
+                                             u[0] * u[0] / gm,
+                                             u[1] * u[1] / gm,
+                                             u[2] * u[2] / gm,
+                                             u[0],
+                                             u[1],
+                                             u[2],
+                                             u[0] * u[1] / gm,
+                                             u[1] * u[2] / gm,
+                                             u[2] * u[0] / gm};
+      for (int k = 0; k < 14; k++) {
+        sum_particle[k] += m * value[k];
+      }
+    }
+    require_allclose(sum_grid, sum_particle, 1.0e-12, 1.0e-12);
+
+    // options are ordered so that the scalar case comes first
+    const std::string key =
+        std::to_string(option.order) + "_" + option.pusher + "_" + option.interpolation;
+    if (option.vectorization == "scalar") {
+      scalar_state[key]  = state;
+      scalar_moment[key] = moment;
+    } else {
+      const auto& expected = scalar_state.at(key);
+      require_allclose(state.uj, expected.uj, 1.0e-12, 1.0e-12);
+      require_allclose(state.xu[0], expected.xu[0], 1.0e-12, 1.0e-12);
+      require_allclose(moment, scalar_moment.at(key), 1.0e-12, 1.0e-12);
+    }
+  }
+}
 } // namespace
 
 TEST_CASE("PicChunk pack/unpack round-trip")
@@ -585,10 +694,36 @@ TEST_CASE("PicChunk pack/unpack round-trip")
   REQUIRE(udata.up[0]->m == Catch::Approx(data.up[0]->m));
 
   require_allclose(udata.up[0]->xu, data.up[0]->xu, 1.0e-12, 1.0e-14);
-  require_allclose(udata.up[0]->xv, data.up[0]->xv, 1.0e-12, 1.0e-14);
+  // the temporary array is not packed
+  REQUIRE(udata.up[0]->xv.shape() == data.up[0]->xv.shape());
+  REQUIRE(std::all_of(udata.up[0]->xv.begin(), udata.up[0]->xv.end(),
+                      [](float64 x) { return x == 0; }));
   require_allclose(udata.up[0]->gindex, data.up[0]->gindex, 0.0, 0.0);
   require_allclose(udata.up[0]->pindex, data.up[0]->pindex, 0.0, 0.0);
   require_allclose(udata.up[0]->pcount, data.up[0]->pcount, 0.0, 0.0);
+}
+
+TEST_CASE("PicChunk load keeps the fraction of the particles per cell")
+{
+  nix::Dims3D dims    = {1, 1, 8};
+  nix::Bool3D has_dim = {false, false, true};
+
+  const SmokeOptions options = {"scalar", 1, "Boris", "MC"};
+  PicChunk           chunk(dims, has_dim, 0);
+  setup_chunk(chunk, dims, options, 0.0);
+
+  auto data = chunk.get_internal_data();
+  data.up.clear();
+  chunk.reset_load();
+  const float64 field_load = chunk.get_total_load();
+
+  // less than one particle per cell, and a fraction above one
+  for (int np : {5, 12}) {
+    data.up.push_back(std::make_shared<ParticleType>(np, chunk));
+    data.up.back()->Np = np;
+  }
+  chunk.reset_load();
+  REQUIRE(chunk.get_total_load() - field_load == Catch::Approx(5.0 / 8.0 + 12.0 / 8.0));
 }
 
 TEST_CASE("Maxwell divergence excludes staggered physical-boundary stencils")
@@ -729,4 +864,99 @@ TEST_CASE("PicChunk integration smoke 3D")
   };
 
   run_smoke_case_full_sweep({"3d", dims, has_dim, field, particles, 0.1});
+}
+
+TEST_CASE("PicChunk vector kernels with many particles in a cell")
+{
+  SECTION("1D")
+  {
+    run_many_particle_case({1, 1, 8}, {false, false, true});
+  }
+  SECTION("2D")
+  {
+    run_many_particle_case({1, 4, 4}, {false, true, true});
+  }
+  SECTION("3D")
+  {
+    run_many_particle_case({3, 3, 3}, {true, true, true});
+  }
+}
+
+TEST_CASE("PicChunk gather_field gives the field that accelerates the particles")
+{
+  constexpr float64 delt = 0.1;
+  constexpr float64 q    = -0.7;
+  constexpr float64 m    = 1.3;
+
+  struct Case {
+    nix::Dims3D dims;
+    nix::Bool3D has_dim;
+  };
+  const std::vector<Case> cases = {{{1, 1, 8}, {false, false, true}},
+                                   {{1, 4, 4}, {false, true, true}},
+                                   {{3, 3, 3}, {true, true, true}}};
+
+  std::mt19937_64 engine(12345);
+  auto            rand = [&]() { return 2 * static_cast<float64>(engine() >> 11) * 0x1.0p-53 - 1; };
+
+  for (const auto& [dims, has_dim] : cases) {
+    for (const auto& option : make_smoke_options()) {
+      if (option.pusher != "Boris") {
+        continue;
+      }
+      INFO("options=" << smoke_tag_for_options(option) << " dims=" << dims[0] << dims[1]
+                      << dims[2]);
+
+      PicChunk chunk(dims, has_dim, 0);
+      setup_chunk(chunk, dims, option, 0.1);
+
+      // random fields, so that B changes in the half step before the push
+      auto data = chunk.get_internal_data();
+      for (auto& value : data.uf) {
+        value = 0.3 * rand();
+      }
+      for (auto& value : data.ff) {
+        value = 0.3 * rand();
+      }
+
+      std::vector<std::array<float64, nix::Particle::Nc>> particles;
+      for (int ip = 0; ip < 40; ip++) {
+        particles.push_back({has_dim[2] ? 0.5 * dims[2] * (1 + 0.99 * rand()) : 0.0,
+                             has_dim[1] ? 0.5 * dims[1] * (1 + 0.99 * rand()) : 0.0,
+                             has_dim[0] ? 0.5 * dims[0] * (1 + 0.99 * rand()) : 0.0, 0.5 * rand(),
+                             0.5 * rand(), 0.5 * rand(), -1.0 - ip});
+      }
+      init_particles(chunk, data, particles);
+      data.up[0]->q = q;
+      data.up[0]->m = m;
+      chunk.sort_particle(data.up);
+
+      const std::vector<int> index = {31, 0, 7, 39};
+      std::vector<float64>   eb(6 * index.size());
+      const auto             uf = copy_flat(data.uf);
+      const auto             xu = data.up[0]->xu;
+      chunk.gather_field(0, index, delt, eb.data());
+      REQUIRE(copy_flat(data.uf) == uf);
+
+      // the velocity push of the next step
+      chunk.push_bfd(0.5 * delt);
+      chunk.push_velocity(delt);
+
+      for (size_t i = 0; i < index.size(); i++) {
+        const float64 dt1  = 0.5 * q / m * delt;
+        float64       f[6] = {};
+        float64       u[3] = {};
+        for (int c = 0; c < 6; c++) {
+          f[c] = dt1 * eb[6 * i + c];
+        }
+        for (int c = 0; c < 3; c++) {
+          u[c] = xu(index[i], c + 3);
+        }
+        nix::primitives::push_boris(u[0], u[1], u[2], f[0], f[1], f[2], f[3], f[4], f[5], 1.0);
+        for (int c = 0; c < 3; c++) {
+          REQUIRE(u[c] == Catch::Approx(data.up[0]->xu(index[i], c + 3)).margin(1.0e-13));
+        }
+      }
+    }
+  }
 }

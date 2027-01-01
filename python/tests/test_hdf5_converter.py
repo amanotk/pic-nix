@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from picnix import hdf5_converter
-from picnix.diag_storage import JsonDiagStorage
+from picnix.diag_storage import JsonDiagStorage, create_diag_storage
 
 
 def write_json(path, obj):
@@ -17,9 +17,13 @@ def write_json(path, obj):
 
 
 def write_step(path, prefix, stem, dataset_name, array, diagnostic=None):
+    write_datasets(path, prefix, stem, {dataset_name: array}, diagnostic)
+
+
+def write_datasets(path, prefix, stem, arrays, diagnostic=None):
     path.mkdir(parents=True, exist_ok=True)
     raw_path = path / f"{stem}.data"
-    raw_path.write_bytes(array.tobytes())
+    raw_path.write_bytes(b"".join(array.tobytes() for array in arrays.values()))
     meta = {
         "endian": 1,
         "rawfile": raw_path.name,
@@ -29,22 +33,19 @@ def write_step(path, prefix, stem, dataset_name, array, diagnostic=None):
     }
     if diagnostic is not None:
         meta["diagnostic"] = diagnostic
-    write_json(
-        path / f"{stem}.json",
-        {
-            "meta": meta,
-            "dataset": {
-                dataset_name: {
-                    "datatype": "f8",
-                    "description": prefix,
-                    "offset": 0,
-                    "size": array.nbytes,
-                    "ndim": array.ndim,
-                    "shape": list(array.shape),
-                }
-            },
-        },
-    )
+    dataset = {}
+    offset = 0
+    for name, array in arrays.items():
+        dataset[name] = {
+            "datatype": array.dtype.str[1:],
+            "description": prefix,
+            "offset": offset,
+            "size": array.nbytes,
+            "ndim": array.ndim,
+            "shape": list(array.shape),
+        }
+        offset += array.nbytes
+    write_json(path / f"{stem}.json", {"meta": meta, "dataset": dataset})
 
 
 def make_posix_fixture(tmp_path):
@@ -742,3 +743,50 @@ def test_posix_json_storage_skips_steps_missing_on_a_node(tmp_path):
 
     assert storage.get_step().tolist() == [0]
     assert storage.file.shape == (2, 1)
+
+
+def test_tracker_of_single_precision_with_fields(tmp_path, monkeypatch):
+    input_dir = make_posix_fixture(tmp_path)
+    values = np.arange(24, dtype="<f4").reshape((4, 6)) + 0.1
+    ids = np.array([-(2**40) - 1, -3, -5, -7], dtype="<i8")
+    arrays = {"up00": values, "up00_id": ids, "eb00": -values}
+    for node in range(2):
+        rows = slice(2 * node, 2 * node + 2)
+        write_datasets(
+            input_dir / f"node{node:06d}" / "tracker",
+            "tracker",
+            "00000000",
+            {name: array[rows] for name, array in arrays.items()},
+            diagnostic="tracker",
+        )
+
+    run_converter(
+        monkeypatch,
+        "--input-dir",
+        input_dir,
+        "--prefix",
+        "tracker",
+        "--verify-level",
+        "full",
+    )
+
+    storage = create_diag_storage("tracker", "tracker", input_dir, "posix")
+    assert storage.kind == "hdf5-vds"
+    data = storage.read_at(0, ".*")
+    assert set(data) == set(arrays)
+    for name, array in arrays.items():
+        assert data[name].dtype == array.dtype
+        np.testing.assert_array_equal(data[name], array)
+
+
+def test_adios_output_is_rejected_with_a_hint(tmp_path):
+    (tmp_path / "field" / "0000.bp").mkdir(parents=True)
+    with pytest.raises(FileNotFoundError, match="ADIOS2 output is not converted"):
+        hdf5_converter.discover_prefixes(tmp_path)
+
+
+def test_default_dtype_keeps_integers():
+    args = hdf5_converter.parse_args(["--input-dir", "data"])
+    dtype = hdf5_converter.direct_dtype_for_kind
+    assert dtype(args, "field", np.dtype("<f8")) == np.float32
+    assert dtype(args, "field", np.dtype("<i4")) == np.int32

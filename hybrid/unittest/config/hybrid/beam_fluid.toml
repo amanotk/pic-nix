@@ -28,6 +28,8 @@
     random_seed = 42
 
 [parameter]
+  ohm_solver = "gs"
+  scheme = "pcc2"
   core = 'fluid'
   Nx = 8
   Ny = 4

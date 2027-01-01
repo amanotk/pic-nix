@@ -1,7 +1,9 @@
 # HDF5 Converter
 
 `picnix-hdf5-convert` converts PIC-NIX `.json`/`.data` diagnostics into HDF5
-step files and lightweight VDS index files.
+step files and lightweight VDS index files. It works for PIC and Hybrid runs
+with `iomode = "mpiio"` or `"posix"`. The output of `iomode = "adios"` is not
+converted; `picnix` reads it directly.  
 
 The converter treats the original diagnostic directory as read-only during
 conversion.  Original files are removed only by the explicit `remove-original`
@@ -25,6 +27,11 @@ Convert a run directory:
 picnix-hdf5-convert --input-dir /path/to/run/data
 ```
 
+`picnix.pic.Run` and `picnix.hybrid.Run` then read the HDF5 files in
+`/path/to/run/data/hdf5` instead of the original files and return the same
+arrays. By default fields and particles are stored in 32 bits; use
+`--field-dtype source --particle-dtype source` to keep their precision.  
+
 Run with MPI for larger runs:
 
 ```sh
@@ -44,8 +51,8 @@ how to convert the data, whatever the prefix:
 | Diagnostic | Conversion |
 | --- | --- |
 | `particle` | Value and ID datasets: the last column is split off as `<name>_id`. |
-| `tracker` | Tracker records kept as written, including their ID column. |
-| others | Arrays copied with the field dtype. |
+| `tracker` | Datasets kept as written, including the ID column and 32-bit values. |
+| others | Arrays copied with the field dtype; integers, such as the ranks of `load`, are kept. |
 
 Raw files written by older versions have no `meta.diagnostic`. For those, the  
 converter infers the kind from the prefix and dataset names: a prefix containing  

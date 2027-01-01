@@ -290,6 +290,33 @@ void Chunk::set_mpi_buffer(MpiBufferPtr mpibuf, int mode, int headbyte, int elem
   }
 }
 
+void Chunk::set_mpi_buffer_face(MpiBufferPtr mpibuf, int elembyte)
+{
+  const int dims[3] = {Ubz - Lbz + 1, Uby - Lby + 1, Ubx - Lbx + 1};
+  int       size    = 0;
+
+  for (int iz = 0; iz <= 2; iz++) {
+    for (int iy = 0; iy <= 2; iy++) {
+      for (int ix = 0; ix <= 2; ix++) {
+        const bool is_face = (iz != 1) + (iy != 1) + (ix != 1) == 1;
+        const int  nz      = iz == 1 ? dims[0] : 1;
+        const int  ny      = iy == 1 ? dims[1] : 1;
+        const int  nx      = ix == 1 ? dims[2] : 1;
+        const int  byte    = is_face ? elembyte * nz * ny * nx : 0;
+
+        mpibuf->send_size(iz, iy, ix) = byte;
+        mpibuf->send_addr(iz, iy, ix) = size;
+        mpibuf->recv_size(iz, iy, ix) = byte;
+        mpibuf->recv_addr(iz, iy, ix) = size;
+        size += byte;
+      }
+    }
+  }
+
+  mpibuf->sendbuf.resize(size);
+  mpibuf->recvbuf.resize(size);
+}
+
 int Chunk::set_boundary_query(int mode, int sendrecv)
 {
   int flag = 0;
@@ -311,6 +338,19 @@ int Chunk::set_boundary_query(int mode, int sendrecv)
   }
 
   return flag;
+}
+
+void Chunk::wait_bc_exchange(MpiBufferPtr mpibuf)
+{
+  if (mpibuf->sendwait == true) {
+    MPI_Waitall(27, mpibuf->sendreq.data(), MPI_STATUSES_IGNORE);
+    mpibuf->sendwait = false;
+  }
+
+  if (mpibuf->recvwait == true) {
+    MPI_Waitall(27, mpibuf->recvreq.data(), MPI_STATUSES_IGNORE);
+    mpibuf->recvwait = false;
+  }
 }
 
 int Chunk::probe_bc_exchange(MpiBufferPtr mpibuf)
