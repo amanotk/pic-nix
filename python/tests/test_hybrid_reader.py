@@ -127,6 +127,23 @@ def test_field_is_split_into_e_and_b(tmp_path):
     np.testing.assert_allclose(data["xc"], 0.25 * (ix + 0.5))
 
 
+def test_decimated_field_has_block_coordinates(tmp_path):
+    profile = make_run(tmp_path, 0)
+    average = np.arange(CX * 6.0).reshape((CX, 1, 1, 1, 6))
+    write_step(tmp_path / "data/average", "field", 2, {"field_cell": average})
+    config = msgpack.unpackb(profile.read_bytes())
+    config["configuration"]["diagnostic"].append(
+        {"name": "field", "prefix": "average", "decimate": 2}
+    )
+    profile.write_bytes(msgpack.packb(config))
+
+    data = picnix.hybrid.Run(str(profile)).read_at("average", 2)
+    assert data["E"].shape == (1, 1, NX // 2, 3)
+    np.testing.assert_array_equal(data["B"][0, 0], [[3, 4, 5], [9, 10, 11]])
+    np.testing.assert_allclose(data["xc"], [0.25, 0.75])
+    np.testing.assert_allclose(data["yc"], [0.125])
+
+
 def test_fluid_without_kinetic_species(tmp_path):
     run = picnix.hybrid.Run(str(make_run(tmp_path, 0)))
     data = run.read_at("fluid", 2)

@@ -15,6 +15,18 @@
   name = 'fluid'
   interval = 4
 
+[[diagnostic]]
+  name = 'field'
+  prefix = 'field_decimate'
+  interval = 4
+  decimate = 4
+
+[[diagnostic]]
+  name = 'fluid'
+  prefix = 'fluid_decimate'
+  interval = 4
+  decimate = 4
+
 [application]
   basedir = 'data'
 

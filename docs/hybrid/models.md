@@ -274,8 +274,27 @@ Hybrid provides nine diagnostics, scheduled with the common keys described in
 | `resource` | `resource.msgpack` | Chunks, memory, and load of each node or process, with the parameters of the PIC [resource use](../diagnostics.md#resource-use). |
 | `ascent` | Set by the actions | Publishes the fields, fluids, moments, and particles to [Ascent](../picnix/ascent.md#hybrid), in a build with `PICNIX_ENABLE_ASCENT=ON`. |
 
-`field` and `fluid` have no diagnostic-specific parameters. `particle` takes
-`fraction`, the fraction of the particles written (default `0.01`, between
+`field` and `fluid` take `decimate` (default `1`), which reduces the size of the
+output by averages over blocks of so many cells along each dimension:  
+
+```toml
+[[diagnostic]]
+  name = "fluid"
+  interval = 10
+  decimate = 4
+```
+
+It must divide the number of cells of a chunk along each dimension; a dimension
+of the chunk with no more cells than `decimate` becomes one cell. Another value
+stops the run at the start. The velocity of a fluid is averaged with its density
+as the weight, so that the mass flux and the electric current are those of the
+averaged cells. The pressure is the average of the pressure in the cells,
+without the motions inside a block. All the other quantities are plain averages.
+To write both the full grid and the averages, give two entries different
+`prefix` values. With `iomode = "adios"`, keep `decimate` when a run is
+restarted.  
+
+`particle` takes `fraction`, the fraction of the particles written (default `0.01`, between
 `0.0` and `1.0`), as in the PIC
 [particle samples](../diagnostics.md#particle-samples). Each process samples its
 own chunks with its rank as the random seed, so a sample depends on the number

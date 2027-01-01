@@ -11,6 +11,18 @@
   interval = 1
 
 [[diagnostic]]
+  name = 'field'
+  prefix = 'field_decimate'
+  interval = 1
+  decimate = 2
+
+[[diagnostic]]
+  name = 'fluid'
+  prefix = 'fluid_decimate'
+  interval = 1
+  decimate = 2
+
+[[diagnostic]]
   name = 'particle'
   interval = 1
   fraction = 1.0

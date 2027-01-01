@@ -55,8 +55,6 @@ The Hybrid module is experimental. This note lists what has been done since the 
 
 ### Features and coverage
 
-- Field output decimation.  
-- The other `picnix` tools (such as `picnix-hdf5-convert`) with Hybrid output.  
 - Electron heating: hyper-resistivity (electron viscosity) with its heating; the constant resistivity is in place. Numerical dissipation does not heat the electrons.  
 - `hybrid/mrx` with a single current sheet between walls, and a generalized-hybrid version of the shock (both optional).  
 - More generalized-hybrid examples, such as the energetic-particle problems of the legacy code (`cosmicray`, `drift`).  
