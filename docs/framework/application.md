@@ -167,5 +167,8 @@ checkpointing is enabled, the final prefix must differ from the periodic prefix
 and both rotating slot names. See [Command-Line Tools](../cli.md) for the other
 executable options.  
 
+Checkpoints written before the temporary particle array was left out can still be
+loaded. The smaller checkpoints written now cannot be loaded by older versions.  
+
 A restarted run appends to the existing diagnostic output and marks where it
 restarted; see [Restarts](io.md#restarts).  

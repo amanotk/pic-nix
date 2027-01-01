@@ -158,7 +158,7 @@ void run_dlb_rebind_test()
 
   if (rank == 0) {
     auto&                      migrating = local_chunks.back();
-    const int                  size      = static_cast<int>(migrating->get_size_byte());
+    const int                  size      = migrating->pack(nullptr, 0);
     std::vector<unsigned char> buffer(static_cast<size_t>(size));
     REQUIRE(migrating->pack(buffer.data(), 0) == size);
     MPI_Send(&size, 1, MPI_INT, 1, 0, MPI_COMM_WORLD);

@@ -6,6 +6,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -693,7 +694,10 @@ TEST_CASE("PicChunk pack/unpack round-trip")
   REQUIRE(udata.up[0]->m == Catch::Approx(data.up[0]->m));
 
   require_allclose(udata.up[0]->xu, data.up[0]->xu, 1.0e-12, 1.0e-14);
-  require_allclose(udata.up[0]->xv, data.up[0]->xv, 1.0e-12, 1.0e-14);
+  // the temporary array is not packed
+  REQUIRE(udata.up[0]->xv.shape() == data.up[0]->xv.shape());
+  REQUIRE(std::all_of(udata.up[0]->xv.begin(), udata.up[0]->xv.end(),
+                      [](float64 x) { return x == 0; }));
   require_allclose(udata.up[0]->gindex, data.up[0]->gindex, 0.0, 0.0);
   require_allclose(udata.up[0]->pindex, data.up[0]->pindex, 0.0, 0.0);
   require_allclose(udata.up[0]->pcount, data.up[0]->pcount, 0.0, 0.0);

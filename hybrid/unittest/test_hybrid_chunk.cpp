@@ -206,8 +206,12 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   source.load[hybrid::LoadCell]     = 3.5;
   source.load[hybrid::LoadParticle] = 7.5;
 
-  const int size = source.pack(nullptr, 0);
-  REQUIRE(source.get_size_byte() == size);
+  const int size        = source.pack(nullptr, 0);
+  int64_t   memory_size = size;
+  for (const auto& particle : src.particles) {
+    memory_size += particle->xv.size() * sizeof(float64);
+  }
+  REQUIRE(source.get_size_byte() == memory_size);
   std::vector<uint8_t> buffer(size);
   REQUIRE(source.pack(buffer.data(), 0) == size);
 
@@ -270,7 +274,8 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
     REQUIRE(rhs.zmin_global == lhs.zmin_global);
     REQUIRE(rhs.zmax_global == lhs.zmax_global);
     REQUIRE(arrays_equal(rhs.xu, lhs.xu));
-    REQUIRE(arrays_equal(rhs.xv, lhs.xv));
+    REQUIRE(rhs.xv.shape() == lhs.xv.shape());
+    REQUIRE(array_is_zero(rhs.xv));
     REQUIRE(arrays_equal(rhs.gindex, lhs.gindex));
     REQUIRE(arrays_equal(rhs.pindex, lhs.pindex));
     REQUIRE(arrays_equal(rhs.pcount, lhs.pcount));
@@ -290,7 +295,7 @@ TEST_CASE("HybridChunk serialization preserves accepted state only")
   REQUIRE(array_is_zero(dst.mc2.face_field_z));
   REQUIRE(array_is_zero(dst.ohm.source));
   REQUIRE(array_is_zero(dst.filter_scratch));
-  REQUIRE(restored.get_size_byte() == size);
+  REQUIRE(restored.get_size_byte() == memory_size);
 
   restored.reset_load();
   REQUIRE(restored.load[hybrid::LoadCell] == 2.0);

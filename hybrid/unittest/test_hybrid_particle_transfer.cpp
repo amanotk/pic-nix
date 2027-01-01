@@ -162,7 +162,7 @@ void run_multichunk_particle_test()
     chunk->setup(config);
     chunk->set_workspace(hybrid::make_stage_workspace(*chunk));
 
-    std::vector<unsigned char> buffer(static_cast<size_t>(chunk->get_size_byte()));
+    std::vector<unsigned char> buffer(static_cast<size_t>(chunk->pack(nullptr, 0)));
     REQUIRE(chunk->pack(buffer.data(), 0) == static_cast<int>(buffer.size()));
     auto restored = std::make_shared<hybrid::HybridChunk>(local_dims, has_dim, id);
     REQUIRE(restored->unpack(buffer.data(), 0) == static_cast<int>(buffer.size()));

@@ -15,9 +15,14 @@ NIX_NAMESPACE_BEGIN
 
 class XtensorParticle : public Particle
 {
+private:
+  /// first integer of the packed data without the temporary array; data packed by older versions,
+  /// which have the temporary array, start with Np_total, which is not negative
+  static constexpr int format_without_xv = -1;
+
 public:
   xt::xtensor<float64, 2> xu;     ///< particle array
-  xt::xtensor<float64, 2> xv;     ///< temporary particle array
+  xt::xtensor<float64, 2> xv;     ///< temporary particle array, only valid within a time step
   xt::xtensor<int32, 1>   gindex; ///< index to grid for each particle
   xt::xtensor<int32, 1>   pindex; ///< index to first particle for each cell
   xt::xtensor<int32, 2>   pcount; ///< particle count for each cell
@@ -120,10 +125,15 @@ public:
 
   ///
   /// @brief pack data into buffer
+  /// @note The temporary array is left out, since it has no meaning between time steps, when the
+  /// chunks are saved or sent to another process.
   ///
   int pack(void* buffer, int address)
   {
+    int format = format_without_xv;
+
     // scalar
+    address += memcpy_count(buffer, &format, sizeof(int), address, 0);
     address += memcpy_count(buffer, &Np_total, sizeof(int), address, 0);
     address += memcpy_count(buffer, &Np, sizeof(int), address, 0);
     address += memcpy_count(buffer, &Ng, sizeof(int), address, 0);
@@ -156,7 +166,6 @@ public:
 
     // array
     address += memcpy_count(buffer, xu.data(), xu.size() * sizeof(float64), address, 0);
-    address += memcpy_count(buffer, xv.data(), xv.size() * sizeof(float64), address, 0);
     address += memcpy_count(buffer, gindex.data(), gindex.size() * sizeof(int), address, 0);
     address += memcpy_count(buffer, pindex.data(), pindex.size() * sizeof(int), address, 0);
     address += memcpy_count(buffer, pcount.data(), pcount.size() * sizeof(int), address, 0);
@@ -166,9 +175,20 @@ public:
 
   ///
   /// @brief unpack data from buffer
+  /// @note The temporary array is zero afterwards, also if the buffer is from an older version.
   ///
   int unpack(void* buffer, int address)
   {
+    // the first integer is the format or, in an older version, already Np_total
+    int format = 0;
+    memcpy_count(&format, buffer, sizeof(int), 0, address);
+    if (format < 0) {
+      if (format != format_without_xv) {
+        throw std::runtime_error("unknown format of the packed particles");
+      }
+      address += sizeof(int);
+    }
+
     // scalar
     address += memcpy_count(&Np_total, buffer, sizeof(int), 0, address);
     address += memcpy_count(&Np, buffer, sizeof(int), 0, address);
@@ -205,7 +225,9 @@ public:
 
     // array
     address += memcpy_count(xu.data(), buffer, xu.size() * sizeof(float64), 0, address);
-    address += memcpy_count(xv.data(), buffer, xv.size() * sizeof(float64), 0, address);
+    if (format != format_without_xv) {
+      address += xv.size() * sizeof(float64);
+    }
     address += memcpy_count(gindex.data(), buffer, gindex.size() * sizeof(int), 0, address);
     address += memcpy_count(pindex.data(), buffer, pindex.size() * sizeof(int), 0, address);
     address += memcpy_count(pcount.data(), buffer, pcount.size() * sizeof(int), 0, address);

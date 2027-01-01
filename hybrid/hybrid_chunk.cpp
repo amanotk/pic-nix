@@ -106,7 +106,13 @@ bool HybridChunk::initialize_electron_entropy()
 
 int64_t HybridChunk::get_size_byte() const
 {
-  return const_cast<HybridChunk*>(this)->pack(nullptr, 0);
+  int64_t size = const_cast<HybridChunk*>(this)->pack(nullptr, 0);
+
+  // the temporary arrays of the particles are in memory, but not packed
+  for (const auto& particle : particles) {
+    size += particle->xv.size() * sizeof(float64);
+  }
+  return size;
 }
 
 int HybridChunk::pack(void* buffer, int address)
