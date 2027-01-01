@@ -30,7 +30,7 @@ state in every cell, so an example may set any nonnegative pressure; a uniform
 $`K_e`$ stays uniform without heating. The electric field is the
 solution of a generalized Ohm's law that includes the electron inertia; it is
 an elliptic equation, solved at every step with the solver that `ohm_solver`
-selects (the Gauss-Seidel iteration by default). The
+selects (the conjugate gradient method by default). The
 magnetic field advances by Faraday's law,  
 
 ```math
@@ -306,9 +306,9 @@ Without kinetic species (`Ns = 0`) `particle` writes nothing.
 the kinetic species. The velocity is the particle velocity at the same time as
 the position, and with `field = true` the electric and magnetic fields are also
 those of this time. In a run with `resistivity` the electric field is
-$`\boldsymbol{E} - \eta \boldsymbol{J}`$, which accelerates the particles, and not
+$`\boldsymbol{E} - \boldsymbol{E}_{\eta}`$, which accelerates the particles, and not
 the $`\boldsymbol{E}`$ of the `field` diagnostic. Next to a wall, where the push
-uses other values of $`\eta \boldsymbol{J}`$ outside of the domain, it can differ
+uses other values of $`\boldsymbol{E}_{\eta}`$ outside of the domain, it can differ
 slightly from the field of the push. Without kinetic species they do nothing.  
 
 `field`, `fluid`, `particle`, `tracker`, and `load` are written in every `application.iomode`
