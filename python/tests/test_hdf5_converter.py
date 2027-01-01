@@ -777,3 +777,16 @@ def test_tracker_of_single_precision_with_fields(tmp_path, monkeypatch):
     for name, array in arrays.items():
         assert data[name].dtype == array.dtype
         np.testing.assert_array_equal(data[name], array)
+
+
+def test_adios_output_is_rejected_with_a_hint(tmp_path):
+    (tmp_path / "field" / "0000.bp").mkdir(parents=True)
+    with pytest.raises(FileNotFoundError, match="ADIOS2 output is not converted"):
+        hdf5_converter.discover_prefixes(tmp_path)
+
+
+def test_default_dtype_keeps_integers():
+    args = hdf5_converter.parse_args(["--input-dir", "data"])
+    dtype = hdf5_converter.direct_dtype_for_kind
+    assert dtype(args, "field", np.dtype("<f8")) == np.float32
+    assert dtype(args, "field", np.dtype("<i4")) == np.int32

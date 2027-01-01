@@ -22,8 +22,7 @@ empty.
   which neglects the electric energy.  
 - The output is read with `picnix.hybrid.Run`, which returns named arrays (see
   [Reading the Output](../reading.md)). Unlike `picnix.pic.Run`, it does so for
-  the `tracker` diagnostic as well. The other `picnix` tools,
-  such as `picnix-hdf5-convert`, have not been tested with Hybrid output.  
+  the `tracker` diagnostic as well.  
 
 ## Configuration
 

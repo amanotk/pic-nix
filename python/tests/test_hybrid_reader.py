@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import picnix
+from picnix import hdf5_converter
 
 NX, CX, NS = 4, 2, 2
 
@@ -263,3 +264,56 @@ def test_tracker_field(tmp_path, precision):
 
     raw = picnix.Run(str(profile)).read_at("tracker", 2)
     assert set(raw) == set(arrays)
+
+
+def assert_same(actual, expected):
+    """compare nested dicts and lists of arrays, with the types of the arrays"""
+    if isinstance(expected, dict):
+        assert set(actual) == set(expected)
+        for key in expected:
+            assert_same(actual[key], expected[key])
+    elif isinstance(expected, list):
+        assert len(actual) == len(expected)
+        for a, b in zip(actual, expected, strict=True):
+            assert_same(a, b)
+    else:
+        assert actual.dtype == expected.dtype
+        np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("num_tracker", [0, 3])
+def test_converted_output_is_the_same(tmp_path, monkeypatch, num_tracker):
+    profile = make_run(tmp_path, NS, particle=True)
+    data_dir = tmp_path / "data"
+    rows = particles(1, num_tracker)
+    rows[:, 6] = (-1 - np.arange(num_tracker)).astype("<i8").view("<f8")
+    field = 0.1 + np.arange(6.0 * num_tracker).reshape((num_tracker, 6))
+    write_step(data_dir / "tracker", "tracker", 2, {"up01": rows, "eb01": field}, False)
+    load = {
+        "load": np.arange(CX * 2.0).reshape((CX, 2)),
+        "rank": np.array([2**24 + 1, 7], dtype="<i4"),
+    }
+    write_step(data_dir / "load", "load", 2, load, False)
+    config = msgpack.unpackb(profile.read_bytes())
+    config["configuration"]["diagnostic"] += [{"name": "tracker"}, {"name": "load"}]
+    profile.write_bytes(msgpack.packb(config))
+
+    def read_all():
+        run = picnix.hybrid.Run(str(profile))
+        names = ("field", "fluid", "particle", "tracker", "load")
+        kinds = {run.get_diag_handler(name).storage.kind for name in names}
+        return kinds, {name: run.read_at(name, 2) for name in names}
+
+    kinds, expected = read_all()
+    assert kinds == {"json"}
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["picnix-hdf5-convert", "--input-dir", str(data_dir)]
+        + ["--field-dtype", "source", "--particle-dtype", "source"],
+    )
+    hdf5_converter.main()
+
+    kinds, actual = read_all()
+    assert kinds == {"hdf5-vds"}
+    assert_same(actual, expected)
