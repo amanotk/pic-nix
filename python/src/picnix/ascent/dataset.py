@@ -22,6 +22,7 @@ _ENERGY_MOMENTUM_COMPONENTS = (
     "Tzx",
 )
 _MOMENT_COMPONENTS = _MASS_CURRENT_COMPONENTS + _ENERGY_MOMENTUM_COMPONENTS
+_FLUIDS = ("ele", "ion")
 _RAW_COMPONENTS = {
     "uf": ("Ex", "Ey", "Ez", "Bx", "By", "Bz"),
     "uj": ("rho", "Jx", "Jy", "Jz"),
@@ -225,6 +226,34 @@ class MomentField(Field):
         raise AttributeError(name)
 
 
+class FluidField:
+    """A fluid of Hybrid, with the names of ``picnix.hybrid.Run``"""
+
+    def __init__(self, fields, name, shape):
+        self._density = Field(_get(fields, f"{name}_den"), shape, ("den",))
+        self._velocity = Field(_get(fields, f"{name}_vel"), shape, ("x", "y", "z"))
+        self._pressure = Field(_get(fields, f"{name}_pre"), shape, ("pre",))
+
+    @staticmethod
+    def _scalar(field):
+        return field._component_array(_get(field.node, "values"))
+
+    @property
+    def den(self):
+        """mass density of shape (nz, ny, nx)"""
+        return self._scalar(self._density)
+
+    @property
+    def vel(self):
+        """velocity of shape (nz, ny, nx, 3)"""
+        return self._velocity.array
+
+    @property
+    def pre(self):
+        """pressure of shape (nz, ny, nx)"""
+        return self._scalar(self._pressure)
+
+
 class ParticleField:
     components = _PARTICLE_COMPONENTS
 
@@ -356,6 +385,22 @@ class Domain:
             raise KeyError(name)
         fields = _get(self.node, "fields")
         return MomentField(fields, name, self._topology_shape("cell_mesh"))
+
+    def fluid_field(self, name):
+        if name not in _FLUIDS:
+            raise KeyError(name)
+        fields = _get(self.node, "fields")
+        return FluidField(fields, name, self._topology_shape("cell_mesh"))
+
+    @property
+    def ele(self):
+        """electron fluid of Hybrid"""
+        return self.fluid_field("ele")
+
+    @property
+    def ion(self):
+        """ion fluid of Hybrid"""
+        return self.fluid_field("ion")
 
     @property
     def particles(self):

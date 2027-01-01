@@ -1,6 +1,8 @@
 # Ascent In-Situ Diagnostics
 
-PIC-NIX can publish each local `PicChunk` as an Ascent Blueprint domain.  
+PIC-NIX can publish each local chunk of a PIC or Hybrid run as an Ascent
+Blueprint domain. The sections below describe PIC; [Hybrid](#hybrid) lists what
+is different there.  
 Ascent support is optional, is disabled in normal builds, and requires an
 MPI-enabled Ascent installation.  
 
@@ -61,7 +63,8 @@ The Ascent package must provide `ascent::ascent_mpi`. Python extract tests are
 enabled when Ascent and Conduit have Python support; rendering tests are enabled
 when Ascent has VTK-h support. A stack created with `--with-ascent` does not
 provide VTK-h; use `--with-ascent-rendering` for rendering tests and examples.
-Without `-DPICNIX_ENABLE_ASCENT=ON`, PIC-NIX does not search for or link Ascent.  
+Without `-DPICNIX_ENABLE_ASCENT=ON`, PIC-NIX does not search for or link Ascent.
+Add `-DPICNIX_BUILD_HYBRID=ON` for the Hybrid module.  
 
 Run the Ascent-focused C++ and MPI tests with:  
 
@@ -457,6 +460,49 @@ without copying.
 
 Install `picnix`, NumPy, and, for MPI extracts, `mpi4py` in Ascent's Python
 `PYTHONPATH`; the Conduit Python module must also be importable.  
+
+## Hybrid
+
+The `ascent` diagnostic of Hybrid has the same `interval` and `actions` keys,
+mesh, state, metadata, and particle layout as that of PIC. The published data
+are the same values as in the `field`, `fluid`, and `particle` output of the
+step. The publish keys are:  
+
+| Option | Default | Published data |
+| --- | --- | --- |
+| `publish_electric_field` | `true` | Three-component `E` field |
+| `publish_magnetic_field` | `true` | Three-component `B` field |
+| `publish_fluid` | `true` | Density, velocity, and pressure of the electron and ion fluids |
+| `publish_mass_current` | `true` | `umNN_M0`, `umNN_Mx`, `umNN_My`, `umNN_Mz` of each kinetic species |
+| `publish_momentum_flux` | `false` | `umNN_Txx`, `umNN_Tyy`, `umNN_Tzz`, `umNN_Txy`, `umNN_Tyz`, `umNN_Tzx` of each kinetic species |
+| `publish_raw_particles` | `false` | Zero-copy active `xu` rows for each nonempty species |
+
+The fields of the two fluids are:  
+
+```text
+domain_<domain-id>/
+|-- fields/ele_den/values                         # electron fluid
+|-- fields/ele_vel/values/{x,y,z}
+|-- fields/ele_pre/values
+|-- fields/ion_den/values                         # ion fluid
+|-- fields/ion_vel/values/{x,y,z}
+`-- fields/ion_pre/values
+```
+
+The velocities of the particles and of the moments are not relativistic (see
+[Models and Configuration](../hybrid/models.md)). There are no raw fields,
+neighbors, or energy components (`umNN_Ttt`, `umNN_Tti`).  
+
+The metadata and the particles are in the group `pic` here as well, so that
+`picnix.ascent` reads both modules. The fluids are `chunk.ele` and `chunk.ion`,
+with the names of `picnix.hybrid.Run`:  
+
+```python
+for chunk in dataset.local_chunks():
+    density = chunk.ele.den          # (nz, ny, nx)
+    velocity = chunk.ele.vel         # (nz, ny, nx, 3)
+    pressure = chunk.ele.pre         # (nz, ny, nx)
+```
 
 ## Lifetime requirements
 

@@ -196,7 +196,8 @@ publication switches select electric field, magnetic field, moments, raw fields,
 and raw particles.  
 
 See [Ascent In-Situ Diagnostics](picnix/ascent.md) for the complete options and
-runtime requirements.  
+runtime requirements. Hybrid has this diagnostic as well, with
+[its own switches](picnix/ascent.md#hybrid).  
 
 ## Output location and I/O mode
 

@@ -289,6 +289,69 @@ if(TARGET hybrid_beam)
       WORKING_DIRECTORY ${tmpdir}
   )
 
+  # Ascent (Ascent-enabled builds): the published data of every chunk must be those in the output
+  # files of the same step, and the example actions of PIC must render Hybrid data. The
+  # configuration is beam.toml with an `ascent` entry after the other diagnostics.
+  if(PICNIX_ENABLE_ASCENT)
+    add_executable(test_hybrid_ascent test_hybrid_ascent.cpp)
+    target_link_libraries(test_hybrid_ascent PRIVATE Catch2::Catch2 hybrid_obj_serial hybrid)
+    add_test(NAME test_hybrid_ascent COMMAND test_hybrid_ascent)
+    set_tests_properties(test_hybrid_ascent PROPERTIES LABELS ASCENT)
+
+    # run <name> on <nproc> processes for the steps 0 and 1 with the actions file <actions>; the
+    # test <name>_output requires the files <outputs>, each of them written by the actions
+    function(add_hybrid_ascent_test name nproc actions outputs)
+      string(REPLACE "[application]\n"
+        "[[diagnostic]]\n  name = 'ascent'\n  interval = 1\n  actions = '${actions}'\n  publish_momentum_flux = true\n  publish_raw_particles = true\n\n[application]\n"
+        beam_ascent_toml "${beam_toml}")
+      set(config ${CMAKE_CURRENT_BINARY_DIR}/config/${name}.toml)
+      file(WRITE ${config} "${beam_ascent_toml}")
+
+      set(tmpdir ${CMAKE_CURRENT_BINARY_DIR}/${name})
+      add_test(NAME ${name}_prepare COMMAND ${CMAKE_COMMAND} -DDIR=${tmpdir} -P ${HYBRID_RESET_DIR})
+      add_test(NAME ${name}
+        COMMAND ${MPIEXEC} -n ${nproc} $<TARGET_FILE:hybrid_beam> -c ${config} -t 0.02)
+      add_test(NAME ${name}_output COMMAND ${CMAKE_COMMAND} -E md5sum ${outputs})
+      set_tests_properties(${name}_prepare PROPERTIES LABELS ASCENT)
+      set_tests_properties(${name} PROPERTIES
+        DEPENDS ${name}_prepare
+        LABELS "MPI;ASCENT"
+        PROCESSORS ${nproc}
+        TIMEOUT 120
+        WORKING_DIRECTORY ${tmpdir}
+      )
+      set_tests_properties(${name}_output PROPERTIES
+        DEPENDS ${name}
+        LABELS ASCENT
+        WORKING_DIRECTORY ${tmpdir}
+      )
+    endfunction()
+
+    if(ASCENT_PYTHON_ENABLED AND CONDUIT_PYTHON_ENABLED)
+      set(extract ${CMAKE_CURRENT_BINARY_DIR}/ascent_compare_extract)
+      configure_file(ascent_compare_extract.py ${extract}.py COPYONLY)
+      file(WRITE ${extract}.yaml "- action: 'add_extracts'
+  extracts:
+    compare:
+      type: 'python'
+      params:
+        file: '${extract}.py'
+")
+      add_hybrid_ascent_test(test_hybrid_beam_ascent_extract_np2 2 ${extract}.yaml
+        "ascent_compare_0.txt;ascent_compare_1.txt")
+      set_tests_properties(test_hybrid_beam_ascent_extract_np2 PROPERTIES
+        ENVIRONMENT_MODIFICATION
+          "PYTHONPATH=path_list_prepend:${PICNIX_DIR}/python/src;PYTHONPATH=path_list_prepend:${CONDUIT_PYTHON_MODULE_DIR}"
+      )
+    endif()
+
+    if(ASCENT_VTKH_ENABLED)
+      add_hybrid_ascent_test(test_hybrid_beam_ascent_render_np1 1
+        ${PICNIX_DIR}/pic/example/diagnostics/ascent/render.yaml
+        "ascent_B_magnitude_000000.png;ascent_um00_M0_000000.png")
+    endif()
+  endif()
+
   # the same short run with application.iomode = "adios" (ADIOS2-enabled builds), fresh and
   # restarted from a checkpoint in the same directory (which adds the segment 0001.bp): its
   # output, read with picnix.hybrid.Run, must match the mpiio short run bitwise. The comparison

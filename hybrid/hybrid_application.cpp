@@ -11,6 +11,11 @@
 #include "diag/hybrid_diag.hpp"
 #include "diag/particle.hpp"
 #include "engine/particle_field.hpp"
+
+#if PICNIX_ENABLE_ASCENT
+#include "diag/ascent.hpp"
+#endif
+
 #include "ohm/hybrid_ohm_factory.hpp"
 
 #include "nix/diag/load.hpp"
@@ -152,6 +157,12 @@ void HybridApplication::set_chunk_communicators()
 
 void HybridApplication::initialize_diagnostic()
 {
+#if PICNIX_ENABLE_ASCENT
+  if (AscentDiag::count_entries(cfgparser->get_diagnostic()) > 1) {
+    throw std::invalid_argument("only one ascent diagnostic is supported");
+  }
+#endif
+
   base_type::initialize_diagnostic();
 
   // a fresh ADIOS2 run starts the numbered datasets of each prefix again
@@ -179,6 +190,9 @@ void HybridApplication::initialize_diagnostic()
   diagvec.push_back(std::make_unique<ResourceDiag>(interface));
   diagvec.push_back(std::make_unique<PickupTrackerDiag>(interface));
   diagvec.push_back(std::make_unique<TrackerDiag>(interface));
+#if PICNIX_ENABLE_ASCENT
+  diagvec.push_back(std::make_unique<AscentDiag>(interface));
+#endif
 }
 
 ChunkRange HybridApplication::chunks()

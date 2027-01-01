@@ -117,13 +117,7 @@ void PicApplication::initialize_diagnostic()
   }
 
 #if PICNIX_ENABLE_ASCENT
-  int ascent_count = 0;
-  for (const auto& diagnostic : diagnostics) {
-    if (diagnostic.value("name", std::string{}) == "ascent") {
-      ascent_count++;
-    }
-  }
-  if (ascent_count > 1) {
+  if (AscentDiag::count_entries(diagnostics) > 1) {
     ERROR << "Only one Ascent diagnostic entry is supported";
     MPI_Abort(MPI_COMM_WORLD, -1);
   }

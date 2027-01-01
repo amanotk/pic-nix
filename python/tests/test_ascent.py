@@ -417,3 +417,31 @@ def test_top_level_wildcard_exports_legacy_names():
         )
 
     assert expected <= namespace.keys()
+
+
+def test_hybrid_fluids_and_momentum_flux():
+    domain = make_domain(
+        0, 2, metadata={"boundary_margin": 2, "config": "{}"}, mass_current=True
+    )
+    shape = (1, 3, 4)
+    fields = domain["fields"]
+    template = {"association": "element", "topology": "cell_mesh"}
+    values = np.arange(12.0)
+    for index, name in enumerate(("Tzx", "Tyz", "Txy", "Tzz", "Tyy", "Txx")):
+        fields[f"um03_{name}"] = {**template, "values": values + index}
+    fields["ele_den"] = {**template, "values": values}
+    fields["ele_vel"] = {
+        **template,
+        "values": {"z": values + 30, "y": values + 20, "x": values + 10},
+    }
+    fields["ele_pre"] = {**template, "values": values + 40}
+
+    chunk = next(Dataset({"domain_0": domain}).local_chunks())
+
+    np.testing.assert_array_equal(chunk.ele.den, values.reshape(shape))
+    np.testing.assert_array_equal(chunk.ele.pre, values.reshape(shape) + 40)
+    assert chunk.ele.vel.shape == (*shape, 3)
+    np.testing.assert_array_equal(chunk.ele.vel[0, 0, 0], [10, 20, 30])
+    assert chunk.um03.components[4:] == ("Txx", "Tyy", "Tzz", "Txy", "Tyz", "Tzx")
+    with pytest.raises(KeyError):
+        chunk.ion

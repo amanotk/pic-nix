@@ -15,6 +15,10 @@ if(NOT DEFINED PICNIX_DIR)
   set(PICNIX_DIR ${CMAKE_CURRENT_SOURCE_DIR}/..)
 endif()
 
+if(NOT DEFINED PICNIX_ENABLE_ASCENT)
+  option(PICNIX_ENABLE_ASCENT "Enable Ascent in-situ diagnostics" OFF)
+endif()
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(NIX_BUILD_TESTING OFF CACHE BOOL "Build nix tests" FORCE)
   add_subdirectory(${PICNIX_DIR}/nix ${CMAKE_CURRENT_BINARY_DIR}/nix)
@@ -46,6 +50,15 @@ target_include_directories(hybrid
     ${PICNIX_DIR}
 )
 target_link_libraries(hybrid PUBLIC elliptic nix)
+
+if(PICNIX_ENABLE_ASCENT)
+  include(${PICNIX_DIR}/nix/cmake/AscentSetup.cmake)
+  target_sources(hybrid PRIVATE diag/ascent.cpp)
+  target_link_libraries(hybrid PUBLIC nix::ascent)
+  target_compile_definitions(hybrid PUBLIC PICNIX_ENABLE_ASCENT=1)
+else()
+  target_compile_definitions(hybrid PUBLIC PICNIX_ENABLE_ASCENT=0)
+endif()
 
 # examples grouped by model, built into <build>/example/hybrid and <build>/example/qntf
 if(PICNIX_BUILD_HYBRID_EXAMPLE)

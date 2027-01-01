@@ -46,6 +46,9 @@ provide VTK-h rendering.
 It writes cycle-numbered PNG images in the process working directory. Each
 render uses a wide canvas and places its color bar in the right margin.  
 
+Hybrid publishes the same two fields, so `render.yaml` also works for a Hybrid
+run with kinetic species.  
+
 ## Python Inspection
 
 [`inspect.yaml`](inspect.yaml) runs [`inspect.py`](inspect.py) as a Python

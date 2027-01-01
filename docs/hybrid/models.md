@@ -259,7 +259,7 @@ A checkpoint can only be restarted with the order with which it was written.
 
 ## Diagnostics
 
-Hybrid provides eight diagnostics, scheduled with the common keys described in
+Hybrid provides nine diagnostics, scheduled with the common keys described in
 [Scheduling output](../framework/io.md#scheduling-output):  
 
 | Name | Output | Content |
@@ -272,6 +272,7 @@ Hybrid provides eight diagnostics, scheduled with the common keys described in
 | `tracker` | `<basedir>/<prefix>/` | Position, velocity, and ID of the marked particles, and optionally the fields at them. |
 | `load` | `<basedir>/<prefix>/` | Estimated work of each chunk and the process that owns it, as in the PIC [load distribution](../diagnostics.md#load-distribution). |
 | `resource` | `resource.msgpack` | Chunks, memory, and load of each node or process, with the parameters of the PIC [resource use](../diagnostics.md#resource-use). |
+| `ascent` | Set by the actions | Publishes the fields, fluids, moments, and particles to [Ascent](../picnix/ascent.md#hybrid), in a build with `PICNIX_ENABLE_ASCENT=ON`. |
 
 `field` and `fluid` have no diagnostic-specific parameters. `particle` takes
 `fraction`, the fraction of the particles written (default `0.01`, between
