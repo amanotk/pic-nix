@@ -348,8 +348,10 @@ public:
         int ix2 = Lbx + Nb;
         for (int iz = Lbz - Nb; iz <= Ubz + Nb; iz++) {
           for (int iy = Lby - Nb; iy <= Uby + Nb; iy++) {
-            for (int ik = 0; ik < 14; ik++) {
-              um(iz, iy, ix1, ik) = um(iz, iy, ix2, ik);
+            for (int is = 0; is < Ns; is++) {
+              for (int ik = 0; ik < 14; ik++) {
+                um(iz, iy, ix1, is, ik) = um(iz, iy, ix2, is, ik);
+              }
             }
           }
         }
@@ -365,8 +367,10 @@ public:
         int ix2 = Ubx - Nb;
         for (int iz = Lbz - Nb; iz <= Ubz + Nb; iz++) {
           for (int iy = Lby - Nb; iy <= Uby + Nb; iy++) {
-            for (int ik = 0; ik < 14; ik++) {
-              um(iz, iy, ix1, ik) = um(iz, iy, ix2, ik);
+            for (int is = 0; is < Ns; is++) {
+              for (int ik = 0; ik < 14; ik++) {
+                um(iz, iy, ix1, is, ik) = um(iz, iy, ix2, is, ik);
+              }
             }
           }
         }
