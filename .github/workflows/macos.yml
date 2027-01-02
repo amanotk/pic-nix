@@ -66,5 +66,5 @@ jobs:
             -DPICNIX_USE_SYSTEM_LIBS=ON \
             -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
             -DPICNIX_CATCH2_CONFIG="$STACK/deps/lib/cmake/Catch2/Catch2Config.cmake"
-          cmake --build build --parallel
+          cmake --build build --parallel 4
           ctest --test-dir build --output-on-failure
