@@ -137,12 +137,31 @@ their own keys to the same table:
 | `rank_memory_limit_gb` | Positive per-rank RSS limit in decimal GB | `0.0` (disabled) |
 | `node_memory_limit_gb` | Positive per-node RSS limit in decimal GB | `0.0` (disabled) |
 | `memory_check_interval` | Steps between memory checks | `100` |
+| `sfc_first_axis` | `"x"`, `"y"`, `"z"` | not set |
 
 `mpi_thread_mode = "auto"` requests MPI thread-funneled support and selects the
 funneled execution path. Use `"multiple"` only when the application and MPI
 runtime require MPI thread-multiple support. Memory limits are checked every
 `memory_check_interval` steps; exceeding either configured limit stops the run
 after finalization and returns exit status `2`.  
+
+`sfc_first_axis` changes the order in which the chunks are divided among the
+processes. Each process owns a contiguous piece of a curve through all the
+chunks, and load balancing moves the ends of the pieces. By default, the curve
+keeps the chunks of a process close together in all directions. With
+`sfc_first_axis = "x"`, it follows whole lines of chunks along $x$, one line
+after another.  
+
+Set it to the direction in which the load varies most, such as the normal of a
+shock. Dense and thin plasma then alternate along the curve, so balancing only
+has to move the ends a little. With the default curve, the dense plasma of a
+shock collects at one end, and balancing may not keep up with it: processes
+get slower and need more memory. In a two-dimensional Hybrid shock on 1792
+processes, `"x"` made the run 1.3 to 1.6 times faster. The price is a somewhat
+more expensive halo exchange, so keep the default if the load is uniform. In
+one dimension the option makes no difference.  
+
+A checkpoint can only be loaded with the same `sfc_first_axis`.  
 
 ## Checkpoints and restart
 

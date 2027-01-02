@@ -43,6 +43,10 @@ python quicklook.py data/profile.msgpack
 
 The script needs the `picnix` package (`python/`) installed.  
 
+## Two and three dimensions  
+
+For a run in two or three dimensions, add `Ny`, `Cy` and, in three dimensions, `Nz`, `Cz`. Keep `sfc_first_axis = 'x'` in `[application.option]`: load balancing then follows the moving shock much better, which saves time and memory. It makes no difference in the one-dimensional default setup. See [Framework options](../../../../docs/framework/application.md#framework-options).  
+
 ## Parameters  
 
 | Key | Default | Description |

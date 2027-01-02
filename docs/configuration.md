@@ -77,8 +77,8 @@ module reads these keys:
 | `cell_load` | Relative cell cost for load balancing | `1.0` |
 
 The same table also accepts the framework options `mpi_thread_mode`,
-`rank_memory_limit_gb`, `node_memory_limit_gb`, and `memory_check_interval`;
-see [Framework options](framework/application.md#framework-options).  
+`rank_memory_limit_gb`, `node_memory_limit_gb`, `memory_check_interval`, and
+`sfc_first_axis`; see [Framework options](framework/application.md#framework-options).  
 
 ## Checkpoints and restart
 
