@@ -9,6 +9,7 @@
 
   [application.option]
     random_seed = 42
+    sfc_first_axis = 'x'
 
 [[diagnostic]]
   name = 'history'
