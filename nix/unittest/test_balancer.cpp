@@ -138,6 +138,83 @@ TEST_CASE("assign")
   }
 }
 
+TEST_CASE("every process keeps at least one chunk")
+{
+  SECTION("best positions of two boundaries coincide")
+  {
+    // mean load is 10/3 and the best position of both boundaries is 2
+    Balancer balancer(4);
+    balancer.load(0) = 1.0;
+    balancer.load(1) = 4.0;
+    balancer.load(2) = 4.0;
+    balancer.load(3) = 1.0;
+
+    std::vector<int> boundary = {0, 1, 3, 4};
+
+    boundary = balancer.assign(boundary);
+
+    REQUIRE(boundary == std::vector<int>{0, 2, 3, 4});
+  }
+
+  SECTION("initial assignment with a heavy first chunk")
+  {
+    Balancer balancer(4);
+    balancer.fill_load(1.0);
+    balancer.load(0) = 10.0;
+
+    auto boundary = balancer.assign_initial(2);
+
+    REQUIRE(boundary == std::vector<int>{0, 1, 4});
+  }
+
+  SECTION("random heavy chunks")
+  {
+    const int nprocess = 16;
+    const int nchunk   = 3 * nprocess;
+    const int nassign  = 10;
+
+    std::mt19937                            engine(12345);
+    std::uniform_real_distribution<float64> dist(0.0, 1.0);
+
+    for (int trial = 0; trial < 200; trial++) {
+      Balancer balancer(nchunk);
+      for (int i = 0; i < nchunk; i++) {
+        balancer.load(i) = dist(engine) < 0.2 ? 20.0 : 1.0;
+      }
+
+      auto initial = balancer.assign_initial(nprocess);
+      REQUIRE(balancer.is_boundary_ascending(initial) == true);
+
+      std::vector<int> boundary(nprocess + 1);
+      for (int i = 0; i < nprocess + 1; i++) {
+        boundary[i] = i * nchunk / nprocess;
+      }
+
+      for (int i = 0; i < nassign; i++) {
+        auto old_boundary = boundary;
+        boundary          = balancer.assign(boundary);
+
+        REQUIRE(balancer.is_boundary_ascending(boundary) == true);
+
+        // chunks can only be exchanged between adjacent processes
+        for (int j = 1; j < nprocess; j++) {
+          REQUIRE(boundary[j] > old_boundary[j - 1]);
+          REQUIRE(boundary[j] < old_boundary[j + 1]);
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("boundary with an empty process is not ascending")
+{
+  Balancer balancer(4);
+
+  REQUIRE(balancer.is_boundary_ascending({0, 2, 4}) == true);
+  REQUIRE(balancer.is_boundary_ascending({0, 0, 4}) == false);
+  REQUIRE(balancer.is_boundary_ascending({0, 4, 4}) == false);
+}
+
 TEST_CASE("axis-first ordering accelerates slab balancing")
 {
   const int Cz          = 4;
