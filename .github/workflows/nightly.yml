@@ -284,7 +284,7 @@ jobs:
           if "PICNIX_ENABLE_ADIOS2:BOOL=ON" not in cache:
               raise SystemExit("PICNIX_ENABLE_ADIOS2 was not enabled")
           PY
-          cmake --build build-adios2 --parallel
+          cmake --build build-adios2 --parallel 4
           ctest --test-dir build-adios2 -N > ctest-adios2-list.txt
           python - <<'PY'
           from pathlib import Path
