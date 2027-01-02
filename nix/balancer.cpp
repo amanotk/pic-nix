@@ -40,12 +40,7 @@ DEFINE_MEMBER(bool, assign_smilei)(std::vector<float64>& load, std::vector<int>&
         index--;
       }
 
-      // set new boundary
-      if (index >= old_boundary[i - 1]) {
-        boundary[i] = index + 1;
-      } else {
-        boundary[i] = old_boundary[i - 1] + 1; // accommodate at least one chunk
-      }
+      boundary[i] = index + 1;
     } else {
       //
       // move boundary forward
@@ -57,13 +52,19 @@ DEFINE_MEMBER(bool, assign_smilei)(std::vector<float64>& load, std::vector<int>&
         index++;
       }
 
-      // set new boundary
-      if (index < old_boundary[i + 1]) {
-        boundary[i] = index;
-      } else {
-        boundary[i] = old_boundary[i + 1] - 1; // accommodate at least one chunk
-      }
+      boundary[i] = index;
     }
+
+    //
+    // Chunks are exchanged only between adjacent ranks, so the new boundary must stay between the
+    // old boundaries on both sides. It must also be above the new boundary on the left, otherwise
+    // the rank in between would have no chunk if the best positions of the two coincide. The range
+    // is never empty because the new boundary on the left is below old_boundary[i].
+    //
+    const int lower = std::max(old_boundary[i - 1], boundary[i - 1]) + 1;
+    const int upper = old_boundary[i + 1] - 1;
+
+    boundary[i] = std::clamp(boundary[i], lower, upper);
   }
 
   bool is_updated = std::equal(boundary.begin(), boundary.end(), old_boundary.begin()) == false;
@@ -173,7 +174,7 @@ DEFINE_MEMBER(bool, is_boundary_ascending)(const std::vector<int>& boundary)
   status = status & (boundary[0] == 0);
   status = status & (boundary[nprocess] == nchunk);
 
-  for (int i = 1; i < nprocess; i++) {
+  for (int i = 0; i < nprocess; i++) {
     status = status & (boundary[i + 1] > boundary[i]);
   }
 
