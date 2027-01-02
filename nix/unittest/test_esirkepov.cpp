@@ -26,6 +26,9 @@ const double epsilon = 1.0e-13;
 
 void set_random_particle(Array2D& xu, float64 delh, float64 delv);
 
+template <typename T_array>
+void accumulate_change(const T_array& current, T_array& previous, T_array& total);
+
 template <int Dim, int Order, typename T_int>
 bool test_shift_weights(T_int shift[], float64 ww[Order + 3]);
 
@@ -401,6 +404,23 @@ void set_random_particle(Array2D& xu, float64 delh, float64 delv)
   }
 }
 
+// Add the absolute change of each element since the last call to total.  Contributions of
+// opposite signs cancel in the sum but not in total, which is the scale of the rounding error.
+template <typename T_array>
+void accumulate_change(const T_array& current, T_array& previous, T_array& total)
+{
+  constexpr size_t size = sizeof(T_array) / sizeof(float64);
+
+  auto cur = reinterpret_cast<const float64*>(&current);
+  auto old = reinterpret_cast<float64*>(&previous);
+  auto sum = reinterpret_cast<float64*>(&total);
+
+  for (size_t i = 0; i < size; i++) {
+    sum[i] += std::abs(cur[i] - old[i]);
+    old[i] = cur[i];
+  }
+}
+
 template <int Dim, int Order, typename T_int>
 bool test_shift_weights(T_int shift[Dim], float64 ww[Order + 3])
 {
@@ -676,6 +696,8 @@ bool test_deposit1d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
 
   float64  rho[size]         = {0};
   float64  cur[size][4]      = {0};
+  float64  cur_old[size][4]  = {0};
+  float64  cur_abs[size][4]  = {0};
   simd_f64 rho_simd[size]    = {0};
   simd_f64 cur_simd[size][4] = {0};
   simd_f64 xu_simd[7];
@@ -700,6 +722,7 @@ bool test_deposit1d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
     float64* xv_ptr = &xv(ip, 0);
 
     status1 = status1 && deposit1d_scalar<Order>(delt, delh, xu_ptr, xv_ptr, rho, cur, epsilon);
+    accumulate_change(cur, cur_old, cur_abs);
   }
 
   // compare scalar and SIMD results
@@ -707,7 +730,7 @@ bool test_deposit1d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
     for (int l = 0; l < 4; l++) {
       float64 cur_sum = xsimd::reduce_add(cur_simd[i][l]);
       float64 cur_err = std::abs(cur[i][l] - cur_sum);
-      status2 = status2 && ((cur_err <= epsilon) || (cur_err <= std::abs(cur_sum) * epsilon));
+      status2         = status2 && ((cur_err <= epsilon) || (cur_err <= cur_abs[i][l] * epsilon));
     }
     float64 rho_sum = xsimd::reduce_add(rho_simd[i]);
     float64 rho_err = std::abs(rho[i] - rho_sum);
@@ -943,6 +966,8 @@ bool test_deposit2d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
 
   float64  rho[size][size]         = {0};
   float64  cur[size][size][4]      = {0};
+  float64  cur_old[size][size][4]  = {0};
+  float64  cur_abs[size][size][4]  = {0};
   simd_f64 rho_simd[size][size]    = {0};
   simd_f64 cur_simd[size][size][4] = {0};
   simd_f64 xu_simd[7];
@@ -967,6 +992,7 @@ bool test_deposit2d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
     float64* xv_ptr = &xv(ip, 0);
 
     status1 = status1 && deposit2d_scalar<Order>(delt, delh, xu_ptr, xv_ptr, rho, cur, epsilon);
+    accumulate_change(cur, cur_old, cur_abs);
   }
 
   // compare scalar and SIMD results
@@ -975,7 +1001,7 @@ bool test_deposit2d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
       for (int l = 0; l < 4; l++) {
         float64 cur_sum = xsimd::reduce_add(cur_simd[i][j][l]);
         float64 cur_err = std::abs(cur[i][j][l] - cur_sum);
-        status2 = status2 && ((cur_err <= epsilon) || (cur_err <= std::abs(cur_sum) * epsilon));
+        status2 = status2 && ((cur_err <= epsilon) || (cur_err <= cur_abs[i][j][l] * epsilon));
       }
       float64 rho_sum = xsimd::reduce_add(rho_simd[i][j]);
       float64 rho_err = std::abs(rho[i][j] - rho_sum);
@@ -1228,6 +1254,8 @@ bool test_deposit3d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
   bool      status2 = true;
 
   float64  cur[size][size][size][4]      = {0};
+  float64  cur_old[size][size][size][4]  = {0};
+  float64  cur_abs[size][size][size][4]  = {0};
   float64  rho[size][size][size]         = {0};
   simd_f64 cur_simd[size][size][size][4] = {0};
   simd_f64 rho_simd[size][size][size]    = {0};
@@ -1253,6 +1281,7 @@ bool test_deposit3d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
     float64* xv_ptr = &xv(ip, 0);
 
     status1 = status1 && deposit3d_scalar<Order>(delt, delh, xu_ptr, xv_ptr, rho, cur, epsilon);
+    accumulate_change(cur, cur_old, cur_abs);
   }
 
   // compare scalar and SIMD results
@@ -1262,7 +1291,7 @@ bool test_deposit3d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
         for (int l = 0; l < 4; l++) {
           float64 cur_sum = xsimd::reduce_add(cur_simd[i][j][k][l]);
           float64 cur_err = std::abs(cur[i][j][k][l] - cur_sum);
-          status2 = status2 && ((cur_err <= epsilon) || (cur_err <= std::abs(cur_sum) * epsilon));
+          status2 = status2 && ((cur_err <= epsilon) || (cur_err <= cur_abs[i][j][k][l] * epsilon));
         }
         float64 rho_sum = xsimd::reduce_add(rho_simd[i][j][k]);
         float64 rho_err = std::abs(rho[i][j][k] - rho_sum);
@@ -1273,4 +1302,3 @@ bool test_deposit3d_xsimd(T_array& xu, T_array& xv, const int Np, float64 delt, 
 
   return status1 && status2;
 }
-
